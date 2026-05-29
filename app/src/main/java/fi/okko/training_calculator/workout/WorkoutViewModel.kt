@@ -473,30 +473,6 @@ class WorkoutViewModel(
         }
     }
 
-    fun saveCurrentWorkoutAsTemplate() {
-        val workoutId = uiState.activeWorkoutId
-        val templateName = uiState.templateNameInput.trim()
-        if (workoutId == null) {
-            uiState = uiState.copy(inlineError = "Start a workout before saving a template.")
-            return
-        }
-        if (templateName.isEmpty()) {
-            uiState = uiState.copy(inlineError = "Template name cannot be empty.")
-            return
-        }
-
-        viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                workoutRepository.saveWorkoutAsTemplate(workoutId, templateName)
-            }
-            if (saved) {
-                uiState = uiState.copy(templateNameInput = "", inlineError = "Template saved.")
-                refreshTemplates()
-            } else {
-                uiState = uiState.copy(inlineError = "Failed to save template. Name may already exist.")
-            }
-        }
-    }
 
     fun deleteSelectedTemplate() {
         val templateId = uiState.selectedTemplateId ?: run {

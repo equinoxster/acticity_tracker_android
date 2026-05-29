@@ -16,8 +16,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
 - Workout view (`Workout`):
   - Start and end a workout.
   - Start a workout from a reusable template.
-  - Save the current in-progress workout as a reusable template.
-  - Delete selected templates.
+  - Main screen has two actions: start empty workout, or start directly from template list.
   - Start a workout as a copy of a previous workout from history.
   - In copied-workout mode, moves are prefilled and fixed while reps/weight remain editable.
   - **NEW: "Add extra set" button during copy mode** to insert additional sets for any move mid-workout.
@@ -31,6 +30,10 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Expand workout to view detailed set entries.
   - Delete completed workouts with confirmation dialog.
   - Copy previous workouts to repeat them (with optional adjustments via "Add extra set").
+  - Save a completed workout as a reusable template.
+- Templates view (`Templates`):
+  - Select an existing template.
+  - Create, edit, and delete templates.
 - **NEW: Statistics view (`Stats`):**
   - **Overall workout statistics:**
     - Total workouts completed
@@ -65,7 +68,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - `stats/` → statistics view + `StatsViewModel` (NEW)
 - Shared formatting helpers live in `ui/common/`.
 - Navigation via Compose `NavHost` with string-based routes (`navigation/Route.kt`).
-- Navigation bar includes 5 tabs: Workout, Moves, History, Stats, Settings
+- Navigation bar includes 6 tabs: Workout, Templates, Moves, History, Stats, Settings
 
 ## Data Architecture
 
@@ -75,6 +78,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
 - **Database:** SQLite via `TrainingDbHelper` with relational schema (see schema below)
 - **Navigation:** Compose `NavHost` with string-based routes
   - `workout` → Active workout logging screen
+  - `templates` → Template management screen
   - `moves` → Move management screen
   - `history` → Workout history browser
   - `stats` → Statistics view (NEW)

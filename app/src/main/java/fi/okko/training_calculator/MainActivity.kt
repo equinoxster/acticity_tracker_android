@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,17 +16,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -46,6 +51,7 @@ import fi.okko.training_calculator.stats.StatsViewModel
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.ui.theme.Training_calculatorTheme
+import fi.okko.training_calculator.workout.TemplateManagementScreen
 import fi.okko.training_calculator.workout.WorkoutScreen
 import fi.okko.training_calculator.workout.WorkoutViewModel
 
@@ -87,6 +93,8 @@ private fun TrainingTrackerApp() {
     }
 
     val navController = rememberNavController()
+    val navBackStackEntry = navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry.value?.destination?.route
 
     val workoutViewModel: WorkoutViewModel = viewModel(factory = factory)
     val movesViewModel: MovesViewModel = viewModel(factory = factory)
@@ -98,6 +106,12 @@ private fun TrainingTrackerApp() {
         if (workoutViewModel.uiState.completedWorkoutVersion > 0) {
             historyViewModel.refreshHistory()
             movesViewModel.refreshMoves()
+        }
+    }
+
+    LaunchedEffect(historyViewModel.uiState.templateSavedVersion) {
+        if (historyViewModel.uiState.templateSavedVersion > 0) {
+            workoutViewModel.refreshTemplates()
         }
     }
 
@@ -121,6 +135,7 @@ private fun TrainingTrackerApp() {
         ) {
             NavigationBar(
                 navController = navController,
+                currentRoute = currentRoute,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -144,17 +159,25 @@ private fun TrainingTrackerApp() {
                         onSelectMove = workoutViewModel::onSelectMove,
                         onRepsChanged = workoutViewModel::onRepsChanged,
                         onWeightChanged = workoutViewModel::onWeightChanged,
-                        onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
-                        onSelectTemplate = workoutViewModel::onSelectTemplate,
                         onStartWorkout = workoutViewModel::startWorkout,
-                        onStartWorkoutFromTemplate = {
-                            workoutViewModel.uiState.selectedTemplateId?.let(workoutViewModel::startWorkoutFromTemplate)
-                        },
-                        onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
-                        onSaveAsTemplate = workoutViewModel::saveCurrentWorkoutAsTemplate,
+                        onStartWorkoutFromTemplate = workoutViewModel::startWorkoutFromTemplate,
                         onAddSet = workoutViewModel::addSetEntry,
                         onEndWorkout = workoutViewModel::endWorkout,
                         onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                composable(Route.TEMPLATES) {
+                    LaunchedEffect(Unit) {
+                        workoutViewModel.refreshMoves()
+                        workoutViewModel.refreshTemplates()
+                    }
+                    TemplateManagementScreen(
+                        uiState = workoutViewModel.uiState,
+                        onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
+                        onSelectTemplate = workoutViewModel::onSelectTemplate,
+                        onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
                         onOpenTemplateEditorCreate = workoutViewModel::openTemplateEditorForCreate,
                         onOpenTemplateEditorEdit = {
                             workoutViewModel.uiState.selectedTemplateId?.let(workoutViewModel::openTemplateEditorForEdit)
@@ -213,6 +236,10 @@ private fun TrainingTrackerApp() {
                             workoutViewModel.startWorkoutFromHistory(workoutId)
                             navController.navigate(Route.WORKOUT)
                         },
+                        onRequestSaveTemplate = historyViewModel::requestSaveWorkoutAsTemplate,
+                        onTemplateNameChanged = historyViewModel::onSaveTemplateNameChanged,
+                        onCancelSaveTemplate = historyViewModel::cancelSaveWorkoutAsTemplate,
+                        onConfirmSaveTemplate = historyViewModel::confirmSaveWorkoutAsTemplate,
                         onCancelDelete = historyViewModel::cancelDelete,
                         onConfirmDelete = historyViewModel::confirmDelete,
                         modifier = Modifier.fillMaxSize()
@@ -253,32 +280,43 @@ private fun TrainingTrackerApp() {
 @Composable
 private fun NavigationBar(
     navController: NavHostController,
+    currentRoute: String?,
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavigationButton(
             label = "Workout",
+            selected = currentRoute == Route.WORKOUT,
             onClick = { navController.navigate(Route.WORKOUT) }
         )
         NavigationButton(
+            label = "Templates",
+            selected = currentRoute == Route.TEMPLATES,
+            onClick = { navController.navigate(Route.TEMPLATES) }
+        )
+        NavigationButton(
             label = "Moves",
+            selected = currentRoute == Route.MOVES,
             onClick = { navController.navigate(Route.MOVES) }
         )
         NavigationButton(
             label = "History",
+            selected = currentRoute == Route.HISTORY,
             onClick = { navController.navigate(Route.HISTORY) }
         )
         NavigationButton(
             label = "Stats",
+            selected = currentRoute == Route.STATS,
             onClick = { navController.navigate(Route.STATS) }
         )
         NavigationButton(
             label = "Settings",
             imageResId = R.drawable.settings,
+            selected = currentRoute == Route.SETTINGS,
             onClick = { navController.navigate(Route.SETTINGS) }
         )
     }
@@ -288,11 +326,16 @@ private fun NavigationBar(
 private fun NavigationButton(
     label: String,
     imageResId: Int? = null,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
     TextButton(onClick = onClick) {
         if (imageResId == null) {
-            Text(label)
+            Text(
+                text = label,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
         } else {
             Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 Image(

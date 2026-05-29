@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +66,10 @@ fun HistoryScreen(
     onRefresh: () -> Unit,
     onRequestDelete: (Long) -> Unit,
     onCopyWorkout: (Long) -> Unit,
+    onRequestSaveTemplate: (Long) -> Unit,
+    onTemplateNameChanged: (String) -> Unit,
+    onCancelSaveTemplate: () -> Unit,
+    onConfirmSaveTemplate: () -> Unit,
     onCancelDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -82,6 +87,15 @@ fun HistoryScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        if (uiState.saveTemplateStatus != null) {
+            Text(
+                text = uiState.saveTemplateStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         if (uiState.workouts.isEmpty()) {
             Text("No completed workouts yet.")
@@ -115,6 +129,9 @@ fun HistoryScreen(
                                 }
                                 TextButton(onClick = { onCopyWorkout(workout.id) }) {
                                     Text("Copy workout")
+                                }
+                                TextButton(onClick = { onRequestSaveTemplate(workout.id) }) {
+                                    Text("Save as template")
                                 }
                                 TextButton(onClick = { onRequestDelete(workout.id) }) {
                                     Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -153,6 +170,35 @@ fun HistoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = onCancelDelete) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val saveTemplateWorkout = uiState.workouts.firstOrNull { it.id == uiState.saveTemplateWorkoutId }
+    if (saveTemplateWorkout != null) {
+        AlertDialog(
+            onDismissRequest = onCancelSaveTemplate,
+            title = { Text("Save as template") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Create a template from workout ${formatDateTime(saveTemplateWorkout.startedAtMillis)}")
+                    OutlinedTextField(
+                        value = uiState.saveTemplateNameInput,
+                        onValueChange = onTemplateNameChanged,
+                        label = { Text("Template name") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmSaveTemplate) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelSaveTemplate) {
                     Text("Cancel")
                 }
             }

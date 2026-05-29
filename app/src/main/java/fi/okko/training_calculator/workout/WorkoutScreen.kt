@@ -8,11 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -30,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
-import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.ui.common.formatDuration
 
 @Composable
@@ -39,87 +35,41 @@ fun WorkoutScreen(
     onSelectMove: (Long) -> Unit = {},
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
-    onTemplateNameChanged: (String) -> Unit = {},
-    onSelectTemplate: (Long) -> Unit = {},
     onStartWorkout: () -> Unit = {},
-    onStartWorkoutFromTemplate: () -> Unit = {},
-    onDeleteSelectedTemplate: () -> Unit = {},
-    onSaveAsTemplate: () -> Unit = {},
+    onStartWorkoutFromTemplate: (Long) -> Unit = {},
     onAddSet: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
     modifier: Modifier = Modifier,
-    onAddExtraSet: () -> Unit = {},
-    onOpenTemplateEditorCreate: () -> Unit = {},
-    onOpenTemplateEditorEdit: () -> Unit = {},
-    onCloseTemplateEditor: () -> Unit = {},
-    onAddTemplateDraftEntry: () -> Unit = {},
-    onRemoveTemplateDraftEntry: (Long) -> Unit = {},
-    onMoveTemplateDraftEntryUp: (Long) -> Unit = {},
-    onMoveTemplateDraftEntryDown: (Long) -> Unit = {},
-    onTemplateDraftMoveChanged: (Long, Long) -> Unit = { _, _ -> },
-    onTemplateDraftRepsChanged: (Long, String) -> Unit = { _, _ -> },
-    onTemplateDraftWeightChanged: (Long, String) -> Unit = { _, _ -> },
-    onSaveTemplateFromEditor: () -> Unit = {},
-    onConfirmTemplateOverwrite: () -> Unit = {},
-    onDismissTemplateOverwrite: () -> Unit = {}
+    onAddExtraSet: () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        if (uiState.isTemplateEditorOpen) {
-            TemplateEditor(
-                uiState = uiState,
-                onTemplateNameChanged = onTemplateNameChanged,
-                onCloseTemplateEditor = onCloseTemplateEditor,
-                onAddTemplateDraftEntry = onAddTemplateDraftEntry,
-                onRemoveTemplateDraftEntry = onRemoveTemplateDraftEntry,
-                onMoveTemplateDraftEntryUp = onMoveTemplateDraftEntryUp,
-                onMoveTemplateDraftEntryDown = onMoveTemplateDraftEntryDown,
-                onTemplateDraftMoveChanged = onTemplateDraftMoveChanged,
-                onTemplateDraftRepsChanged = onTemplateDraftRepsChanged,
-                onTemplateDraftWeightChanged = onTemplateDraftWeightChanged,
-                onSaveTemplateFromEditor = onSaveTemplateFromEditor,
-                onConfirmTemplateOverwrite = onConfirmTemplateOverwrite,
-                onDismissTemplateOverwrite = onDismissTemplateOverwrite
-            )
-            return@Column
-        }
-
         if (uiState.activeWorkoutId == null) {
             Text("No active workout", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onStartWorkout) {
-                Text("Start workout")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            TemplatePicker(
-                templates = uiState.templates,
-                selectedTemplateId = uiState.selectedTemplateId,
-                onSelectTemplate = onSelectTemplate
-            )
-            Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onStartWorkoutFromTemplate,
-                    enabled = uiState.selectedTemplateId != null
-                ) {
-                    Text("Start template")
+                Button(onClick = onStartWorkout) {
+                    Text("Start workout")
                 }
+                var templateMenuExpanded by remember { mutableStateOf(false) }
                 Button(
-                    onClick = onDeleteSelectedTemplate,
-                    enabled = uiState.selectedTemplateId != null
+                    onClick = { templateMenuExpanded = true },
+                    enabled = uiState.templates.isNotEmpty()
                 ) {
-                    Text("Delete template")
+                    Text("Start from template")
                 }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenTemplateEditorCreate) {
-                    Text("Create template")
-                }
-                Button(
-                    onClick = onOpenTemplateEditorEdit,
-                    enabled = uiState.selectedTemplateId != null
+                DropdownMenu(
+                    expanded = templateMenuExpanded,
+                    onDismissRequest = { templateMenuExpanded = false }
                 ) {
-                    Text("Edit template")
+                    uiState.templates.forEach { template ->
+                        DropdownMenuItem(
+                            text = { Text(template.name) },
+                            onClick = {
+                                templateMenuExpanded = false
+                                onStartWorkoutFromTemplate(template.id)
+                            }
+                        )
+                    }
                 }
             }
 
@@ -178,20 +128,6 @@ fun WorkoutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = uiState.templateNameInput,
-                onValueChange = onTemplateNameChanged,
-                label = { Text("Template name") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-            Button(onClick = onSaveAsTemplate, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Save template")
-            }
-        }
-
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
@@ -239,158 +175,6 @@ fun WorkoutScreen(
     }
 }
 
-@Composable
-private fun TemplateEditor(
-    uiState: WorkoutUiState,
-    onTemplateNameChanged: (String) -> Unit,
-    onCloseTemplateEditor: () -> Unit,
-    onAddTemplateDraftEntry: () -> Unit,
-    onRemoveTemplateDraftEntry: (Long) -> Unit,
-    onMoveTemplateDraftEntryUp: (Long) -> Unit,
-    onMoveTemplateDraftEntryDown: (Long) -> Unit,
-    onTemplateDraftMoveChanged: (Long, Long) -> Unit,
-    onTemplateDraftRepsChanged: (Long, String) -> Unit,
-    onTemplateDraftWeightChanged: (Long, String) -> Unit,
-    onSaveTemplateFromEditor: () -> Unit,
-    onConfirmTemplateOverwrite: () -> Unit,
-    onDismissTemplateOverwrite: () -> Unit
-) {
-    val title = if (uiState.editingTemplateId == null) "Create template" else "Edit template"
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = uiState.templateNameInput,
-            onValueChange = onTemplateNameChanged,
-            label = { Text("Template name") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onAddTemplateDraftEntry) {
-            Text("Add entry")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        uiState.templateDraftEntries.forEachIndexed { index, entry ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Entry ${index + 1}", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    MovePicker(
-                        moves = uiState.activeMoves,
-                        selectedMoveId = entry.moveId,
-                        onSelectMove = { onTemplateDraftMoveChanged(entry.rowId, it) },
-                        enabled = true
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = entry.repsInput,
-                            onValueChange = { onTemplateDraftRepsChanged(entry.rowId, it) },
-                            label = { Text("Reps") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = entry.weightInput,
-                            onValueChange = { onTemplateDraftWeightChanged(entry.rowId, it) },
-                            label = { Text("Weight") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onMoveTemplateDraftEntryUp(entry.rowId) }, enabled = index > 0) {
-                            Text("Move up")
-                        }
-                        TextButton(
-                            onClick = { onMoveTemplateDraftEntryDown(entry.rowId) },
-                            enabled = index < uiState.templateDraftEntries.lastIndex
-                        ) {
-                            Text("Move down")
-                        }
-                        TextButton(onClick = { onRemoveTemplateDraftEntry(entry.rowId) }) {
-                            Text("Remove")
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        if (uiState.inlineError != null) {
-            Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onSaveTemplateFromEditor) {
-                Text("Save template")
-            }
-            TextButton(onClick = onCloseTemplateEditor) {
-                Text("Cancel")
-            }
-        }
-    }
-
-    val pendingOverwrite = uiState.pendingTemplateOverwrite
-    if (pendingOverwrite != null) {
-        AlertDialog(
-            onDismissRequest = onDismissTemplateOverwrite,
-            title = { Text("Overwrite template?") },
-            text = {
-                Text("Template \"${pendingOverwrite.conflictingTemplateName}\" already exists. Overwrite it?")
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmTemplateOverwrite) {
-                    Text("Overwrite")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissTemplateOverwrite) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun TemplatePicker(
-    templates: List<WorkoutTemplate>,
-    selectedTemplateId: Long?,
-    onSelectTemplate: (Long) -> Unit
-) {
-    val selectedName = templates.firstOrNull { it.id == selectedTemplateId }?.name ?: "Select template"
-    var expanded by remember { mutableStateOf(false) }
-
-    Column {
-        Button(onClick = { expanded = true }, enabled = templates.isNotEmpty()) {
-            Text(selectedName)
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            templates.forEach { template ->
-                DropdownMenuItem(
-                    text = { Text(template.name) },
-                    onClick = {
-                        expanded = false
-                        onSelectTemplate(template.id)
-                    }
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun MovePicker(
