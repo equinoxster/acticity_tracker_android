@@ -1,10 +1,28 @@
 package fi.okko.training_calculator.data
 
+enum class MovementHeight {
+    UPPER, LOWER
+}
+
+enum class MovementGroup {
+    LEGS, PUSH, PULL
+}
+
+data class MoveComposition(
+    val upperPercentage: Double,
+    val lowerPercentage: Double,
+    val legsPercentage: Double,
+    val pushPercentage: Double,
+    val pullPercentage: Double
+)
+
 data class MoveItem(
     val id: Long,
     val name: String,
     val isEnabled: Boolean,
-    val isUsed: Boolean
+    val isUsed: Boolean,
+    val movementHeight: MovementHeight = MovementHeight.LOWER,
+    val movementGroup: MovementGroup = MovementGroup.LEGS
 )
 
 data class WorkoutSummary(
@@ -13,7 +31,8 @@ data class WorkoutSummary(
     val endedAtMillis: Long,
     val durationSeconds: Long,
     val setCount: Int,
-    val entryCount: Int
+    val entryCount: Int,
+    val composition: MoveComposition? = null
 )
 
 data class WorkoutEntryItem(
@@ -80,6 +99,7 @@ data class WorkoutStats(
     val minSetsPerWorkout: Int,
     val avgUniqueMoves: Double,
     val minUniqueMoves: Int,
-    val maxUniqueMoves: Int
+    val maxUniqueMoves: Int,
+    val avgComposition: MoveComposition? = null
 )
 

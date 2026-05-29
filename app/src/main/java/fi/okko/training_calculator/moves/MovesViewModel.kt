@@ -9,6 +9,8 @@ import fi.okko.training_calculator.data.MoveDeleteResult
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSaveResult
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.MovementHeight
+import fi.okko.training_calculator.data.MovementGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,7 +21,9 @@ data class MovesUiState(
     val inlineError: String? = null,
     val showDisabled: Boolean = false,
     val usedMoveDialog: MoveItem? = null,
-    val moves: List<MoveItem> = emptyList()
+    val moves: List<MoveItem> = emptyList(),
+    val selectedHeight: MovementHeight = MovementHeight.LOWER,
+    val selectedGroup: MovementGroup = MovementGroup.LEGS
 ) {
     val isEditing: Boolean get() = editingMoveId != null
     val visibleMoves: List<MoveItem>
@@ -50,6 +54,14 @@ class MovesViewModel(
         uiState = uiState.copy(inputName = value, inlineError = null)
     }
 
+    fun onHeightChange(height: MovementHeight) {
+        uiState = uiState.copy(selectedHeight = height)
+    }
+
+    fun onGroupChange(group: MovementGroup) {
+        uiState = uiState.copy(selectedGroup = group)
+    }
+
     fun toggleShowDisabled() {
         uiState = uiState.copy(showDisabled = !uiState.showDisabled)
     }
@@ -58,6 +70,8 @@ class MovesViewModel(
         uiState = uiState.copy(
             editingMoveId = move.id,
             inputName = move.name,
+            selectedHeight = move.movementHeight,
+            selectedGroup = move.movementGroup,
             inlineError = null
         )
     }
@@ -66,6 +80,8 @@ class MovesViewModel(
         uiState = uiState.copy(
             editingMoveId = null,
             inputName = "",
+            selectedHeight = MovementHeight.LOWER,
+            selectedGroup = MovementGroup.LEGS,
             inlineError = null
         )
     }
@@ -73,12 +89,14 @@ class MovesViewModel(
     fun saveMove() {
         val editingId = uiState.editingMoveId
         val inputName = uiState.inputName
+        val height = uiState.selectedHeight
+        val group = uiState.selectedGroup
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
-                    repository.addMove(inputName)
+                    repository.addMove(inputName, height, group)
                 } else {
-                    repository.updateMove(editingId, inputName)
+                    repository.updateMove(editingId, inputName, height, group)
                 }
             }
 
@@ -86,6 +104,8 @@ class MovesViewModel(
                 MoveSaveResult.Saved -> uiState.copy(
                     inputName = "",
                     editingMoveId = null,
+                    selectedHeight = MovementHeight.LOWER,
+                    selectedGroup = MovementGroup.LEGS,
                     inlineError = null
                 )
 
@@ -112,6 +132,8 @@ class MovesViewModel(
                         uiState = uiState.copy(
                             editingMoveId = null,
                             inputName = "",
+                            selectedHeight = MovementHeight.LOWER,
+                            selectedGroup = MovementGroup.LEGS,
                             inlineError = null
                         )
                     }

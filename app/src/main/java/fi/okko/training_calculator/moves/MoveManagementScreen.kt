@@ -17,6 +17,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,11 +27,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.MovementHeight
+import fi.okko.training_calculator.data.MovementGroup
 
 @Composable
 fun MoveManagementScreen(
     uiState: MovesUiState,
     onInputNameChange: (String) -> Unit,
+    onHeightChange: (MovementHeight) -> Unit,
+    onGroupChange: (MovementGroup) -> Unit,
     onToggleShowDisabled: () -> Unit,
     onEdit: (MoveItem) -> Unit,
     onSave: () -> Unit,
@@ -73,6 +78,53 @@ fun MoveManagementScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        // Upper/Lower selection
+        Text("Upper or Lower?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedHeight == MovementHeight.UPPER,
+                    onClick = { onHeightChange(MovementHeight.UPPER) }
+                )
+                Text("Upper")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedHeight == MovementHeight.LOWER,
+                    onClick = { onHeightChange(MovementHeight.LOWER) }
+                )
+                Text("Lower")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Legs/Push/Pull selection
+        Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.LEGS,
+                    onClick = { onGroupChange(MovementGroup.LEGS) }
+                )
+                Text("Legs")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.PUSH,
+                    onClick = { onGroupChange(MovementGroup.PUSH) }
+                )
+                Text("Push")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.PULL,
+                    onClick = { onGroupChange(MovementGroup.PULL) }
+                )
+                Text("Pull")
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onSave) {
@@ -142,6 +194,10 @@ private fun MoveRow(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(move.name, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${move.movementHeight.name}", style = MaterialTheme.typography.bodySmall)
+                Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)
+            }
             if (!move.isEnabled) {
                 Text("Disabled", style = MaterialTheme.typography.bodySmall)
             }

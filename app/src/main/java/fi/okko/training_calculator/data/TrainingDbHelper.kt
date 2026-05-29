@@ -17,7 +17,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             CREATE TABLE moves (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
-                is_enabled INTEGER NOT NULL DEFAULT 1
+                is_enabled INTEGER NOT NULL DEFAULT 1,
+                movement_height TEXT NOT NULL DEFAULT 'LOWER',
+                movement_group TEXT NOT NULL DEFAULT 'LEGS'
             )
             """.trimIndent()
         )
@@ -65,16 +67,24 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS workout_entries")
-        db.execSQL("DROP TABLE IF EXISTS workout_sets")
-        db.execSQL("DROP TABLE IF EXISTS workouts")
-        db.execSQL("DROP TABLE IF EXISTS moves")
-        onCreate(db)
+        if (oldVersion < 2) {
+            // Non-destructive migration: add new columns with defaults
+            try {
+                db.execSQL("ALTER TABLE moves ADD COLUMN movement_height TEXT NOT NULL DEFAULT 'LOWER'")
+            } catch (_: Exception) {
+                // Column may already exist
+            }
+            try {
+                db.execSQL("ALTER TABLE moves ADD COLUMN movement_group TEXT NOT NULL DEFAULT 'LEGS'")
+            } catch (_: Exception) {
+                // Column may already exist
+            }
+        }
     }
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }
 

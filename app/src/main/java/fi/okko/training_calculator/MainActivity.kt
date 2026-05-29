@@ -124,6 +124,8 @@ private fun TrainingTrackerApp() {
                     MoveManagementScreen(
                         uiState = movesViewModel.uiState,
                         onInputNameChange = movesViewModel::onInputNameChange,
+                        onHeightChange = movesViewModel::onHeightChange,
+                        onGroupChange = movesViewModel::onGroupChange,
                         onToggleShowDisabled = movesViewModel::toggleShowDisabled,
                         onEdit = movesViewModel::startEditing,
                         onSave = movesViewModel::saveMove,

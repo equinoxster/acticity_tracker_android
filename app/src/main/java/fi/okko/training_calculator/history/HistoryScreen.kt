@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
+import fi.okko.training_calculator.data.MoveComposition
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
@@ -33,10 +34,29 @@ import com.patrykandpatrick.vico.compose.chart.line.lineChart
 import com.patrykandpatrick.vico.compose.chart.line.lineSpec
 import com.patrykandpatrick.vico.core.entry.FloatEntry
 import com.patrykandpatrick.vico.core.entry.entryModelOf
+import java.util.Locale
 
 private val REPS_SERIES_COLOR = Color(0xFF1E88E5)
 private val SET_SERIES_COLOR = Color(0xFF43A047)
 private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
+
+@Composable
+private fun CompositionDisplay(composition: MoveComposition?) {
+    if (composition == null) return
+
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Move composition:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Upper: ${String.format(Locale.US, "%.0f%%", composition.upperPercentage)}", style = MaterialTheme.typography.labelSmall)
+            Text("Lower: ${String.format(Locale.US, "%.0f%%", composition.lowerPercentage)}", style = MaterialTheme.typography.labelSmall)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Legs: ${String.format(Locale.US, "%.0f%%", composition.legsPercentage)}", style = MaterialTheme.typography.labelSmall)
+            Text("Push: ${String.format(Locale.US, "%.0f%%", composition.pushPercentage)}", style = MaterialTheme.typography.labelSmall)
+            Text("Pull: ${String.format(Locale.US, "%.0f%%", composition.pullPercentage)}", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
 
 @Composable
 fun HistoryScreen(
@@ -82,6 +102,10 @@ fun HistoryScreen(
                             )
                             Text("Duration: ${formatDuration(workout.durationSeconds)}")
                             Text("Sets: ${workout.setCount}, entries: ${workout.entryCount}")
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            CompositionDisplay(workout.composition)
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween

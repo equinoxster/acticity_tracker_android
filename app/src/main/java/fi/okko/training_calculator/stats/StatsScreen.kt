@@ -128,6 +128,20 @@ private fun WorkoutStatsCard(stats: WorkoutStats) {
                 "Avg unique moves per workout: ${String.format(Locale.US, "%.2f", stats.avgUniqueMoves)}"
             )
             Text("Move variety range: ${stats.minUniqueMoves} - ${stats.maxUniqueMoves}")
+
+            if (stats.avgComposition != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Average workout composition:", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Upper: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.upperPercentage)}", style = MaterialTheme.typography.labelSmall)
+                    Text("Lower: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.lowerPercentage)}", style = MaterialTheme.typography.labelSmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Legs: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.legsPercentage)}", style = MaterialTheme.typography.labelSmall)
+                    Text("Push: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.pushPercentage)}", style = MaterialTheme.typography.labelSmall)
+                    Text("Pull: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.pullPercentage)}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }
