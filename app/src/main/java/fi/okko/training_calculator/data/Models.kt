@@ -25,6 +25,32 @@ data class WorkoutEntryItem(
     val performedAtMillis: Long
 )
 
+data class WorkoutTemplateEntry(
+    val setIndex: Int,
+    val moveId: Long,
+    val moveName: String,
+    val reps: Int,
+    val weight: Double
+)
+
+data class MoveStats(
+    val moveId: Long,
+    val moveName: String,
+    val usedInWorkoutsCount: Int,
+    val totalReps: Int,
+    val heaviestWeight: Double?,
+    val maxLoadPerSet: Double?,
+    val bodyweightEntryCount: Int
+)
+
+data class MoveTrendPoint(
+    val moveId: Long,
+    val performedAtMillis: Long,
+    val setIndex: Int,
+    val reps: Int,
+    val weight: Double
+)
+
 data class LastEntryInfo(
     val moveId: Long,
     val weight: Double,
@@ -42,4 +68,18 @@ sealed interface MoveDeleteResult {
     data object UsedCannotDelete : MoveDeleteResult
     data object NotFound : MoveDeleteResult
 }
+
+data class WorkoutStats(
+    val totalWorkouts: Int,
+    val avgDurationSeconds: Long,
+    val maxDurationSeconds: Long,
+    val avgWeightPerWorkout: Double?,
+    val maxWeightPerWorkout: Double?,
+    val avgSetsPerWorkout: Double,
+    val maxSetsPerWorkout: Int,
+    val minSetsPerWorkout: Int,
+    val avgUniqueMoves: Double,
+    val minUniqueMoves: Int,
+    val maxUniqueMoves: Int
+)
 

@@ -4,6 +4,7 @@ object Route {
     const val WORKOUT = "workout"
     const val MOVES = "moves"
     const val HISTORY = "history"
+    const val STATS = "stats"
 }
 
 

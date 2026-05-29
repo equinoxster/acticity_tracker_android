@@ -37,6 +37,7 @@ fun WorkoutScreen(
     onStartWorkout: () -> Unit,
     onAddSet: () -> Unit,
     onEndWorkout: () -> Unit,
+    onAddExtraSet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -55,12 +56,27 @@ fun WorkoutScreen(
 
         Text("Active workout", style = MaterialTheme.typography.titleMedium)
         Text("Elapsed: ${formatDuration(elapsedSeconds)}")
+        if (uiState.isCopyModeActive) {
+            val planned = uiState.remainingTemplateEntries.firstOrNull()
+            Text(
+                "Copy mode active: complete planned sets in order. Moves are locked until the copied workout is done.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (planned != null) {
+                Text(
+                    "Next planned set ${planned.setIndex}: ${planned.moveName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
 
         MovePicker(
             moves = uiState.activeMoves,
             selectedMoveId = uiState.selectedMoveId,
-            onSelectMove = onSelectMove
+            onSelectMove = onSelectMove,
+            enabled = !uiState.isCopyModeActive
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -87,14 +103,23 @@ fun WorkoutScreen(
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onAddSet) {
-                Text("Add set entry")
-            }
-            Button(onClick = onEndWorkout) {
-                Text("End workout")
+         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+             Button(onClick = onAddSet) {
+                 Text(if (uiState.isCopyModeActive) "Log planned set" else "Add set entry")
+             }
+             Button(onClick = onEndWorkout) {
+                 Text("End workout")
+             }
+         }
+
+        if (uiState.isCopyModeActive) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onAddExtraSet) {
+                    Text("Add extra set (copy previous)")
+                }
             }
         }
 
@@ -124,13 +149,14 @@ fun WorkoutScreen(
 private fun MovePicker(
     moves: List<MoveItem>,
     selectedMoveId: Long?,
-    onSelectMove: (Long) -> Unit
+    onSelectMove: (Long) -> Unit,
+    enabled: Boolean
 ) {
     val selectedName = moves.firstOrNull { it.id == selectedMoveId }?.name ?: "Select move"
     var expanded by remember { mutableStateOf(false) }
 
     Column {
-        Button(onClick = { expanded = true }) {
+        Button(onClick = { if (enabled) expanded = true }, enabled = enabled) {
             Text(selectedName)
         }
         DropdownMenu(
@@ -149,6 +175,3 @@ private fun MovePicker(
         }
     }
 }
-
-
-

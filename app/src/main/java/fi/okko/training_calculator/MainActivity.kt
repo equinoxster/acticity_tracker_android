@@ -33,6 +33,8 @@ import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.navigation.Route
+import fi.okko.training_calculator.stats.StatsScreen
+import fi.okko.training_calculator.stats.StatsViewModel
 import fi.okko.training_calculator.ui.theme.Training_calculatorTheme
 import fi.okko.training_calculator.workout.WorkoutScreen
 import fi.okko.training_calculator.workout.WorkoutViewModel
@@ -67,6 +69,7 @@ private fun TrainingTrackerApp() {
     val workoutViewModel: WorkoutViewModel = viewModel(factory = factory)
     val movesViewModel: MovesViewModel = viewModel(factory = factory)
     val historyViewModel: HistoryViewModel = viewModel(factory = factory)
+    val statsViewModel: StatsViewModel = viewModel(factory = factory)
 
     LaunchedEffect(workoutViewModel.uiState.completedWorkoutVersion) {
         if (workoutViewModel.uiState.completedWorkoutVersion > 0) {
@@ -109,6 +112,7 @@ private fun TrainingTrackerApp() {
                         onStartWorkout = workoutViewModel::startWorkout,
                         onAddSet = workoutViewModel::addSetEntry,
                         onEndWorkout = workoutViewModel::endWorkout,
+                        onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -146,8 +150,23 @@ private fun TrainingTrackerApp() {
                                 historyViewModel.requestDelete(workout)
                             }
                         },
+                        onCopyWorkout = { workoutId ->
+                            workoutViewModel.startWorkoutFromHistory(workoutId)
+                            navController.navigate(Route.WORKOUT)
+                        },
                         onCancelDelete = historyViewModel::cancelDelete,
                         onConfirmDelete = historyViewModel::confirmDelete,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                composable(Route.STATS) {
+                    LaunchedEffect(Unit) {
+                        statsViewModel.refreshStats()
+                    }
+                    StatsScreen(
+                        uiState = statsViewModel.uiState,
+                        onRefresh = statsViewModel::refreshStats,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -177,6 +196,10 @@ private fun NavigationBar(
         NavigationButton(
             label = "History",
             onClick = { navController.navigate(Route.HISTORY) }
+        )
+        NavigationButton(
+            label = "Stats",
+            onClick = { navController.navigate(Route.STATS) }
         )
     }
 }

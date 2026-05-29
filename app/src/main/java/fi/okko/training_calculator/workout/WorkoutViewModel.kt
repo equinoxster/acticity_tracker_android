@@ -10,6 +10,7 @@ import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,10 +28,14 @@ data class WorkoutUiState(
     val nowMillis: Long = System.currentTimeMillis(),
     val moves: List<MoveItem> = emptyList(),
     val entries: List<WorkoutEntryItem> = emptyList(),
+    val copiedFromWorkoutId: Long? = null,
+    val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
     val completedWorkoutVersion: Int = 0
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
+    val isCopyModeActive: Boolean
+        get() = copiedFromWorkoutId != null && remainingTemplateEntries.isNotEmpty()
 }
 
 class WorkoutViewModel(
@@ -79,6 +84,7 @@ class WorkoutViewModel(
     }
 
     fun onSelectMove(moveId: Long) {
+        if (uiState.isCopyModeActive) return
         uiState = uiState.copy(selectedMoveId = moveId, inlineError = null)
         val workoutId = uiState.activeWorkoutId ?: return
         viewModelScope.launch {
@@ -106,6 +112,44 @@ class WorkoutViewModel(
                 weightInput = "",
                 inlineError = null,
                 entries = emptyList(),
+                copiedFromWorkoutId = null,
+                remainingTemplateEntries = emptyList(),
+                nowMillis = System.currentTimeMillis()
+            )
+            startTimer()
+        }
+    }
+
+    fun startWorkoutFromHistory(workoutIdToCopy: Long) {
+        if (uiState.activeWorkoutId != null) {
+            uiState = uiState.copy(inlineError = "Finish the current workout before starting a copied workout.")
+            return
+        }
+        viewModelScope.launch {
+            val templateEntries = withContext(Dispatchers.IO) {
+                workoutRepository.getWorkoutTemplateEntries(workoutIdToCopy)
+            }
+            if (templateEntries.isEmpty()) {
+                uiState = uiState.copy(inlineError = "Selected workout has no entries to copy.")
+                return@launch
+            }
+
+            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
+            val startMillis = withContext(Dispatchers.IO) {
+                workoutRepository.getWorkoutStartMillis(workoutId)
+            }
+            val firstEntry = templateEntries.first()
+
+            uiState = uiState.copy(
+                activeWorkoutId = workoutId,
+                workoutStartMillis = startMillis,
+                selectedMoveId = firstEntry.moveId,
+                repsInput = firstEntry.reps.toString(),
+                weightInput = firstEntry.weight.toString(),
+                inlineError = null,
+                entries = emptyList(),
+                copiedFromWorkoutId = workoutIdToCopy,
+                remainingTemplateEntries = templateEntries,
                 nowMillis = System.currentTimeMillis()
             )
             startTimer()
@@ -114,7 +158,8 @@ class WorkoutViewModel(
 
     fun addSetEntry() {
         val workoutId = uiState.activeWorkoutId
-        val moveId = uiState.selectedMoveId
+        val plannedEntry = uiState.remainingTemplateEntries.firstOrNull()
+        val moveId = if (uiState.isCopyModeActive) plannedEntry?.moveId else uiState.selectedMoveId
         val reps = uiState.repsInput.toIntOrNull()
         val weight = uiState.weightInput.toDoubleOrNull()
 
@@ -127,8 +172,8 @@ class WorkoutViewModel(
                 uiState = uiState.copy(inlineError = "Reps must be a positive number.")
                 return
             }
-            weight == null || weight <= 0 -> {
-                uiState = uiState.copy(inlineError = "Weight must be a positive number.")
+            weight == null || weight < 0 -> {
+                uiState = uiState.copy(inlineError = "Weight must be zero or a positive number.")
                 return
             }
         }
@@ -146,6 +191,28 @@ class WorkoutViewModel(
                 repsInput = "",
                 inlineError = null
             )
+            if (uiState.isCopyModeActive) {
+                val remaining = uiState.remainingTemplateEntries.drop(1)
+                if (remaining.isEmpty()) {
+                    uiState = uiState.copy(
+                        copiedFromWorkoutId = null,
+                        remainingTemplateEntries = emptyList(),
+                        selectedMoveId = null,
+                        repsInput = "",
+                        weightInput = "",
+                        inlineError = "Copied workout completed. You can now add more moves normally."
+                    )
+                } else {
+                    val next = remaining.first()
+                    uiState = uiState.copy(
+                        remainingTemplateEntries = remaining,
+                        selectedMoveId = next.moveId,
+                        repsInput = next.reps.toString(),
+                        weightInput = next.weight.toString(),
+                        inlineError = null
+                    )
+                }
+            }
             refreshEntries()
         }
     }
@@ -165,9 +232,53 @@ class WorkoutViewModel(
                 weightInput = "",
                 inlineError = null,
                 entries = emptyList(),
+                copiedFromWorkoutId = null,
+                remainingTemplateEntries = emptyList(),
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1
             )
             refreshMoves()
+        }
+     }
+
+     fun addExtraSetInCopyMode() {
+        val workoutId = uiState.activeWorkoutId
+        if (!uiState.isCopyModeActive || workoutId == null) {
+            return
+        }
+
+        viewModelScope.launch {
+            val previousEntry = withContext(Dispatchers.IO) {
+                workoutRepository.getWorkoutEntries(workoutId).lastOrNull()
+            }
+
+            if (previousEntry == null) {
+                uiState = uiState.copy(inlineError = "Log at least one set before adding an extra copied set.")
+                return@launch
+            }
+
+            withContext(Dispatchers.IO) {
+                workoutRepository.addWorkoutEntry(
+                    workoutId = workoutId,
+                    moveId = previousEntry.moveId,
+                    reps = previousEntry.reps,
+                    weight = previousEntry.weight,
+                    forceNewSet = true
+                )
+            }
+
+            val shiftedRemaining = uiState.remainingTemplateEntries.map { entry ->
+                entry.copy(setIndex = entry.setIndex + 1)
+            }
+            val nextPlanned = shiftedRemaining.firstOrNull()
+
+            uiState = uiState.copy(
+                remainingTemplateEntries = shiftedRemaining,
+                selectedMoveId = nextPlanned?.moveId,
+                repsInput = nextPlanned?.reps?.toString() ?: "",
+                weightInput = nextPlanned?.weight?.toString() ?: "",
+                inlineError = "Extra set added from previous set."
+            )
+            refreshEntries()
         }
     }
 
@@ -191,4 +302,3 @@ class WorkoutViewModel(
         super.onCleared()
     }
 }
-

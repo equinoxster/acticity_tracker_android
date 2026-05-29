@@ -15,6 +15,10 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - If delete is blocked for a used move, app shows a dialog that suggests disabling and can do it immediately.
 - Workout view (`Workout`):
   - Start and end a workout.
+  - Start a workout as a copy of a previous workout from history.
+  - In copied-workout mode, moves are prefilled and fixed while reps/weight remain editable.
+  - **NEW: "Add extra set" button during copy mode** to insert additional sets for any move mid-workout.
+  - After copied entries are completed, continue by adding extra sets/moves normally.
   - Tracks elapsed time from start to end.
   - Add set entries with move, reps, and weight.
   - If selected move is the same as previous entry move, weight auto-fills from previous entry (still editable).
@@ -23,6 +27,21 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Browse completed workouts with date, duration, set count, and entry count.
   - Expand workout to view detailed set entries.
   - Delete completed workouts with confirmation dialog.
+  - Copy previous workouts to repeat them (with optional adjustments via "Add extra set").
+- **NEW: Statistics view (`Stats`):**
+  - **Overall workout statistics:**
+    - Total workouts completed
+    - Average and maximum workout duration
+    - Average and maximum weight per workout (weighted entries only, bodyweight entries excluded from avg)
+    - Average, min, and max sets per workout
+    - Average, min, and max unique moves per workout
+  - **Per-move statistics** (moved from History):
+    - Workouts using the move
+    - Total reps
+    - Heaviest weighted set (`weight > 0`)
+    - Greatest per-set load (`reps * weight`, `weight > 0`)
+    - Bodyweight entry count (`weight = 0`), excluded from max-load metrics
+    - Line graph (Vico) for reps, set index, and weight history per move
 
 ## UI Architecture
 
@@ -30,20 +49,25 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
 - Feature UI is split into dedicated packages with ViewModels:
   - `moves/` → move management screen + `MovesViewModel`
   - `workout/` → active workout screen + `WorkoutViewModel`
-  - `history/` → workout history screen + `HistoryViewModel`
+  - `history/` → workout history browser + `HistoryViewModel`
+  - `stats/` → statistics view + `StatsViewModel` (NEW)
 - Shared formatting helpers live in `ui/common/`.
 - Navigation via Compose `NavHost` with string-based routes (`navigation/Route.kt`).
+- Navigation bar includes 4 tabs: Workout, Moves, History, Stats
 
 ## Data Architecture
 
 - **Repository layer:** Separated into feature-specific repositories for clean data separation
   - `MoveRepository` → move CRUD operations (create, read, update, delete, enable/disable)
-  - `WorkoutRepository` → workout logging, history, entries, and set management
+  - `WorkoutRepository` → workout logging, history, entries, set management, and **NEW: workout statistics queries**
 - **Database:** SQLite via `TrainingDbHelper` with relational schema (see schema below)
 - **Navigation:** Compose `NavHost` with string-based routes
   - `workout` → Active workout logging screen
   - `moves` → Move management screen
   - `history` → Workout history browser
+  - `stats` → Statistics view (NEW)
+- **New Query Methods:**
+  - `getWorkoutStats()` → Calculates aggregated workout statistics (duration, weight, sets, move variety)
 
 ## SQLite Relational Schema
 
@@ -79,6 +103,5 @@ cd /home/okko/AndroidStudioProjects/Training_calculator
 ```
 
 Then run on device/emulator from Android Studio.
-
 
 

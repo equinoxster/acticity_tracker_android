@@ -1,0 +1,207 @@
+package fi.okko.training_calculator.stats
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import fi.okko.training_calculator.data.MoveStats
+import fi.okko.training_calculator.data.MoveTrendPoint
+import fi.okko.training_calculator.data.WorkoutStats
+import fi.okko.training_calculator.ui.common.formatDuration
+import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
+import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
+import com.patrykandpatrick.vico.compose.chart.Chart
+import com.patrykandpatrick.vico.compose.chart.line.lineChart
+import com.patrykandpatrick.vico.compose.chart.line.lineSpec
+import com.patrykandpatrick.vico.core.entry.FloatEntry
+import com.patrykandpatrick.vico.core.entry.entryModelOf
+import java.util.Locale
+
+private val REPS_SERIES_COLOR = Color(0xFF1E88E5)
+private val SET_SERIES_COLOR = Color(0xFF43A047)
+private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
+
+@Composable
+fun StatsScreen(
+    uiState: StatsUiState,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Statistics", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onRefresh) {
+                Text("Refresh")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (uiState.isLoading) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
+
+        if (uiState.workoutStats == null && uiState.moveStats.isEmpty()) {
+            Text("No statistics available yet.")
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (uiState.workoutStats != null) {
+                item {
+                    WorkoutStatsCard(stats = uiState.workoutStats)
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Move Statistics", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            items(uiState.moveStats, key = { it.moveId }) { stat ->
+                MoveStatCard(
+                    stat = stat,
+                    trendPoints = uiState.trendPointsByMove[stat.moveId].orEmpty()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutStatsCard(stats: WorkoutStats) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Overall Workout Statistics", fontWeight = FontWeight.SemiBold)
+            Text("Total workouts: ${stats.totalWorkouts}")
+            Text("Avg duration: ${formatDuration(stats.avgDurationSeconds)}")
+            Text("Max duration: ${formatDuration(stats.maxDurationSeconds)}")
+            Text(
+                "Avg weight per workout: ${stats.avgWeightPerWorkout?.let { String.format(Locale.US, "%.2f kg", it) } ?: "No weighted entries"}"
+            )
+            Text(
+                "Max weight per workout: ${stats.maxWeightPerWorkout?.let { String.format(Locale.US, "%.2f kg", it) } ?: "No weighted entries"}"
+            )
+            Text(
+                "Avg sets per workout: ${String.format(Locale.US, "%.2f", stats.avgSetsPerWorkout)}"
+            )
+            Text("Sets range: ${stats.minSetsPerWorkout} - ${stats.maxSetsPerWorkout}")
+            Text(
+                "Avg unique moves per workout: ${String.format(Locale.US, "%.2f", stats.avgUniqueMoves)}"
+            )
+            Text("Move variety range: ${stats.minUniqueMoves} - ${stats.maxUniqueMoves}")
+        }
+    }
+}
+
+@Composable
+private fun MoveStatCard(
+    stat: MoveStats,
+    trendPoints: List<MoveTrendPoint>
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(stat.moveName, fontWeight = FontWeight.SemiBold)
+            Text("Used in workouts: ${stat.usedInWorkoutsCount}")
+            Text("Total reps: ${stat.totalReps}")
+            Text(
+                "Heaviest weight: ${stat.heaviestWeight?.let { "$it kg" } ?: "No weighted entries"}"
+            )
+            Text(
+                "Max load per set (reps x weight): ${stat.maxLoadPerSet?.let { "$it" } ?: "No weighted entries"}"
+            )
+            if (stat.bodyweightEntryCount > 0) {
+                Text(
+                    "Includes ${stat.bodyweightEntryCount} bodyweight entries (weight 0), excluded from max-load metrics.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (trendPoints.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Rep / set / weight history", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Set index", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                }
+                MoveTrendChart(points = trendPoints)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveTrendChart(points: List<MoveTrendPoint>) {
+    val repsSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.reps.toFloat()) }
+    }
+    val setSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setIndex.toFloat()) }
+    }
+    val weightSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.weight.toFloat()) }
+    }
+    val chartModel = remember(repsSeries, setSeries, weightSeries) {
+        entryModelOf(repsSeries, setSeries, weightSeries)
+    }
+
+    Chart(
+        chart = lineChart(
+            lines = listOf(
+                lineSpec(lineColor = REPS_SERIES_COLOR),
+                lineSpec(lineColor = SET_SERIES_COLOR),
+                lineSpec(lineColor = WEIGHT_SERIES_COLOR)
+            )
+        ),
+        model = chartModel,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
+}
+
+
+

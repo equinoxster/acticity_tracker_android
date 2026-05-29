@@ -16,12 +16,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fi.okko.training_calculator.data.MoveStats
+import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
+import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
+import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
+import com.patrykandpatrick.vico.compose.chart.Chart
+import com.patrykandpatrick.vico.compose.chart.line.lineChart
+import com.patrykandpatrick.vico.compose.chart.line.lineSpec
+import com.patrykandpatrick.vico.core.entry.FloatEntry
+import com.patrykandpatrick.vico.core.entry.entryModelOf
+
+private val REPS_SERIES_COLOR = Color(0xFF1E88E5)
+private val SET_SERIES_COLOR = Color(0xFF43A047)
+private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
 
 @Composable
 fun HistoryScreen(
@@ -29,6 +44,7 @@ fun HistoryScreen(
     onToggleExpand: (Long) -> Unit,
     onRefresh: () -> Unit,
     onRequestDelete: (Long) -> Unit,
+    onCopyWorkout: (Long) -> Unit,
     onCancelDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -49,44 +65,46 @@ fun HistoryScreen(
 
         if (uiState.workouts.isEmpty()) {
             Text("No completed workouts yet.")
-            return@Column
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(uiState.workouts, key = { it.id }) { workout ->
-                val expanded = uiState.expandedWorkoutIds.contains(workout.id)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            formatDateTime(workout.startedAtMillis),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text("Duration: ${formatDuration(workout.durationSeconds)}")
-                        Text("Sets: ${workout.setCount}, entries: ${workout.entryCount}")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            TextButton(onClick = { onToggleExpand(workout.id) }) {
-                                Text(if (expanded) "Hide details" else "Show details")
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(uiState.workouts, key = { it.id }) { workout ->
+                    val expanded = uiState.expandedWorkoutIds.contains(workout.id)
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                formatDateTime(workout.startedAtMillis),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text("Duration: ${formatDuration(workout.durationSeconds)}")
+                            Text("Sets: ${workout.setCount}, entries: ${workout.entryCount}")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(onClick = { onToggleExpand(workout.id) }) {
+                                    Text(if (expanded) "Hide details" else "Show details")
+                                }
+                                TextButton(onClick = { onCopyWorkout(workout.id) }) {
+                                    Text("Copy workout")
+                                }
+                                TextButton(onClick = { onRequestDelete(workout.id) }) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
                             }
-                            TextButton(onClick = { onRequestDelete(workout.id) }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
 
-                        if (expanded) {
-                            val workoutDetails = uiState.details[workout.id].orEmpty()
-                            if (workoutDetails.isEmpty()) {
-                                Text("Loading details...")
-                            } else {
-                                workoutDetails.forEach { detail ->
-                                    Text("Set ${detail.setIndex}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                            if (expanded) {
+                                val workoutDetails = uiState.details[workout.id].orEmpty()
+                                if (workoutDetails.isEmpty()) {
+                                    Text("Loading details...")
+                                } else {
+                                    workoutDetails.forEach { detail ->
+                                        Text("Set ${detail.setIndex}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                                    }
                                 }
                             }
                         }
@@ -116,6 +134,74 @@ fun HistoryScreen(
             }
         )
     }
+}
+
+@Composable
+private fun MoveStatCard(
+    stat: MoveStats,
+    trendPoints: List<MoveTrendPoint>
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stat.moveName, fontWeight = FontWeight.SemiBold)
+            Text("Used in workouts: ${stat.usedInWorkoutsCount}")
+            Text("Total reps: ${stat.totalReps}")
+            Text(
+                "Heaviest weight: ${stat.heaviestWeight?.let { "$it kg" } ?: "No weighted entries"}"
+            )
+            Text(
+                "Max load per set (reps x weight): ${stat.maxLoadPerSet?.let { "$it" } ?: "No weighted entries"}"
+            )
+            if (stat.bodyweightEntryCount > 0) {
+                Text(
+                    "Includes ${stat.bodyweightEntryCount} bodyweight entries (weight 0), excluded from max-load metrics.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (trendPoints.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Rep / set / weight history", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Set index", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                }
+                MoveTrendChart(points = trendPoints)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveTrendChart(points: List<MoveTrendPoint>) {
+    val repsSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.reps.toFloat()) }
+    }
+    val setSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setIndex.toFloat()) }
+    }
+    val weightSeries = remember(points) {
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.weight.toFloat()) }
+    }
+    val chartModel = remember(repsSeries, setSeries, weightSeries) {
+        entryModelOf(repsSeries, setSeries, weightSeries)
+    }
+
+    Chart(
+        chart = lineChart(
+            lines = listOf(
+                lineSpec(lineColor = REPS_SERIES_COLOR),
+                lineSpec(lineColor = SET_SERIES_COLOR),
+                lineSpec(lineColor = WEIGHT_SERIES_COLOR)
+            )
+        ),
+        model = chartModel,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
 }
 
 

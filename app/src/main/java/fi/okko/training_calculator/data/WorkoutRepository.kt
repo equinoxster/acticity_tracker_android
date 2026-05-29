@@ -5,10 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
-    fun startWorkout(): Long {
+    fun startWorkout(startedAtMillis: Long = System.currentTimeMillis()): Long {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
-            put("started_at", System.currentTimeMillis())
+            put("started_at", startedAtMillis)
         }
         return db.insertOrThrow("workouts", null, values)
     }
@@ -25,11 +25,17 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         db.update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
     }
 
-    fun addWorkoutEntry(workoutId: Long, moveId: Long, reps: Int, weight: Double) {
+    fun addWorkoutEntry(
+        workoutId: Long,
+        moveId: Long,
+        reps: Int,
+        weight: Double,
+        forceNewSet: Boolean = false
+    ) {
         val db = dbHelper.writableDatabase
         val performedAt = System.currentTimeMillis()
         val last = getLastEntryInfoForWorkout(workoutId)
-        val setId = if (last != null && last.moveId == moveId) {
+        val setId = if (!forceNewSet && last != null && last.moveId == moveId) {
             last.setId
         } else {
             createNewSet(db, workoutId, moveId)
@@ -137,10 +143,199 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    fun getMoveStats(): List<MoveStats> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT m.id,
+                   m.name,
+                   COALESCE((
+                       SELECT COUNT(DISTINCT ws.workout_id)
+                       FROM workout_sets ws
+                       INNER JOIN workouts w ON w.id = ws.workout_id
+                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+                   ), 0) AS workout_use_count,
+                   COALESCE((
+                       SELECT SUM(we.reps)
+                       FROM workout_entries we
+                       INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                       INNER JOIN workouts w ON w.id = ws.workout_id
+                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+                   ), 0) AS total_reps,
+                   (
+                       SELECT MAX(we.weight)
+                       FROM workout_entries we
+                       INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                       INNER JOIN workouts w ON w.id = ws.workout_id
+                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight > 0
+                   ) AS heaviest_weight,
+                   (
+                       SELECT MAX(we.reps * we.weight)
+                       FROM workout_entries we
+                       INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                       INNER JOIN workouts w ON w.id = ws.workout_id
+                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight > 0
+                   ) AS max_load,
+                   COALESCE((
+                       SELECT COUNT(*)
+                       FROM workout_entries we
+                       INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                       INNER JOIN workouts w ON w.id = ws.workout_id
+                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight = 0
+                   ), 0) AS bodyweight_entry_count
+            FROM moves m
+            WHERE EXISTS(
+               SELECT 1
+               FROM workout_sets ws
+               INNER JOIN workouts w ON w.id = ws.workout_id
+               WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+            )
+            ORDER BY m.name COLLATE NOCASE ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            val stats = mutableListOf<MoveStats>()
+            while (cursor.moveToNext()) {
+                val heaviestWeight = if (cursor.isNull(4)) null else cursor.getDouble(4)
+                val maxLoad = if (cursor.isNull(5)) null else cursor.getDouble(5)
+                stats += MoveStats(
+                    moveId = cursor.getLong(0),
+                    moveName = cursor.getString(1),
+                    usedInWorkoutsCount = cursor.getInt(2),
+                    totalReps = cursor.getInt(3),
+                    heaviestWeight = heaviestWeight,
+                    maxLoadPerSet = maxLoad,
+                    bodyweightEntryCount = cursor.getInt(6)
+                )
+            }
+            return stats
+        }
+    }
+
+    fun getMoveTrendPoints(): List<MoveTrendPoint> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT ws.move_id, we.performed_at, ws.set_index, we.reps, we.weight
+            FROM workout_entries we
+            INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+            INNER JOIN workouts w ON w.id = ws.workout_id
+            WHERE w.ended_at IS NOT NULL
+            ORDER BY ws.move_id ASC, we.performed_at ASC, we.id ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            val points = mutableListOf<MoveTrendPoint>()
+            while (cursor.moveToNext()) {
+                points += MoveTrendPoint(
+                    moveId = cursor.getLong(0),
+                    performedAtMillis = cursor.getLong(1),
+                    setIndex = cursor.getInt(2),
+                    reps = cursor.getInt(3),
+                    weight = cursor.getDouble(4)
+                )
+            }
+            return points
+        }
+    }
+
+    fun getWorkoutTemplateEntries(workoutId: Long): List<WorkoutTemplateEntry> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT ws.move_id, m.name, we.reps, we.weight
+            FROM workout_entries we
+            INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+            INNER JOIN workouts w ON w.id = ws.workout_id
+            INNER JOIN moves m ON m.id = ws.move_id
+            WHERE ws.workout_id = ? AND w.ended_at IS NOT NULL
+            ORDER BY ws.set_index ASC, we.id ASC
+            """.trimIndent(),
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            val templateEntries = mutableListOf<WorkoutTemplateEntry>()
+            var nextSetIndex = 1
+            var previousMoveId: Long? = null
+            while (cursor.moveToNext()) {
+                val moveId = cursor.getLong(0)
+                if (previousMoveId != null && previousMoveId != moveId) {
+                    nextSetIndex += 1
+                }
+                templateEntries += WorkoutTemplateEntry(
+                    setIndex = nextSetIndex,
+                    moveId = moveId,
+                    moveName = cursor.getString(1),
+                    reps = cursor.getInt(2),
+                    weight = cursor.getDouble(3)
+                )
+                previousMoveId = moveId
+            }
+            return templateEntries
+        }
+    }
+
     fun deleteWorkout(workoutId: Long): Boolean {
         val db = dbHelper.writableDatabase
         val deleted = db.delete("workouts", "id = ?", arrayOf(workoutId.toString()))
         return deleted > 0
+    }
+
+    fun getWorkoutStats(): WorkoutStats? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT COUNT(w.id) AS total_workouts,
+                   COALESCE(AVG(w.duration_seconds), 0) AS avg_duration,
+                   COALESCE(MAX(w.duration_seconds), 0) AS max_duration,
+                   COALESCE(AVG(CASE WHEN we.weight > 0 THEN we.weight ELSE NULL END), NULL) AS avg_weight,
+                   COALESCE(MAX(CASE WHEN we.weight > 0 THEN we.weight ELSE NULL END), NULL) AS max_weight,
+                   COALESCE(AVG(set_counts.count), 0) AS avg_sets,
+                   COALESCE(MAX(set_counts.count), 0) AS max_sets,
+                   COALESCE(MIN(set_counts.count), 0) AS min_sets,
+                   COALESCE(AVG(move_counts.count), 0) AS avg_unique_moves,
+                   COALESCE(MIN(move_counts.count), 0) AS min_unique_moves,
+                   COALESCE(MAX(move_counts.count), 0) AS max_unique_moves
+            FROM workouts w
+            LEFT JOIN workout_entries we ON we.workout_set_id IN (
+                SELECT id FROM workout_sets WHERE workout_id = w.id
+            )
+            LEFT JOIN (
+                SELECT ws.workout_id, COUNT(*) as count
+                FROM workout_sets ws
+                GROUP BY ws.workout_id
+            ) set_counts ON set_counts.workout_id = w.id
+            LEFT JOIN (
+                SELECT ws.workout_id, COUNT(DISTINCT ws.move_id) as count
+                FROM workout_sets ws
+                GROUP BY ws.workout_id
+            ) move_counts ON move_counts.workout_id = w.id
+            WHERE w.ended_at IS NOT NULL
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val totalWorkouts = cursor.getInt(0)
+                if (totalWorkouts == 0) return null
+
+                val avgWeight = if (cursor.isNull(3)) null else cursor.getDouble(3)
+                val maxWeight = if (cursor.isNull(4)) null else cursor.getDouble(4)
+
+                return WorkoutStats(
+                    totalWorkouts = totalWorkouts,
+                    avgDurationSeconds = cursor.getLong(1),
+                    maxDurationSeconds = cursor.getLong(2),
+                    avgWeightPerWorkout = avgWeight,
+                    maxWeightPerWorkout = maxWeight,
+                    avgSetsPerWorkout = cursor.getDouble(5),
+                    maxSetsPerWorkout = cursor.getInt(6),
+                    minSetsPerWorkout = cursor.getInt(7),
+                    avgUniqueMoves = cursor.getDouble(8),
+                    minUniqueMoves = cursor.getInt(9),
+                    maxUniqueMoves = cursor.getInt(10)
+                )
+            }
+            return null
+        }
     }
 
     private fun getWorkoutStart(db: SQLiteDatabase, workoutId: Long): Long? {

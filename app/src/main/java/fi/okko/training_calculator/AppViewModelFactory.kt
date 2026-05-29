@@ -6,6 +6,7 @@ import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MovesViewModel
+import fi.okko.training_calculator.stats.StatsViewModel
 import fi.okko.training_calculator.workout.WorkoutViewModel
 
 class AppViewModelFactory(
@@ -18,8 +19,8 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(MovesViewModel::class.java) -> MovesViewModel(moveRepository) as T
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) -> WorkoutViewModel(moveRepository, workoutRepository) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
+            modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 }
-
