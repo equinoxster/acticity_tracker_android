@@ -1,6 +1,6 @@
 # Training Calculator - Exercise Tracker
 
-This app is now implemented as a local SQLite exercise tracker.
+This app is now implemented as a local SQLite exercise tracker with a clean separation of concerns using feature-specific repositories, ViewModels, and Compose navigation.
 
 ## Implemented features
 
@@ -22,8 +22,30 @@ This app is now implemented as a local SQLite exercise tracker.
 - History view (`History`):
   - Browse completed workouts with date, duration, set count, and entry count.
   - Expand workout to view detailed set entries.
+  - Delete completed workouts with confirmation dialog.
 
-## SQLite relational schema
+## UI Architecture
+
+- `MainActivity.kt` is now a thin host screen with navigation.
+- Feature UI is split into dedicated packages with ViewModels:
+  - `moves/` → move management screen + `MovesViewModel`
+  - `workout/` → active workout screen + `WorkoutViewModel`
+  - `history/` → workout history screen + `HistoryViewModel`
+- Shared formatting helpers live in `ui/common/`.
+- Navigation via Compose `NavHost` with string-based routes (`navigation/Route.kt`).
+
+## Data Architecture
+
+- **Repository layer:** Separated into feature-specific repositories for clean data separation
+  - `MoveRepository` → move CRUD operations (create, read, update, delete, enable/disable)
+  - `WorkoutRepository` → workout logging, history, entries, and set management
+- **Database:** SQLite via `TrainingDbHelper` with relational schema (see schema below)
+- **Navigation:** Compose `NavHost` with string-based routes
+  - `workout` → Active workout logging screen
+  - `moves` → Move management screen
+  - `history` → Workout history browser
+
+## SQLite Relational Schema
 
 Database: `training_tracker.db`
 
@@ -48,13 +70,15 @@ Database: `training_tracker.db`
   - `weight` REAL NOT NULL
   - `performed_at` INTEGER NOT NULL
 
-## Quick try
+## Build and Run
 
 ```bash
 cd /home/okko/AndroidStudioProjects/Training_calculator
-./gradlew test
-./gradlew assembleDebug
+./gradlew test              # Run unit tests
+./gradlew assembleDebug     # Build debug APK
 ```
 
 Then run on device/emulator from Android Studio.
+
+
 

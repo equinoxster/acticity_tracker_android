@@ -1,0 +1,9 @@
+package fi.okko.training_calculator.navigation
+
+object Route {
+    const val WORKOUT = "workout"
+    const val MOVES = "moves"
+    const val HISTORY = "history"
+}
+
+

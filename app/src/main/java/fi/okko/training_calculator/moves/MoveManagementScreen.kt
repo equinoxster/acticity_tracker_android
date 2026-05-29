@@ -1,0 +1,163 @@
+package fi.okko.training_calculator.moves
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import fi.okko.training_calculator.data.MoveItem
+
+@Composable
+fun MoveManagementScreen(
+    uiState: MovesUiState,
+    onInputNameChange: (String) -> Unit,
+    onToggleShowDisabled: () -> Unit,
+    onEdit: (MoveItem) -> Unit,
+    onSave: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onDelete: (MoveItem) -> Unit,
+    onDisableEnable: (MoveItem) -> Unit,
+    onDismissUsedMoveDialog: () -> Unit,
+    onConfirmDisableUsedMove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxSize()
+    ) {
+        Text("Manage moves", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = uiState.showDisabled,
+                onClick = onToggleShowDisabled,
+                label = { Text("Show disabled") }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = uiState.inputName,
+            onValueChange = onInputNameChange,
+            label = {
+                Text(if (uiState.isEditing) "Edit move name" else "New move name")
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            isError = uiState.inlineError != null
+        )
+        if (uiState.inlineError != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSave) {
+                Text(if (uiState.isEditing) "Save" else "Create")
+            }
+            if (uiState.isEditing) {
+                TextButton(onClick = onCancelEdit) {
+                    Text("Cancel")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(uiState.visibleMoves, key = { it.id }) { move ->
+                MoveRow(
+                    move = move,
+                    onEdit = { onEdit(move) },
+                    onDelete = { onDelete(move) },
+                    onDisableEnable = { onDisableEnable(move) }
+                )
+            }
+        }
+    }
+
+    val pendingDisable = uiState.usedMoveDialog
+    if (pendingDisable != null) {
+        AlertDialog(
+            onDismissRequest = onDismissUsedMoveDialog,
+            title = { Text("Cannot delete used move") },
+            text = {
+                Text("${pendingDisable.name} is used in existing workouts. Disable it so it is hidden from workout selection?")
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmDisableUsedMove) {
+                    Text("Disable now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUsedMoveDialog) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MoveRow(
+    move: MoveItem,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDisableEnable: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (move.isEnabled) 1f else 0.6f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(move.name, fontWeight = FontWeight.SemiBold)
+            if (!move.isEnabled) {
+                Text("Disabled", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(modifier = Modifier.padding(top = 8.dp)) {
+                TextButton(onClick = onEdit) {
+                    Text("Edit")
+                }
+                TextButton(onClick = onDelete) {
+                    Text("Delete")
+                }
+                TextButton(onClick = onDisableEnable) {
+                    Text(if (move.isEnabled) "Disable" else "Re-enable")
+                }
+            }
+        }
+    }
+}
+
+
