@@ -10,6 +10,7 @@ import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -28,14 +29,18 @@ data class WorkoutUiState(
     val nowMillis: Long = System.currentTimeMillis(),
     val moves: List<MoveItem> = emptyList(),
     val entries: List<WorkoutEntryItem> = emptyList(),
+    val templates: List<WorkoutTemplate> = emptyList(),
+    val selectedTemplateId: Long? = null,
+    val templateNameInput: String = "",
     val copiedFromWorkoutId: Long? = null,
+    val copiedFromTemplateId: Long? = null,
     val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
     val completedWorkoutVersion: Int = 0
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
     val isCopyModeActive: Boolean
-        get() = copiedFromWorkoutId != null && remainingTemplateEntries.isNotEmpty()
+        get() = (copiedFromWorkoutId != null || copiedFromTemplateId != null) && remainingTemplateEntries.isNotEmpty()
 }
 
 class WorkoutViewModel(
@@ -50,6 +55,7 @@ class WorkoutViewModel(
 
     init {
         refreshMoves()
+        refreshTemplates()
     }
 
     fun refreshMoves() {
@@ -61,6 +67,20 @@ class WorkoutViewModel(
             uiState = uiState.copy(
                 moves = moves,
                 selectedMoveId = if (selectedMoveStillAvailable) uiState.selectedMoveId else null
+            )
+        }
+    }
+
+    fun refreshTemplates() {
+        viewModelScope.launch {
+            val templates = withContext(Dispatchers.IO) {
+                workoutRepository.getTemplates()
+            }
+            val selected = uiState.selectedTemplateId
+            val stillExists = templates.any { it.id == selected }
+            uiState = uiState.copy(
+                templates = templates,
+                selectedTemplateId = if (stillExists) selected else templates.firstOrNull()?.id
             )
         }
     }
@@ -98,6 +118,14 @@ class WorkoutViewModel(
         }
     }
 
+    fun onSelectTemplate(templateId: Long) {
+        uiState = uiState.copy(selectedTemplateId = templateId, inlineError = null)
+    }
+
+    fun onTemplateNameChanged(value: String) {
+        uiState = uiState.copy(templateNameInput = value, inlineError = null)
+    }
+
     fun startWorkout() {
         viewModelScope.launch {
             val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
@@ -112,7 +140,9 @@ class WorkoutViewModel(
                 weightInput = "",
                 inlineError = null,
                 entries = emptyList(),
+                templateNameInput = "",
                 copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
                 nowMillis = System.currentTimeMillis()
             )
@@ -149,10 +179,93 @@ class WorkoutViewModel(
                 inlineError = null,
                 entries = emptyList(),
                 copiedFromWorkoutId = workoutIdToCopy,
+                copiedFromTemplateId = null,
                 remainingTemplateEntries = templateEntries,
                 nowMillis = System.currentTimeMillis()
             )
             startTimer()
+        }
+    }
+
+    fun startWorkoutFromTemplate(templateId: Long) {
+        if (uiState.activeWorkoutId != null) {
+            uiState = uiState.copy(inlineError = "Finish the current workout before starting from template.")
+            return
+        }
+
+        viewModelScope.launch {
+            val templateEntries = withContext(Dispatchers.IO) {
+                workoutRepository.getTemplateEntries(templateId)
+            }
+            if (templateEntries.isEmpty()) {
+                uiState = uiState.copy(inlineError = "Selected template has no entries.")
+                return@launch
+            }
+
+            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
+            val startMillis = withContext(Dispatchers.IO) {
+                workoutRepository.getWorkoutStartMillis(workoutId)
+            }
+            val first = templateEntries.first()
+
+            uiState = uiState.copy(
+                activeWorkoutId = workoutId,
+                workoutStartMillis = startMillis,
+                selectedMoveId = first.moveId,
+                repsInput = first.reps.toString(),
+                weightInput = first.weight.toString(),
+                inlineError = null,
+                entries = emptyList(),
+                copiedFromWorkoutId = null,
+                copiedFromTemplateId = templateId,
+                remainingTemplateEntries = templateEntries,
+                templateNameInput = "",
+                nowMillis = System.currentTimeMillis()
+            )
+            startTimer()
+        }
+    }
+
+    fun saveCurrentWorkoutAsTemplate() {
+        val workoutId = uiState.activeWorkoutId
+        val templateName = uiState.templateNameInput.trim()
+        if (workoutId == null) {
+            uiState = uiState.copy(inlineError = "Start a workout before saving a template.")
+            return
+        }
+        if (templateName.isEmpty()) {
+            uiState = uiState.copy(inlineError = "Template name cannot be empty.")
+            return
+        }
+
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                workoutRepository.saveWorkoutAsTemplate(workoutId, templateName)
+            }
+            if (saved) {
+                uiState = uiState.copy(templateNameInput = "", inlineError = "Template saved.")
+                refreshTemplates()
+            } else {
+                uiState = uiState.copy(inlineError = "Failed to save template. Name may already exist.")
+            }
+        }
+    }
+
+    fun deleteSelectedTemplate() {
+        val templateId = uiState.selectedTemplateId ?: run {
+            uiState = uiState.copy(inlineError = "Select a template first.")
+            return
+        }
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                workoutRepository.deleteTemplate(templateId)
+            }
+            if (deleted) {
+                uiState = uiState.copy(inlineError = "Template deleted.")
+                refreshTemplates()
+            } else {
+                uiState = uiState.copy(inlineError = "Template could not be deleted.")
+            }
         }
     }
 
@@ -196,11 +309,12 @@ class WorkoutViewModel(
                 if (remaining.isEmpty()) {
                     uiState = uiState.copy(
                         copiedFromWorkoutId = null,
+                        copiedFromTemplateId = null,
                         remainingTemplateEntries = emptyList(),
                         selectedMoveId = null,
                         repsInput = "",
                         weightInput = "",
-                        inlineError = "Copied workout completed. You can now add more moves normally."
+                        inlineError = "Planned sets completed. You can now add more moves normally."
                     )
                 } else {
                     val next = remaining.first()
@@ -232,11 +346,14 @@ class WorkoutViewModel(
                 weightInput = "",
                 inlineError = null,
                 entries = emptyList(),
+                templateNameInput = "",
                 copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1
             )
             refreshMoves()
+            refreshTemplates()
         }
      }
 

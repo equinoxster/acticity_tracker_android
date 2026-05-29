@@ -52,6 +52,17 @@ data class WorkoutTemplateEntry(
     val weight: Double
 )
 
+data class WorkoutTemplate(
+    val id: Long,
+    val name: String,
+    val createdAtMillis: Long
+)
+
+data class WorkoutTemplateItem(
+    val template: WorkoutTemplate,
+    val entries: List<WorkoutTemplateEntry>
+)
+
 data class MoveStats(
     val moveId: Long,
     val moveName: String,

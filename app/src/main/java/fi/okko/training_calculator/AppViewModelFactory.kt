@@ -6,12 +6,21 @@ import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MovesViewModel
+import fi.okko.training_calculator.settings.SettingsDataService
+import fi.okko.training_calculator.settings.SyncSettingsStore
+import fi.okko.training_calculator.settings.SettingsViewModel
 import fi.okko.training_calculator.stats.StatsViewModel
+import fi.okko.training_calculator.sync.SmbSyncService
+import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.workout.WorkoutViewModel
 
 class AppViewModelFactory(
     private val moveRepository: MoveRepository,
-    private val workoutRepository: WorkoutRepository
+    private val workoutRepository: WorkoutRepository,
+    private val backupService: XmlBackupService,
+    private val smbSyncService: SmbSyncService,
+    private val syncSettingsStore: SyncSettingsStore,
+    private val settingsDataService: SettingsDataService
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -20,6 +29,13 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) -> WorkoutViewModel(moveRepository, workoutRepository) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
+            modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
+                SettingsViewModel(
+                    backupService = backupService,
+                    smbSyncService = smbSyncService,
+                    syncSettingsStore = syncSettingsStore,
+                    settingsDataService = settingsDataService
+                ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

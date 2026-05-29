@@ -15,6 +15,9 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - If delete is blocked for a used move, app shows a dialog that suggests disabling and can do it immediately.
 - Workout view (`Workout`):
   - Start and end a workout.
+  - Start a workout from a reusable template.
+  - Save the current in-progress workout as a reusable template.
+  - Delete selected templates.
   - Start a workout as a copy of a previous workout from history.
   - In copied-workout mode, moves are prefilled and fixed while reps/weight remain editable.
   - **NEW: "Add extra set" button during copy mode** to insert additional sets for any move mid-workout.
@@ -42,6 +45,15 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - Greatest per-set load (`reps * weight`, `weight > 0`)
     - Bodyweight entry count (`weight = 0`), excluded from max-load metrics
     - Line graph (Vico) for reps, set index, and weight history per move
+- **NEW: Settings view (`Settings`)**
+  - XML export and import tools
+  - XML import uses **full overwrite** strategy for local database tables
+  - SMB network sync to fixed host `kotinasse.local` with user-entered username and folder name
+  - Auto-sync runs after XML export and XML import; manual sync is also available
+  - Sync stores SMB username, folder name, and password locally (encrypted preferences with fallback)
+  - Last successful network sync time is shown in local device time
+  - Sync failures are warning-only (no retry queue), with specific hints for auth, access denied, DNS, timeout, and unreachable host
+  - Remote backup retention keeps 3 newest timestamped XML backups and deletes older ones
 
 ## UI Architecture
 
@@ -53,7 +65,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - `stats/` → statistics view + `StatsViewModel` (NEW)
 - Shared formatting helpers live in `ui/common/`.
 - Navigation via Compose `NavHost` with string-based routes (`navigation/Route.kt`).
-- Navigation bar includes 4 tabs: Workout, Moves, History, Stats
+- Navigation bar includes 5 tabs: Workout, Moves, History, Stats, Settings
 
 ## Data Architecture
 
@@ -93,6 +105,17 @@ Database: `training_tracker.db`
   - `reps` INTEGER NOT NULL
   - `weight` REAL NOT NULL
   - `performed_at` INTEGER NOT NULL
+- `workout_templates` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `name` TEXT NOT NULL COLLATE NOCASE UNIQUE
+  - `created_at` INTEGER NOT NULL
+- `workout_template_entries` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `template_id` INTEGER NOT NULL REFERENCES `workout_templates(id)` ON DELETE CASCADE
+  - `set_index` INTEGER NOT NULL
+  - `move_id` INTEGER NOT NULL REFERENCES `moves(id)` ON DELETE RESTRICT
+  - `reps` INTEGER NOT NULL
+  - `weight` REAL NOT NULL
 
 ## Build and Run
 

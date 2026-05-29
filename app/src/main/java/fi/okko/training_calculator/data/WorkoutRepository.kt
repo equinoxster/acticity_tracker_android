@@ -309,6 +309,101 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    fun getTemplates(): List<WorkoutTemplate> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT id, name, created_at
+            FROM workout_templates
+            ORDER BY name COLLATE NOCASE ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            val templates = mutableListOf<WorkoutTemplate>()
+            while (cursor.moveToNext()) {
+                templates += WorkoutTemplate(
+                    id = cursor.getLong(0),
+                    name = cursor.getString(1),
+                    createdAtMillis = cursor.getLong(2)
+                )
+            }
+            return templates
+        }
+    }
+
+    fun getTemplateEntries(templateId: Long): List<WorkoutTemplateEntry> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT wte.set_index, wte.move_id, m.name, wte.reps, wte.weight
+            FROM workout_template_entries wte
+            INNER JOIN moves m ON m.id = wte.move_id
+            WHERE wte.template_id = ?
+            ORDER BY wte.set_index ASC, wte.id ASC
+            """.trimIndent(),
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            val entries = mutableListOf<WorkoutTemplateEntry>()
+            while (cursor.moveToNext()) {
+                entries += WorkoutTemplateEntry(
+                    setIndex = cursor.getInt(0),
+                    moveId = cursor.getLong(1),
+                    moveName = cursor.getString(2),
+                    reps = cursor.getInt(3),
+                    weight = cursor.getDouble(4)
+                )
+            }
+            return entries
+        }
+    }
+
+    fun saveWorkoutAsTemplate(workoutId: Long, templateName: String): Boolean {
+        val name = templateName.trim()
+        if (name.isEmpty()) return false
+
+        val entries = getWorkoutTemplateEntries(workoutId)
+        if (entries.isEmpty()) return false
+
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            val templateId = db.insertOrThrow(
+                "workout_templates",
+                null,
+                ContentValues().apply {
+                    put("name", name)
+                    put("created_at", System.currentTimeMillis())
+                }
+            )
+
+            entries.forEach { entry ->
+                db.insertOrThrow(
+                    "workout_template_entries",
+                    null,
+                    ContentValues().apply {
+                        put("template_id", templateId)
+                        put("set_index", entry.setIndex)
+                        put("move_id", entry.moveId)
+                        put("reps", entry.reps)
+                        put("weight", entry.weight)
+                    }
+                )
+            }
+
+            db.setTransactionSuccessful()
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteTemplate(templateId: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        return db.delete("workout_templates", "id = ?", arrayOf(templateId.toString())) > 0
+    }
+
     fun deleteWorkout(workoutId: Long): Boolean {
         val db = dbHelper.writableDatabase
         val deleted = db.delete("workouts", "id = ?", arrayOf(workoutId.toString()))

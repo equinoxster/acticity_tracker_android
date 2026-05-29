@@ -1,0 +1,234 @@
+package fi.okko.training_calculator.settings
+
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.sync.NetworkSyncResult
+import fi.okko.training_calculator.sync.SmbSyncService
+import fi.okko.training_calculator.sync.SyncFailureReason
+import fi.okko.training_calculator.sync.XmlBackupService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class SettingsUiState(
+    val dataReloadVersion: Int = 0,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val syncWarningMessage: String? = null,
+    val showSyncRetry: Boolean = false,
+    val smbUsername: String = "",
+    val smbUsernameError: String? = null,
+    val smbFolderName: String = "",
+    val smbFolderNameError: String? = null,
+    val smbPassword: String = "",
+    val smbPasswordError: String? = null,
+    val lastSuccessfulSyncAt: Long? = null,
+    val syncTargetUrl: String = ""
+)
+
+class SettingsViewModel(
+    private val backupService: XmlBackupService,
+    private val smbSyncService: SmbSyncService,
+    private val syncSettingsStore: SyncSettingsStore,
+    private val settingsDataService: SettingsDataService
+) : ViewModel() {
+
+    var uiState by mutableStateOf(
+        SettingsUiState(
+            smbUsername = syncSettingsStore.getSmbUsername(),
+            smbFolderName = syncSettingsStore.getSmbFolderName(),
+            smbPassword = syncSettingsStore.getSmbPassword(),
+            lastSuccessfulSyncAt = syncSettingsStore.getLastSuccessfulSyncAt(),
+            syncTargetUrl = SmbSyncService.buildSmbUrl(
+                username = syncSettingsStore.getSmbUsername(),
+                folderName = syncSettingsStore.getSmbFolderName()
+            )
+        )
+    )
+        private set
+
+    fun onSmbUsernameChanged(username: String) {
+        syncSettingsStore.setSmbUsername(username)
+        uiState = uiState.copy(
+            smbUsername = username,
+            smbUsernameError = null,
+            syncTargetUrl = SmbSyncService.buildSmbUrl(
+                username = username,
+                folderName = uiState.smbFolderName
+            )
+        )
+    }
+
+    fun onSmbFolderNameChanged(folderName: String) {
+        syncSettingsStore.setSmbFolderName(folderName)
+        uiState = uiState.copy(
+            smbFolderName = folderName,
+            smbFolderNameError = null,
+            syncTargetUrl = SmbSyncService.buildSmbUrl(
+                username = uiState.smbUsername,
+                folderName = folderName
+            )
+        )
+    }
+
+    fun onSmbPasswordChanged(password: String) {
+        uiState = uiState.copy(
+            smbPassword = password,
+            smbPasswordError = null
+        )
+        syncSettingsStore.setSmbPassword(password)
+    }
+
+    fun exportBackup(uri: Uri) {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { backupService.exportToUri(uri) }
+            if (result.isSuccess) {
+                uiState = uiState.copy(statusMessage = "XML backup exported successfully.")
+                performSync(isAutomatic = true)
+            } else {
+                uiState = uiState.copy(statusMessage = "Export failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { backupService.importFromUri(uri) }
+            if (result.isSuccess) {
+                uiState = uiState.copy(
+                    statusMessage = "XML backup imported. Local data was replaced.",
+                    dataReloadVersion = uiState.dataReloadVersion + 1
+                )
+                performSync(isAutomatic = true)
+            } else {
+                uiState = uiState.copy(statusMessage = "Import failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun syncToNetwork() {
+        runBusyTask {
+            performSync(isAutomatic = false)
+        }
+    }
+
+    fun deleteLocalData() {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { settingsDataService.clearTrainingData() }
+            if (result.isSuccess) {
+                uiState = uiState.copy(
+                    statusMessage = "Local data deleted.",
+                    dataReloadVersion = uiState.dataReloadVersion + 1,
+                    syncWarningMessage = null,
+                    showSyncRetry = false
+                )
+            } else {
+                uiState = uiState.copy(
+                    statusMessage = "Delete failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun resetSyncCredentials() {
+        syncSettingsStore.clearSyncCredentials()
+        uiState = uiState.copy(
+            smbUsername = "",
+            smbFolderName = "",
+            smbPassword = "",
+            smbUsernameError = null,
+            smbFolderNameError = null,
+            smbPasswordError = null,
+            syncWarningMessage = null,
+            showSyncRetry = false,
+            syncTargetUrl = "",
+            statusMessage = "Sync credentials cleared."
+        )
+    }
+
+    fun retrySync() {
+        syncToNetwork()
+    }
+
+    private suspend fun performSync(isAutomatic: Boolean) {
+        val username = uiState.smbUsername.trim()
+        val folderName = uiState.smbFolderName.trim()
+        val password = uiState.smbPassword
+        if (username.isBlank() || folderName.isBlank() || password.isBlank()) {
+            uiState = uiState.copy(
+                smbUsernameError = if (username.isBlank()) "Username is required for network sync." else null,
+                smbFolderNameError = if (folderName.isBlank()) "Folder name is required for network sync." else null,
+                smbPasswordError = if (password.isBlank()) "Password is required for network sync." else null,
+                syncWarningMessage = if (isAutomatic) {
+                    "Auto-sync skipped: SMB username, folder name, or password is missing."
+                } else {
+                    null
+                },
+                showSyncRetry = isAutomatic
+            )
+            return
+        }
+
+        val syncResult = withContext(Dispatchers.IO) {
+            smbSyncService.syncBackupXml(
+                username = username,
+                folderName = folderName,
+                password = password
+            )
+        }
+
+        when (syncResult) {
+            is NetworkSyncResult.Success -> {
+                syncSettingsStore.setLastSuccessfulSyncAt(syncResult.syncedAtMillis)
+                uiState = uiState.copy(
+                    lastSuccessfulSyncAt = syncResult.syncedAtMillis,
+                    syncWarningMessage = null,
+                    showSyncRetry = false,
+                    statusMessage = if (isAutomatic) {
+                        "${uiState.statusMessage ?: "Done."} Auto-sync completed (${syncResult.remoteFileName})."
+                    } else {
+                        "Manual sync completed (${syncResult.remoteFileName})."
+                    }
+                )
+            }
+
+            is NetworkSyncResult.Failure -> {
+                val warning = when (syncResult.reason) {
+                    SyncFailureReason.AUTH -> "Network sync warning: authentication failed."
+                    SyncFailureReason.ACCESS_DENIED -> "Network sync warning: access denied to target folder."
+                    SyncFailureReason.DNS -> "Network sync warning: SMB host name could not be resolved."
+                    SyncFailureReason.TIMEOUT -> "Network sync warning: connection timed out."
+                    SyncFailureReason.UNREACHABLE -> "Network sync warning: target folder is unreachable."
+                    SyncFailureReason.OTHER -> syncResult.message
+                }
+                uiState = uiState.copy(
+                    syncWarningMessage = warning,
+                    showSyncRetry = true,
+                    statusMessage = if (isAutomatic) {
+                        "${uiState.statusMessage ?: "Done."} Auto-sync finished with warning."
+                    } else {
+                        "Manual sync finished with warning."
+                    }
+                )
+            }
+        }
+    }
+
+
+    private fun runBusyTask(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            uiState = uiState.copy(isBusy = true)
+            try {
+                block()
+            } finally {
+                uiState = uiState.copy(isBusy = false)
+            }
+        }
+    }
+}
+
+

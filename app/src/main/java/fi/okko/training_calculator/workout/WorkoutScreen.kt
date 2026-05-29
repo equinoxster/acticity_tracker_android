@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.ui.common.formatDuration
 
 @Composable
@@ -34,11 +35,16 @@ fun WorkoutScreen(
     onSelectMove: (Long) -> Unit,
     onRepsChanged: (String) -> Unit,
     onWeightChanged: (String) -> Unit,
+    onTemplateNameChanged: (String) -> Unit,
+    onSelectTemplate: (Long) -> Unit,
     onStartWorkout: () -> Unit,
+    onStartWorkoutFromTemplate: () -> Unit,
+    onDeleteSelectedTemplate: () -> Unit,
+    onSaveAsTemplate: () -> Unit,
     onAddSet: () -> Unit,
     onEndWorkout: () -> Unit,
-    onAddExtraSet: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddExtraSet: () -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         if (uiState.activeWorkoutId == null) {
@@ -46,6 +52,27 @@ fun WorkoutScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Button(onClick = onStartWorkout) {
                 Text("Start workout")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            TemplatePicker(
+                templates = uiState.templates,
+                selectedTemplateId = uiState.selectedTemplateId,
+                onSelectTemplate = onSelectTemplate
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onStartWorkoutFromTemplate,
+                    enabled = uiState.selectedTemplateId != null
+                ) {
+                    Text("Start template")
+                }
+                Button(
+                    onClick = onDeleteSelectedTemplate,
+                    enabled = uiState.selectedTemplateId != null
+                ) {
+                    Text("Delete template")
+                }
             }
             return@Column
         }
@@ -98,6 +125,20 @@ fun WorkoutScreen(
             )
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = uiState.templateNameInput,
+                onValueChange = onTemplateNameChanged,
+                label = { Text("Template name") },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            Button(onClick = onSaveAsTemplate, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Save template")
+            }
+        }
+
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
@@ -140,6 +181,36 @@ fun WorkoutScreen(
                         Text("${entry.reps} reps @ ${entry.weight} kg")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplatePicker(
+    templates: List<WorkoutTemplate>,
+    selectedTemplateId: Long?,
+    onSelectTemplate: (Long) -> Unit
+) {
+    val selectedName = templates.firstOrNull { it.id == selectedTemplateId }?.name ?: "Select template"
+    var expanded by remember { mutableStateOf(false) }
+
+    Column {
+        Button(onClick = { expanded = true }, enabled = templates.isNotEmpty()) {
+            Text(selectedName)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            templates.forEach { template ->
+                DropdownMenuItem(
+                    text = { Text(template.name) },
+                    onClick = {
+                        expanded = false
+                        onSelectTemplate(template.id)
+                    }
+                )
             }
         }
     }
