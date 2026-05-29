@@ -155,6 +155,21 @@ private fun TrainingTrackerApp() {
                         onAddSet = workoutViewModel::addSetEntry,
                         onEndWorkout = workoutViewModel::endWorkout,
                         onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
+                        onOpenTemplateEditorCreate = workoutViewModel::openTemplateEditorForCreate,
+                        onOpenTemplateEditorEdit = {
+                            workoutViewModel.uiState.selectedTemplateId?.let(workoutViewModel::openTemplateEditorForEdit)
+                        },
+                        onCloseTemplateEditor = workoutViewModel::closeTemplateEditor,
+                        onAddTemplateDraftEntry = workoutViewModel::addTemplateDraftEntry,
+                        onRemoveTemplateDraftEntry = workoutViewModel::removeTemplateDraftEntry,
+                        onMoveTemplateDraftEntryUp = workoutViewModel::moveTemplateDraftEntryUp,
+                        onMoveTemplateDraftEntryDown = workoutViewModel::moveTemplateDraftEntryDown,
+                        onTemplateDraftMoveChanged = workoutViewModel::onTemplateDraftMoveChanged,
+                        onTemplateDraftRepsChanged = workoutViewModel::onTemplateDraftRepsChanged,
+                        onTemplateDraftWeightChanged = workoutViewModel::onTemplateDraftWeightChanged,
+                        onSaveTemplateFromEditor = workoutViewModel::saveTemplateFromEditor,
+                        onConfirmTemplateOverwrite = { workoutViewModel.saveTemplateFromEditor(overwriteOnConflict = true) },
+                        onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

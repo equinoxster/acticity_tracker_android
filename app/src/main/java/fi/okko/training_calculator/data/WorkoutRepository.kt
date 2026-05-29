@@ -399,6 +399,91 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    fun upsertTemplate(
+        templateId: Long?,
+        templateName: String,
+        entries: List<WorkoutTemplateEntry>,
+        overwriteOnNameConflict: Boolean = false
+    ): TemplateUpsertResult {
+        val name = templateName.trim()
+        if (name.isEmpty()) return TemplateUpsertResult.EmptyName
+        if (entries.isEmpty()) return TemplateUpsertResult.EmptyEntries
+
+        val normalizedEntries = entries.mapIndexed { index, entry ->
+            entry.copy(setIndex = index + 1)
+        }
+
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            if (templateId != null && !templateExists(db, templateId)) {
+                return TemplateUpsertResult.NotFound
+            }
+
+            val conflictingId = findTemplateIdByName(db, name)
+            val hasConflict = conflictingId != null && conflictingId != templateId
+            if (hasConflict && !overwriteOnNameConflict) {
+                val conflictName = getTemplateName(db, conflictingId!!)
+                return TemplateUpsertResult.NameConflict(conflictingId, conflictName ?: name)
+            }
+
+            val targetTemplateId = when {
+                templateId == null && conflictingId == null -> {
+                    db.insertOrThrow(
+                        "workout_templates",
+                        null,
+                        ContentValues().apply {
+                            put("name", name)
+                            put("created_at", System.currentTimeMillis())
+                        }
+                    )
+                }
+                hasConflict -> conflictingId!!
+                else -> templateId!!
+            }
+
+            db.update(
+                "workout_templates",
+                ContentValues().apply {
+                    put("name", name)
+                },
+                "id = ?",
+                arrayOf(targetTemplateId.toString())
+            )
+
+            db.delete(
+                "workout_template_entries",
+                "template_id = ?",
+                arrayOf(targetTemplateId.toString())
+            )
+
+            normalizedEntries.forEach { entry ->
+                db.insertOrThrow(
+                    "workout_template_entries",
+                    null,
+                    ContentValues().apply {
+                        put("template_id", targetTemplateId)
+                        put("set_index", entry.setIndex)
+                        put("move_id", entry.moveId)
+                        put("reps", entry.reps)
+                        put("weight", entry.weight)
+                    }
+                )
+            }
+
+            if (templateId != null && templateId != targetTemplateId) {
+                db.delete("workout_templates", "id = ?", arrayOf(templateId.toString()))
+            }
+
+            db.setTransactionSuccessful()
+            TemplateUpsertResult.Saved(targetTemplateId)
+        } catch (_: Exception) {
+            TemplateUpsertResult.Failed
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun deleteTemplate(templateId: Long): Boolean {
         val db = dbHelper.writableDatabase
         return db.delete("workout_templates", "id = ?", arrayOf(templateId.toString())) > 0
@@ -536,6 +621,33 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(workoutId.toString())
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 1
+        }
+    }
+
+    private fun templateExists(db: SQLiteDatabase, templateId: Long): Boolean {
+        db.rawQuery(
+            "SELECT 1 FROM workout_templates WHERE id = ? LIMIT 1",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    private fun findTemplateIdByName(db: SQLiteDatabase, templateName: String): Long? {
+        db.rawQuery(
+            "SELECT id FROM workout_templates WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(templateName)
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    private fun getTemplateName(db: SQLiteDatabase, templateId: Long): String? {
+        db.rawQuery(
+            "SELECT name FROM workout_templates WHERE id = ? LIMIT 1",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     }
 }

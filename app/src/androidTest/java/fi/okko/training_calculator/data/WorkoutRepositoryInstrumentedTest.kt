@@ -3,6 +3,7 @@ package fi.okko.training_calculator.data
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -77,6 +78,83 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(listOf(1, 1, 2, 3), templateEntries.map { it.setIndex })
         assertEquals(listOf(curlId, curlId, squatId, curlId), templateEntries.map { it.moveId })
         assertEquals(listOf(10, 9, 8, 7), templateEntries.map { it.reps })
+    }
+
+    @Test
+    fun upsert_template_edits_with_full_entry_replacement_and_explicit_order() {
+        val curlId = createMove("Bicep Curl")
+        val squatId = createMove("Squat")
+
+        val createResult = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Pull Day",
+            entries = listOf(
+                WorkoutTemplateEntry(setIndex = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 12.5),
+                WorkoutTemplateEntry(setIndex = 2, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0)
+            )
+        )
+        assertTrue(createResult is TemplateUpsertResult.Saved)
+        val templateId = (createResult as TemplateUpsertResult.Saved).templateId
+
+        val editResult = workoutRepository.upsertTemplate(
+            templateId = templateId,
+            templateName = "Pull Day Updated",
+            entries = listOf(
+                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 5, weight = 70.0),
+                WorkoutTemplateEntry(setIndex = 2, moveId = curlId, moveName = "Bicep Curl", reps = 12, weight = 14.0)
+            )
+        )
+        assertTrue(editResult is TemplateUpsertResult.Saved)
+
+        val updatedTemplate = workoutRepository.getTemplates().firstOrNull { it.id == templateId }
+        assertNotNull(updatedTemplate)
+        assertEquals("Pull Day Updated", updatedTemplate?.name)
+
+        val entries = workoutRepository.getTemplateEntries(templateId)
+        assertEquals(listOf(1, 2), entries.map { it.setIndex })
+        assertEquals(listOf(squatId, curlId), entries.map { it.moveId })
+        assertEquals(listOf(5, 12), entries.map { it.reps })
+    }
+
+    @Test
+    fun upsert_template_returns_conflict_then_overwrites_when_confirmed() {
+        val curlId = createMove("Bicep Curl")
+        val squatId = createMove("Squat")
+
+        val first = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Upper",
+            entries = listOf(
+                WorkoutTemplateEntry(setIndex = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 10.0)
+            )
+        )
+        assertTrue(first is TemplateUpsertResult.Saved)
+        val firstTemplateId = (first as TemplateUpsertResult.Saved).templateId
+
+        val conflict = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Upper",
+            entries = listOf(
+                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
+            ),
+            overwriteOnNameConflict = false
+        )
+        assertTrue(conflict is TemplateUpsertResult.NameConflict)
+
+        val overwrite = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Upper",
+            entries = listOf(
+                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
+            ),
+            overwriteOnNameConflict = true
+        )
+        assertTrue(overwrite is TemplateUpsertResult.Saved)
+        assertEquals(firstTemplateId, (overwrite as TemplateUpsertResult.Saved).templateId)
+
+        val entries = workoutRepository.getTemplateEntries(firstTemplateId)
+        assertEquals(1, entries.size)
+        assertEquals(squatId, entries.first().moveId)
     }
 
     private fun createMove(name: String): Long {

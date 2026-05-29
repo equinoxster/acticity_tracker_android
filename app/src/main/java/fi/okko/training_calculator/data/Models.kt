@@ -63,6 +63,15 @@ data class WorkoutTemplateItem(
     val entries: List<WorkoutTemplateEntry>
 )
 
+sealed interface TemplateUpsertResult {
+    data class Saved(val templateId: Long) : TemplateUpsertResult
+    data class NameConflict(val conflictingTemplateId: Long, val conflictingTemplateName: String) : TemplateUpsertResult
+    data object EmptyName : TemplateUpsertResult
+    data object EmptyEntries : TemplateUpsertResult
+    data object NotFound : TemplateUpsertResult
+    data object Failed : TemplateUpsertResult
+}
+
 data class MoveStats(
     val moveId: Long,
     val moveName: String,
