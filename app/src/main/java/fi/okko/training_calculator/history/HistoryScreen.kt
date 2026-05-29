@@ -2,6 +2,8 @@ package fi.okko.training_calculator.history
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ private fun CompositionDisplay(composition: MoveComposition?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
     uiState: HistoryUiState,
@@ -120,9 +123,10 @@ fun HistoryScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             CompositionDisplay(workout.composition)
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 TextButton(onClick = { onToggleExpand(workout.id) }) {
                                     Text(if (expanded) "Hide details" else "Show details")

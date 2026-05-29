@@ -31,6 +31,7 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                 SettingsViewModel(
+                    moveRepository = moveRepository,
                     backupService = backupService,
                     smbSyncService = smbSyncService,
                     syncSettingsStore = syncSettingsStore,

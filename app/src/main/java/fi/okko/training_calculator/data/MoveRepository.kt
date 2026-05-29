@@ -93,6 +93,13 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         return if (deleted > 0) MoveDeleteResult.Deleted else MoveDeleteResult.NotFound
     }
 
+    fun getMoveCount(): Int {
+        val db = dbHelper.readableDatabase
+        db.rawQuery("SELECT COUNT(*) FROM moves", null).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+    }
+
     private fun isMoveUsed(db: SQLiteDatabase, moveId: Long): Boolean {
         db.rawQuery(
             "SELECT EXISTS(SELECT 1 FROM workout_sets WHERE move_id = ? LIMIT 1)",
@@ -102,4 +109,3 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 }
-

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.sync.NetworkSyncResult
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.SyncFailureReason
@@ -27,10 +28,12 @@ data class SettingsUiState(
     val smbPassword: String = "",
     val smbPasswordError: String? = null,
     val lastSuccessfulSyncAt: Long? = null,
-    val syncTargetUrl: String = ""
+    val syncTargetUrl: String = "",
+    val hasMoves: Boolean = false
 )
 
 class SettingsViewModel(
+    private val moveRepository: MoveRepository,
     private val backupService: XmlBackupService,
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
@@ -46,7 +49,8 @@ class SettingsViewModel(
             syncTargetUrl = SmbSyncService.buildSmbUrl(
                 username = syncSettingsStore.getSmbUsername(),
                 folderName = syncSettingsStore.getSmbFolderName()
-            )
+            ),
+            hasMoves = moveRepository.getMoveCount() > 0
         )
     )
         private set
@@ -152,6 +156,33 @@ class SettingsViewModel(
 
     fun retrySync() {
         syncToNetwork()
+    }
+
+    fun insertDefaultMoves() {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { settingsDataService.insertDefaultMoves() }
+            if (result.isSuccess) {
+                val insertedCount = result.getOrDefault(0)
+                uiState = uiState.copy(
+                    statusMessage = if (insertedCount > 0) {
+                        "Default moves inserted successfully."
+                    } else {
+                        "Moves already exist."
+                    },
+                    dataReloadVersion = uiState.dataReloadVersion + 1,
+                    hasMoves = true
+                )
+            } else {
+                uiState = uiState.copy(
+                    statusMessage = "Failed to insert default moves: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                )
+            }
+        }
+    }
+
+    fun refreshMoveCount() {
+        // This could be called when needed to refresh the move count
+        // For now we'll rely on data reload triggering a refresh
     }
 
     private suspend fun performSync(isAutomatic: Boolean) {

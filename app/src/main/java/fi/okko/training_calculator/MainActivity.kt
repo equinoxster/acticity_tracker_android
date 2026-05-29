@@ -269,6 +269,7 @@ private fun TrainingTrackerApp() {
                         onResetSyncCredentials = settingsViewModel::resetSyncCredentials,
                         onDeleteLocalData = settingsViewModel::deleteLocalData,
                         onRetrySync = settingsViewModel::retrySync,
+                        onInsertDefaultMoves = settingsViewModel::insertDefaultMoves,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

@@ -43,6 +43,7 @@ fun SettingsScreen(
     onResetSyncCredentials: () -> Unit,
     onDeleteLocalData: () -> Unit,
     onRetrySync: () -> Unit,
+    onInsertDefaultMoves: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -177,6 +178,19 @@ fun SettingsScreen(
                     Button(onClick = onRetrySync, enabled = !uiState.isBusy) {
                         Text("Retry Sync Now")
                     }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Default Moves", style = MaterialTheme.typography.titleSmall)
+
+                Button(
+                    onClick = onInsertDefaultMoves,
+                    enabled = !uiState.isBusy && !uiState.hasMoves
+                ) {
+                    Text("Insert Default Moves")
                 }
             }
         }
