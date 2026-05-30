@@ -20,6 +20,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 5) {
             createHiitTables(db)
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE moves ADD COLUMN weight_note TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -30,7 +33,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 is_enabled INTEGER NOT NULL DEFAULT 1,
                 movement_height TEXT NOT NULL DEFAULT 'LOWER',
-                movement_group TEXT NOT NULL DEFAULT 'LEGS'
+                movement_group TEXT NOT NULL DEFAULT 'LEGS',
+                weight_note TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -175,7 +179,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
     }
 }
 

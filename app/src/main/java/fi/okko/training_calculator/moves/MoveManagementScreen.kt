@@ -34,6 +34,7 @@ import fi.okko.training_calculator.data.MovementGroup
 fun MoveManagementScreen(
     uiState: MovesUiState,
     onInputNameChange: (String) -> Unit,
+    onInputWeightNoteChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
     onToggleShowDisabled: () -> Unit,
@@ -72,6 +73,22 @@ fun MoveManagementScreen(
             singleLine = true,
             isError = uiState.inlineError != null
         )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = uiState.inputWeightNote,
+            onValueChange = onInputWeightNoteChange,
+            label = { Text("Weight note (optional)") },
+            supportingText = {
+                Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
+            },
+            modifier = Modifier.fillMaxWidth(),
+            isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
+            minLines = 2,
+            maxLines = 3
+        )
+
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
@@ -194,6 +211,9 @@ private fun MoveRow(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(move.name, fontWeight = FontWeight.SemiBold)
+            if (move.weightNote.isNotBlank()) {
+                Text(move.weightNote, style = MaterialTheme.typography.bodySmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${move.movementHeight.name}", style = MaterialTheme.typography.bodySmall)
                 Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)

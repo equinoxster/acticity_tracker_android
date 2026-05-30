@@ -13,7 +13,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 SELECT m.id, m.name, m.is_enabled,
                     EXISTS(SELECT 1 FROM workout_sets ws WHERE ws.move_id = m.id) as is_used,
                     COALESCE(m.movement_height, 'LOWER') as movement_height,
-                    COALESCE(m.movement_group, 'LEGS') as movement_group
+                    COALESCE(m.movement_group, 'LEGS') as movement_group,
+                    COALESCE(m.weight_note, '') as weight_note
                 FROM moves m
                 """.trimIndent()
             )
@@ -28,11 +29,13 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             while (cursor.moveToNext()) {
                 val heightStr = cursor.getString(4)
                 val groupStr = cursor.getString(5)
+                val weightNote = cursor.getString(6)
                 items += MoveItem(
                     id = cursor.getLong(0),
                     name = cursor.getString(1),
                     isEnabled = cursor.getInt(2) == 1,
                     isUsed = cursor.getInt(3) == 1,
+                    weightNote = weightNote,
                     movementHeight = try { MovementHeight.valueOf(heightStr) } catch (_: Exception) { MovementHeight.LOWER },
                     movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS }
                 )
@@ -41,9 +44,15 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    fun addMove(name: String, movementHeight: MovementHeight = MovementHeight.LOWER, movementGroup: MovementGroup = MovementGroup.LEGS): MoveSaveResult {
+    fun addMove(
+        name: String,
+        movementHeight: MovementHeight = MovementHeight.LOWER,
+        movementGroup: MovementGroup = MovementGroup.LEGS,
+        weightNote: String = ""
+    ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
+        val normalizedWeightNote = weightNote.trim()
         val db = dbHelper.writableDatabase
         return try {
             val values = ContentValues().apply {
@@ -51,6 +60,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("is_enabled", 1)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
+                put("weight_note", normalizedWeightNote)
             }
             db.insertOrThrow("moves", null, values)
             MoveSaveResult.Saved
@@ -59,15 +69,23 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    fun updateMove(moveId: Long, name: String, movementHeight: MovementHeight = MovementHeight.LOWER, movementGroup: MovementGroup = MovementGroup.LEGS): MoveSaveResult {
+    fun updateMove(
+        moveId: Long,
+        name: String,
+        movementHeight: MovementHeight = MovementHeight.LOWER,
+        movementGroup: MovementGroup = MovementGroup.LEGS,
+        weightNote: String = ""
+    ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
+        val normalizedWeightNote = weightNote.trim()
         val db = dbHelper.writableDatabase
         return try {
             val values = ContentValues().apply {
                 put("name", normalized)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
+                put("weight_note", normalizedWeightNote)
             }
             db.update("moves", values, "id = ?", arrayOf(moveId.toString()))
             MoveSaveResult.Saved

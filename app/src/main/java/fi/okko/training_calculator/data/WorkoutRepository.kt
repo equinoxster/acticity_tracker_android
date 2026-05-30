@@ -119,7 +119,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.performed_at
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
@@ -135,9 +135,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     setNo = cursor.getInt(1),
                     moveId = cursor.getLong(2),
                     moveName = cursor.getString(3),
-                    reps = cursor.getInt(4),
-                    weight = cursor.getDouble(5),
-                    performedAtMillis = cursor.getLong(6)
+                    moveWeightNote = cursor.getString(4),
+                    reps = cursor.getInt(5),
+                    weight = cursor.getDouble(6),
+                    performedAtMillis = cursor.getLong(7)
                 )
             }
             return entries
@@ -246,6 +247,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             )
             SELECT m.id,
                    m.name,
+                   COALESCE(m.weight_note, ''),
                    COALESCE((
                        SELECT COUNT(DISTINCT ws.workout_id)
                        FROM workout_sets ws
@@ -307,18 +309,19 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         ).use { cursor ->
             val stats = mutableListOf<MoveStats>()
             while (cursor.moveToNext()) {
-                val heaviestWeight = if (cursor.isNull(5)) null else cursor.getDouble(5)
-                val maxLoad = if (cursor.isNull(6)) null else cursor.getDouble(6)
+                val heaviestWeight = if (cursor.isNull(6)) null else cursor.getDouble(6)
+                val maxLoad = if (cursor.isNull(7)) null else cursor.getDouble(7)
                 stats += MoveStats(
                     moveId = cursor.getLong(0),
                     moveName = cursor.getString(1),
-                    usedInWorkoutsCount = cursor.getInt(2),
-                    totalSets = cursor.getInt(3),
-                    totalReps = cursor.getInt(4),
+                    moveWeightNote = cursor.getString(2),
+                    usedInWorkoutsCount = cursor.getInt(3),
+                    totalSets = cursor.getInt(4),
+                    totalReps = cursor.getInt(5),
                     heaviestWeight = heaviestWeight,
                     maxLoadPerSet = maxLoad,
-                    bodyweightEntryCount = cursor.getInt(7),
-                    totalVolume = cursor.getDouble(8)
+                    bodyweightEntryCount = cursor.getInt(8),
+                    totalVolume = cursor.getDouble(9)
                 )
             }
             return stats

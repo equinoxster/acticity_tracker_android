@@ -496,6 +496,9 @@ private fun MoveStatCard(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(stat.moveName, fontWeight = FontWeight.SemiBold)
+            if (stat.moveWeightNote.isNotBlank()) {
+                Text(stat.moveWeightNote, style = MaterialTheme.typography.bodySmall)
+            }
             Text("Used in workouts: ${stat.usedInWorkoutsCount}")
             Text("Total sets: ${stat.totalSets}")
             Text("Total reps: ${stat.totalReps}")

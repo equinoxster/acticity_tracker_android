@@ -171,6 +171,9 @@ fun HistoryScreen(
                                         } else {
                                             workoutDetails.forEach { detail ->
                                                 Text("Move #${detail.moveIdx} / Set #${detail.setNo}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                                                if (detail.moveWeightNote.isNotBlank()) {
+                                                    Text(detail.moveWeightNote, style = MaterialTheme.typography.bodySmall)
+                                                }
                                             }
                                         }
                                     }

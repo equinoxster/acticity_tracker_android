@@ -69,6 +69,28 @@ class WorkoutRepositoryInstrumentedTest {
     }
 
     @Test
+    fun move_weight_note_is_persisted_and_visible_in_workout_entries_and_stats() {
+        val saveResult = moveRepository.addMove(
+            name = "Dumbbell Press",
+            weightNote = "Per hand"
+        )
+        assertEquals(MoveSaveResult.Saved, saveResult)
+        val move = moveRepository.getMoves(includeDisabled = true).first { it.name == "Dumbbell Press" }
+        assertEquals("Per hand", move.weightNote)
+
+        val workoutId = workoutRepository.startWorkout(startedAtMillis = 3_000)
+        workoutRepository.addWorkoutEntry(workoutId, move.id, reps = 10, weight = 20.0)
+        workoutRepository.endWorkout(workoutId)
+
+        val entries = workoutRepository.getWorkoutEntries(workoutId)
+        assertEquals(1, entries.size)
+        assertEquals("Per hand", entries.first().moveWeightNote)
+
+        val stats = workoutRepository.getMoveStats().first { it.moveId == move.id }
+        assertEquals("Per hand", stats.moveWeightNote)
+    }
+
+    @Test
     fun workout_stats_respect_date_ranges_and_track_training_volume() {
         val benchId = createMove("Bench Press")
         val squatId = createMove("Squat")

@@ -182,6 +182,7 @@ class XmlBackupService(context: Context) {
                 converted.put("is_enabled", values.getAsString("is_enabled")?.toIntOrNull() ?: 1)
                 converted.put("movement_height", values.getAsString("movement_height") ?: "LOWER")
                 converted.put("movement_group", values.getAsString("movement_group") ?: "LEGS")
+                converted.put("weight_note", values.getAsString("weight_note") ?: "")
             }
 
             "workouts" -> {

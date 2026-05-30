@@ -48,6 +48,7 @@ data class MoveItem(
     val name: String,
     val isEnabled: Boolean,
     val isUsed: Boolean,
+    val weightNote: String = "",
     val movementHeight: MovementHeight = MovementHeight.LOWER,
     val movementGroup: MovementGroup = MovementGroup.LEGS
 )
@@ -67,6 +68,7 @@ data class WorkoutEntryItem(
     val setNo: Int,
     val moveId: Long,
     val moveName: String,
+    val moveWeightNote: String = "",
     val reps: Int,
     val weight: Double,
     val performedAtMillis: Long
@@ -179,6 +181,7 @@ sealed interface TemplateUpsertResult {
 data class MoveStats(
     val moveId: Long,
     val moveName: String,
+    val moveWeightNote: String = "",
     val usedInWorkoutsCount: Int,
     val totalSets: Int,
     val totalReps: Int,

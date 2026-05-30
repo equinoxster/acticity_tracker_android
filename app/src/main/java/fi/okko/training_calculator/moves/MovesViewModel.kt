@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 data class MovesUiState(
     val inputName: String = "",
+    val inputWeightNote: String = "",
     val editingMoveId: Long? = null,
     val inlineError: String? = null,
     val showDisabled: Boolean = false,
@@ -33,6 +34,10 @@ data class MovesUiState(
 class MovesViewModel(
     private val repository: MoveRepository
 ) : ViewModel() {
+
+    companion object {
+        const val MAX_WEIGHT_NOTE_LENGTH = 200
+    }
 
     var uiState by mutableStateOf(MovesUiState())
         private set
@@ -54,6 +59,10 @@ class MovesViewModel(
         uiState = uiState.copy(inputName = value, inlineError = null)
     }
 
+    fun onInputWeightNoteChange(value: String) {
+        uiState = uiState.copy(inputWeightNote = value, inlineError = null)
+    }
+
     fun onHeightChange(height: MovementHeight) {
         uiState = uiState.copy(selectedHeight = height)
     }
@@ -70,6 +79,7 @@ class MovesViewModel(
         uiState = uiState.copy(
             editingMoveId = move.id,
             inputName = move.name,
+            inputWeightNote = move.weightNote,
             selectedHeight = move.movementHeight,
             selectedGroup = move.movementGroup,
             inlineError = null
@@ -80,6 +90,7 @@ class MovesViewModel(
         uiState = uiState.copy(
             editingMoveId = null,
             inputName = "",
+            inputWeightNote = "",
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
             inlineError = null
@@ -89,20 +100,26 @@ class MovesViewModel(
     fun saveMove() {
         val editingId = uiState.editingMoveId
         val inputName = uiState.inputName
+        val inputWeightNote = uiState.inputWeightNote.trim()
         val height = uiState.selectedHeight
         val group = uiState.selectedGroup
+        if (inputWeightNote.length > MAX_WEIGHT_NOTE_LENGTH) {
+            uiState = uiState.copy(inlineError = "Weight note must be 200 characters or fewer.")
+            return
+        }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
-                    repository.addMove(inputName, height, group)
+                    repository.addMove(inputName, height, group, inputWeightNote)
                 } else {
-                    repository.updateMove(editingId, inputName, height, group)
+                    repository.updateMove(editingId, inputName, height, group, inputWeightNote)
                 }
             }
 
             uiState = when (result) {
                 MoveSaveResult.Saved -> uiState.copy(
                     inputName = "",
+                    inputWeightNote = "",
                     editingMoveId = null,
                     selectedHeight = MovementHeight.LOWER,
                     selectedGroup = MovementGroup.LEGS,
@@ -132,6 +149,7 @@ class MovesViewModel(
                         uiState = uiState.copy(
                             editingMoveId = null,
                             inputName = "",
+                            inputWeightNote = "",
                             selectedHeight = MovementHeight.LOWER,
                             selectedGroup = MovementGroup.LEGS,
                             inlineError = null

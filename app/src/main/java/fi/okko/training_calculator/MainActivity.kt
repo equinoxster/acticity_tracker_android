@@ -236,6 +236,7 @@ private fun TrainingTrackerApp() {
                     MoveManagementScreen(
                         uiState = movesViewModel.uiState,
                         onInputNameChange = movesViewModel::onInputNameChange,
+                        onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
                         onHeightChange = movesViewModel::onHeightChange,
                         onGroupChange = movesViewModel::onGroupChange,
                         onToggleShowDisabled = movesViewModel::toggleShowDisabled,

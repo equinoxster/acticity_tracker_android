@@ -264,6 +264,9 @@ private fun StandardWorkoutContent(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Move #${entry.moveIdx} / Set #${entry.setNo}: ${entry.moveName}")
+                    if (entry.moveWeightNote.isNotBlank()) {
+                        Text(entry.moveWeightNote, style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("${entry.reps} reps @ ${entry.weight} kg")
                 }
             }
