@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -140,6 +143,8 @@ private fun StandardWorkoutContent(
     onEndWorkout: () -> Unit,
     onAddExtraSet: () -> Unit
 ) {
+    var showEndWorkoutConfirmation by remember { mutableStateOf(false) }
+
     if (uiState.activeWorkoutId == null) {
         Text("No active workout", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
@@ -206,6 +211,38 @@ private fun StandardWorkoutContent(
         enabled = !uiState.isCopyModeActive
     )
 
+    // Progressive overload hint
+    val hint = uiState.moveOverloadHint
+    if (hint != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            )
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                    "Avg (last 10 sessions)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                val weightText = if (hint.avgWeight != null) {
+                    "%.1f kg".format(hint.avgWeight)
+                } else {
+                    "bodyweight"
+                }
+                Text(
+                    "%.1f sets · %.1f reps/set · %s".format(
+                        hint.avgSets, hint.avgRepsPerSet, weightText
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+
     Spacer(modifier = Modifier.height(8.dp))
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,9 +273,22 @@ private fun StandardWorkoutContent(
         Button(onClick = onAddSet) {
             Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
         }
-        Button(onClick = onEndWorkout) {
+        Button(onClick = { showEndWorkoutConfirmation = true }) {
             Text("End workout")
         }
+    }
+
+    if (showEndWorkoutConfirmation) {
+        ConfirmEndWorkoutDialog(
+            title = "End workout?",
+            message = "This will finish the current workout session.",
+            confirmButtonLabel = "End workout",
+            onConfirm = {
+                showEndWorkoutConfirmation = false
+                onEndWorkout()
+            },
+            onDismiss = { showEndWorkoutConfirmation = false }
+        )
     }
 
     if (uiState.isCopyModeActive) {
@@ -260,7 +310,7 @@ private fun StandardWorkoutContent(
             .fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(uiState.entries) { entry ->
+        items(uiState.entries.reversed()) { entry ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Move #${entry.moveIdx} / Set #${entry.setNo}: ${entry.moveName}")
@@ -313,6 +363,8 @@ private fun HiitSessionCard(
     uiState: WorkoutUiState,
     onEndWorkout: () -> Unit
 ) {
+    var showEndWorkoutConfirmation by remember { mutableStateOf(false) }
+
     val currentPhase = uiState.hiitCurrentPhaseType?.name ?: "HIIT"
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -327,12 +379,50 @@ private fun HiitSessionCard(
                 Text(it, color = MaterialTheme.colorScheme.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onEndWorkout) {
+                Button(onClick = { showEndWorkoutConfirmation = true }) {
                     Text("End HIIT workout")
                 }
             }
         }
     }
+
+    if (showEndWorkoutConfirmation) {
+        ConfirmEndWorkoutDialog(
+            title = "End HIIT workout?",
+            message = "This will finish the current HIIT session.",
+            confirmButtonLabel = "End HIIT workout",
+            onConfirm = {
+                showEndWorkoutConfirmation = false
+                onEndWorkout()
+            },
+            onDismiss = { showEndWorkoutConfirmation = false }
+        )
+    }
+}
+
+@Composable
+private fun ConfirmEndWorkoutDialog(
+    title: String,
+    message: String,
+    confirmButtonLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirmButtonLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

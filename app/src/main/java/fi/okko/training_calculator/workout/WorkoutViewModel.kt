@@ -68,7 +68,8 @@ data class WorkoutUiState(
     val hiitTotalRemainingSeconds: Int = 0,
     val hiitCueTickVersion: Int = 0,
     val hiitSessionMessage: String? = null,
-    val completedHiitWorkoutVersion: Int = 0
+    val completedHiitWorkoutVersion: Int = 0,
+    val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
@@ -202,6 +203,10 @@ class WorkoutViewModel(
                 val rounded = (lastEntry.weight * 100.0).roundToInt() / 100.0
                 uiState = uiState.copy(weightInput = rounded.toString())
             }
+            val hint = withContext(Dispatchers.IO) {
+                workoutRepository.getMoveOverloadHint(moveId)
+            }
+            uiState = uiState.copy(moveOverloadHint = hint)
         }
     }
 
@@ -743,7 +748,8 @@ class WorkoutViewModel(
                 copiedFromWorkoutId = null,
                 copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
-                nowMillis = System.currentTimeMillis()
+                nowMillis = System.currentTimeMillis(),
+                moveOverloadHint = null
             )
             startTimer()
         }
@@ -1020,7 +1026,8 @@ class WorkoutViewModel(
                 copiedFromWorkoutId = null,
                 copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
-                completedWorkoutVersion = uiState.completedWorkoutVersion + 1
+                completedWorkoutVersion = uiState.completedWorkoutVersion + 1,
+                moveOverloadHint = null
             )
             refreshMoves()
             refreshTemplates()

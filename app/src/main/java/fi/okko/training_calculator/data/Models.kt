@@ -206,6 +206,12 @@ data class LastEntryInfo(
     val setId: Long
 )
 
+data class MoveOverloadHint(
+    val avgSets: Double,
+    val avgRepsPerSet: Double,
+    val avgWeight: Double?   // null when all recorded entries have weight = 0
+)
+
 sealed interface MoveSaveResult {
     data object Saved : MoveSaveResult
     data object EmptyName : MoveSaveResult

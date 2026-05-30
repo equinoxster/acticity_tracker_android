@@ -115,6 +115,52 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return getWorkoutStart(db, workoutId)
     }
 
+    /**
+     * Returns historical progressive-overload averages for [moveId] computed from the last
+     * 10 *completed* workouts that include this move.
+     *
+     * - avgSets       : average number of logged sets per workout session
+     * - avgRepsPerSet : average reps across all individual sets in those sessions
+     * - avgWeight     : average weight (weight > 0 entries only); null if none exist
+     *
+     * Returns null when the move has no completed-workout history at all.
+     */
+    fun getMoveOverloadHint(moveId: Long): MoveOverloadHint? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT
+                AVG(sets_in_session)       AS avg_sets,
+                AVG(avg_reps_in_session)   AS avg_reps_per_set,
+                AVG(avg_weight_in_session) AS avg_weight
+            FROM (
+                SELECT
+                    ws.workout_id,
+                    COUNT(we.id)                                          AS sets_in_session,
+                    AVG(we.reps)                                          AS avg_reps_in_session,
+                    AVG(CASE WHEN we.weight > 0 THEN we.weight ELSE NULL END) AS avg_weight_in_session
+                FROM workout_entries we
+                INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                INNER JOIN workouts    w  ON w.id  = ws.workout_id
+                WHERE ws.move_id = ?
+                  AND w.ended_at IS NOT NULL
+                GROUP BY ws.workout_id
+                ORDER BY w.started_at DESC
+                LIMIT 10
+            )
+            """.trimIndent(),
+            arrayOf(moveId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            if (cursor.isNull(0)) return null  // no rows in subquery
+            return MoveOverloadHint(
+                avgSets = cursor.getDouble(0),
+                avgRepsPerSet = cursor.getDouble(1),
+                avgWeight = if (cursor.isNull(2)) null else cursor.getDouble(2)
+            )
+        }
+    }
+
     fun getWorkoutEntries(workoutId: Long): List<WorkoutEntryItem> {
         val db = dbHelper.readableDatabase
         db.rawQuery(
