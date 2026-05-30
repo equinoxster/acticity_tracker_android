@@ -37,6 +37,7 @@ fun MoveManagementScreen(
     onInputWeightNoteChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
+    onShowCreateEditor: () -> Unit,
     onToggleShowDisabled: () -> Unit,
     onEdit: (MoveItem) -> Unit,
     onSave: () -> Unit,
@@ -63,100 +64,104 @@ fun MoveManagementScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        OutlinedTextField(
-            value = uiState.inputName,
-            onValueChange = onInputNameChange,
-            label = {
-                Text(if (uiState.isEditing) "Edit move name" else "New move name")
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            isError = uiState.inlineError != null
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedTextField(
-            value = uiState.inputWeightNote,
-            onValueChange = onInputWeightNoteChange,
-            label = { Text("Weight note (optional)") },
-            supportingText = {
-                Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
-            },
-            modifier = Modifier.fillMaxWidth(),
-            isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
-            minLines = 2,
-            maxLines = 3
-        )
-
-        if (uiState.inlineError != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Upper/Lower selection
-        Text("Upper or Lower?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = uiState.selectedHeight == MovementHeight.UPPER,
-                    onClick = { onHeightChange(MovementHeight.UPPER) }
-                )
-                Text("Upper")
+        if (!uiState.isEditorVisible) {
+            Button(onClick = onShowCreateEditor) {
+                Text("Create new move")
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = uiState.selectedHeight == MovementHeight.LOWER,
-                    onClick = { onHeightChange(MovementHeight.LOWER) }
-                )
-                Text("Lower")
-            }
-        }
+            Spacer(modifier = Modifier.height(6.dp))
+        } else {
+            OutlinedTextField(
+                value = uiState.inputName,
+                onValueChange = onInputNameChange,
+                label = {
+                    Text(if (uiState.isEditing) "Edit move name" else "New move name")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = uiState.inlineError != null
+            )
 
-        Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-        // Legs/Push/Pull selection
-        Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = uiState.selectedGroup == MovementGroup.LEGS,
-                    onClick = { onGroupChange(MovementGroup.LEGS) }
-                )
-                Text("Legs")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = uiState.selectedGroup == MovementGroup.PUSH,
-                    onClick = { onGroupChange(MovementGroup.PUSH) }
-                )
-                Text("Push")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = uiState.selectedGroup == MovementGroup.PULL,
-                    onClick = { onGroupChange(MovementGroup.PULL) }
-                )
-                Text("Pull")
-            }
-        }
+            OutlinedTextField(
+                value = uiState.inputWeightNote,
+                onValueChange = onInputWeightNoteChange,
+                label = { Text("Weight note (optional)") },
+                supportingText = {
+                    Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
+                minLines = 2,
+                maxLines = 3
+            )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onSave) {
-                Text(if (uiState.isEditing) "Save" else "Create")
+            if (uiState.inlineError != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
             }
-            if (uiState.isEditing) {
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text("Upper or Lower?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedHeight == MovementHeight.UPPER,
+                        onClick = { onHeightChange(MovementHeight.UPPER) }
+                    )
+                    Text("Upper")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedHeight == MovementHeight.LOWER,
+                        onClick = { onHeightChange(MovementHeight.LOWER) }
+                    )
+                    Text("Lower")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedGroup == MovementGroup.LEGS,
+                        onClick = { onGroupChange(MovementGroup.LEGS) }
+                    )
+                    Text("Legs")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedGroup == MovementGroup.PUSH,
+                        onClick = { onGroupChange(MovementGroup.PUSH) }
+                    )
+                    Text("Push")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedGroup == MovementGroup.PULL,
+                        onClick = { onGroupChange(MovementGroup.PULL) }
+                    )
+                    Text("Pull")
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSave) {
+                    Text(if (uiState.isEditing) "Save" else "Create")
+                }
                 TextButton(onClick = onCancelEdit) {
                     Text("Cancel")
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
         HorizontalDivider()
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (uiState.isEditorVisible) 12.dp else 6.dp))
 
         LazyColumn(
             modifier = Modifier

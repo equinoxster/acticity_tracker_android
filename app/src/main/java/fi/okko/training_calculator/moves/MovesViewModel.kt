@@ -23,6 +23,7 @@ data class MovesUiState(
     val showDisabled: Boolean = false,
     val usedMoveDialog: MoveItem? = null,
     val moves: List<MoveItem> = emptyList(),
+    val isEditorVisible: Boolean = false,
     val selectedHeight: MovementHeight = MovementHeight.LOWER,
     val selectedGroup: MovementGroup = MovementGroup.LEGS
 ) {
@@ -80,8 +81,21 @@ class MovesViewModel(
             editingMoveId = move.id,
             inputName = move.name,
             inputWeightNote = move.weightNote,
+            isEditorVisible = true,
             selectedHeight = move.movementHeight,
             selectedGroup = move.movementGroup,
+            inlineError = null
+        )
+    }
+
+    fun showCreateEditor() {
+        uiState = uiState.copy(
+            editingMoveId = null,
+            inputName = "",
+            inputWeightNote = "",
+            isEditorVisible = true,
+            selectedHeight = MovementHeight.LOWER,
+            selectedGroup = MovementGroup.LEGS,
             inlineError = null
         )
     }
@@ -91,6 +105,7 @@ class MovesViewModel(
             editingMoveId = null,
             inputName = "",
             inputWeightNote = "",
+            isEditorVisible = false,
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
             inlineError = null
@@ -121,6 +136,7 @@ class MovesViewModel(
                     inputName = "",
                     inputWeightNote = "",
                     editingMoveId = null,
+                    isEditorVisible = false,
                     selectedHeight = MovementHeight.LOWER,
                     selectedGroup = MovementGroup.LEGS,
                     inlineError = null
@@ -150,6 +166,7 @@ class MovesViewModel(
                             editingMoveId = null,
                             inputName = "",
                             inputWeightNote = "",
+                            isEditorVisible = false,
                             selectedHeight = MovementHeight.LOWER,
                             selectedGroup = MovementGroup.LEGS,
                             inlineError = null
