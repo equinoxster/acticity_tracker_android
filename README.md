@@ -22,12 +22,13 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - **NEW: "Add extra set" button during copy mode** to insert additional sets for any move mid-workout.
   - After copied entries are completed, continue by adding extra sets/moves normally.
   - Tracks elapsed time from start to end.
-  - Add set entries with move, reps, and weight.
+  - Select a move and add move sets with reps and weight.
+  - Move sets are numbered inside each workout move (`Move # / Set #`).
   - If selected move is the same as previous entry move, weight auto-fills from previous entry (still editable).
-  - Consecutive same-move entries are grouped into the same set.
+  - Consecutive same-move entries stay inside the current workout move and increment set numbering.
 - History view (`History`):
-  - Browse completed workouts with date, duration, set count, and entry count.
-  - Expand workout to view detailed set entries.
+  - Browse completed workouts with date, duration, workout-move count, and move-set count.
+  - Expand workout to view detailed `Move # / Set #` entries.
   - Delete completed workouts with confirmation dialog.
   - Copy previous workouts to repeat them (with optional adjustments via "Add extra set").
   - Save a completed workout as a reusable template.
@@ -40,7 +41,8 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - Total workouts completed
     - Average and maximum workout duration
     - Average and maximum weight per workout (weighted entries only, bodyweight entries excluded from avg)
-    - Average, min, and max sets per workout
+    - Average, min, and max workout moves per workout
+    - Average, min, and max move sets per workout
     - Average, min, and max unique moves per workout
   - **Activity and volume insights:**
     - Days since the last completed workout
@@ -54,7 +56,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - Greatest per-set load (`reps * weight`, `weight > 0`)
      - Total training volume (`reps * weight`, weighted entries only)
     - Bodyweight entry count (`weight = 0`), excluded from max-load metrics
-    - Line graph (Vico) for reps, set index, and weight history per move
+    - Line graph (Vico) for reps, set number, and weight history per move
 - **NEW: Settings view (`Settings`)**
   - XML export and import tools
   - XML import uses **full overwrite** strategy for local database tables
@@ -109,10 +111,11 @@ Database: `training_tracker.db`
   - `id` INTEGER PRIMARY KEY AUTOINCREMENT
   - `workout_id` INTEGER NOT NULL REFERENCES `workouts(id)` ON DELETE CASCADE
   - `move_id` INTEGER NOT NULL REFERENCES `moves(id)` ON DELETE RESTRICT
-  - `set_index` INTEGER NOT NULL
+  - `move_index` INTEGER NOT NULL
 - `workout_entries`
   - `id` INTEGER PRIMARY KEY AUTOINCREMENT
   - `workout_set_id` INTEGER NOT NULL REFERENCES `workout_sets(id)` ON DELETE CASCADE
+  - `set_no` INTEGER NOT NULL
   - `reps` INTEGER NOT NULL
   - `weight` REAL NOT NULL
   - `performed_at` INTEGER NOT NULL
@@ -123,7 +126,8 @@ Database: `training_tracker.db`
 - `workout_template_entries` (NEW)
   - `id` INTEGER PRIMARY KEY AUTOINCREMENT
   - `template_id` INTEGER NOT NULL REFERENCES `workout_templates(id)` ON DELETE CASCADE
-  - `set_index` INTEGER NOT NULL
+  - `move_index` INTEGER NOT NULL
+  - `set_no` INTEGER NOT NULL
   - `move_id` INTEGER NOT NULL REFERENCES `moves(id)` ON DELETE RESTRICT
   - `reps` INTEGER NOT NULL
   - `weight` REAL NOT NULL

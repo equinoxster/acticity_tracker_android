@@ -192,12 +192,13 @@ class XmlBackupService(context: Context) {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("workout_id", values.getAsString("workout_id")?.toLongOrNull() ?: 0L)
                 converted.put("move_id", values.getAsString("move_id")?.toLongOrNull() ?: 0L)
-                converted.put("set_index", values.getAsString("set_index")?.toIntOrNull() ?: 0)
+                converted.put("move_index", values.getAsString("move_index")?.toIntOrNull() ?: 0)
             }
 
             "workout_entries" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("workout_set_id", values.getAsString("workout_set_id")?.toLongOrNull() ?: 0L)
+                converted.put("set_no", values.getAsString("set_no")?.toIntOrNull() ?: 0)
                 converted.put("reps", values.getAsString("reps")?.toIntOrNull() ?: 0)
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)
                 converted.put("performed_at", values.getAsString("performed_at")?.toLongOrNull() ?: 0L)
@@ -212,7 +213,8 @@ class XmlBackupService(context: Context) {
             "workout_template_entries" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("template_id", values.getAsString("template_id")?.toLongOrNull() ?: 0L)
-                converted.put("set_index", values.getAsString("set_index")?.toIntOrNull() ?: 0)
+                converted.put("move_index", values.getAsString("move_index")?.toIntOrNull() ?: 0)
+                converted.put("set_no", values.getAsString("set_no")?.toIntOrNull() ?: 0)
                 converted.put("move_id", values.getAsString("move_id")?.toLongOrNull() ?: 0L)
                 converted.put("reps", values.getAsString("reps")?.toIntOrNull() ?: 0)
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)

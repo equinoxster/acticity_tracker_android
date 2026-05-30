@@ -48,6 +48,7 @@ class WorkoutRepositoryInstrumentedTest {
         val curls = statsByName["Bicep Curl"]
         assertNotNull(curls)
         assertEquals(2, curls?.usedInWorkoutsCount)
+        assertEquals(3, curls?.totalSets)
         assertEquals(24, curls?.totalReps)
         assertEquals(25.0, curls?.heaviestWeight ?: 0.0, 0.0001)
         assertEquals(200.0, curls?.maxLoadPerSet ?: 0.0, 0.0001)
@@ -57,6 +58,7 @@ class WorkoutRepositoryInstrumentedTest {
         val pushups = statsByName["Push-up"]
         assertNotNull(pushups)
         assertEquals(2, pushups?.usedInWorkoutsCount)
+        assertEquals(2, pushups?.totalSets)
         assertEquals(35, pushups?.totalReps)
         assertNull(pushups?.heaviestWeight)
         assertNull(pushups?.maxLoadPerSet)
@@ -116,18 +118,24 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(490.0, last30Stats?.avgTrainingVolumePerWorkout ?: 0.0, 0.0001)
 
         val allTimeMoveStats = workoutRepository.getMoveStats().associateBy { it.moveName }
+        assertEquals(3, allTimeMoveStats["Bench Press"]?.totalSets)
+        assertEquals(2, allTimeMoveStats["Squat"]?.totalSets)
+        assertEquals(1, allTimeMoveStats["Pull-up"]?.totalSets)
         assertEquals(520.0, allTimeMoveStats["Bench Press"]?.totalVolume ?: 0.0, 0.0001)
         assertEquals(1_160.0, allTimeMoveStats["Squat"]?.totalVolume ?: 0.0, 0.0001)
         assertEquals(0.0, allTimeMoveStats["Pull-up"]?.totalVolume ?: 0.0, 0.0001)
 
         val last30MoveStats = workoutRepository.getMoveStats(DateRange.LAST_30_DAYS).associateBy { it.moveName }
+        assertEquals(2, last30MoveStats["Bench Press"]?.totalSets)
+        assertEquals(1, last30MoveStats["Squat"]?.totalSets)
+        assertEquals(1, last30MoveStats["Pull-up"]?.totalSets)
         assertEquals(320.0, last30MoveStats["Bench Press"]?.totalVolume ?: 0.0, 0.0001)
         assertEquals(660.0, last30MoveStats["Squat"]?.totalVolume ?: 0.0, 0.0001)
         assertEquals(0.0, last30MoveStats["Pull-up"]?.totalVolume ?: 0.0, 0.0001)
     }
 
     @Test
-    fun workout_template_entries_are_flattened_with_recalculated_set_indexes() {
+    fun workout_template_entries_recalculate_move_and_set_numbers() {
         val curlId = createMove("Bicep Curl")
         val squatId = createMove("Squat")
 
@@ -141,7 +149,8 @@ class WorkoutRepositoryInstrumentedTest {
         val templateEntries = workoutRepository.getWorkoutTemplateEntries(sourceWorkoutId)
 
         assertEquals(4, templateEntries.size)
-        assertEquals(listOf(1, 1, 2, 3), templateEntries.map { it.setIndex })
+        assertEquals(listOf(1, 1, 2, 3), templateEntries.map { it.moveIdx })
+        assertEquals(listOf(1, 2, 1, 1), templateEntries.map { it.setNo })
         assertEquals(listOf(curlId, curlId, squatId, curlId), templateEntries.map { it.moveId })
         assertEquals(listOf(10, 9, 8, 7), templateEntries.map { it.reps })
     }
@@ -155,8 +164,8 @@ class WorkoutRepositoryInstrumentedTest {
             templateId = null,
             templateName = "Pull Day",
             entries = listOf(
-                WorkoutTemplateEntry(setIndex = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 12.5),
-                WorkoutTemplateEntry(setIndex = 2, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0)
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 12.5),
+                WorkoutTemplateEntry(moveIdx = 2, setNo = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0)
             )
         )
         assertTrue(createResult is TemplateUpsertResult.Saved)
@@ -166,8 +175,8 @@ class WorkoutRepositoryInstrumentedTest {
             templateId = templateId,
             templateName = "Pull Day Updated",
             entries = listOf(
-                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 5, weight = 70.0),
-                WorkoutTemplateEntry(setIndex = 2, moveId = curlId, moveName = "Bicep Curl", reps = 12, weight = 14.0)
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = squatId, moveName = "Squat", reps = 5, weight = 70.0),
+                WorkoutTemplateEntry(moveIdx = 2, setNo = 1, moveId = curlId, moveName = "Bicep Curl", reps = 12, weight = 14.0)
             )
         )
         assertTrue(editResult is TemplateUpsertResult.Saved)
@@ -177,7 +186,8 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals("Pull Day Updated", updatedTemplate?.name)
 
         val entries = workoutRepository.getTemplateEntries(templateId)
-        assertEquals(listOf(1, 2), entries.map { it.setIndex })
+        assertEquals(listOf(1, 2), entries.map { it.moveIdx })
+        assertEquals(listOf(1, 1), entries.map { it.setNo })
         assertEquals(listOf(squatId, curlId), entries.map { it.moveId })
         assertEquals(listOf(5, 12), entries.map { it.reps })
     }
@@ -191,7 +201,7 @@ class WorkoutRepositoryInstrumentedTest {
             templateId = null,
             templateName = "Upper",
             entries = listOf(
-                WorkoutTemplateEntry(setIndex = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 10.0)
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 10.0)
             )
         )
         assertTrue(first is TemplateUpsertResult.Saved)
@@ -201,7 +211,7 @@ class WorkoutRepositoryInstrumentedTest {
             templateId = null,
             templateName = "Upper",
             entries = listOf(
-                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
             ),
             overwriteOnNameConflict = false
         )
@@ -211,7 +221,7 @@ class WorkoutRepositoryInstrumentedTest {
             templateId = null,
             templateName = "Upper",
             entries = listOf(
-                WorkoutTemplateEntry(setIndex = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 55.0)
             ),
             overwriteOnNameConflict = true
         )

@@ -45,13 +45,14 @@ data class WorkoutSummary(
     val startedAtMillis: Long,
     val endedAtMillis: Long,
     val durationSeconds: Long,
+    val moveCount: Int,
     val setCount: Int,
-    val entryCount: Int,
     val composition: MoveComposition? = null
 )
 
 data class WorkoutEntryItem(
-    val setIndex: Int,
+    val moveIdx: Int,
+    val setNo: Int,
     val moveId: Long,
     val moveName: String,
     val reps: Int,
@@ -60,7 +61,8 @@ data class WorkoutEntryItem(
 )
 
 data class WorkoutTemplateEntry(
-    val setIndex: Int,
+    val moveIdx: Int,
+    val setNo: Int,
     val moveId: Long,
     val moveName: String,
     val reps: Int,
@@ -91,6 +93,7 @@ data class MoveStats(
     val moveId: Long,
     val moveName: String,
     val usedInWorkoutsCount: Int,
+    val totalSets: Int,
     val totalReps: Int,
     val heaviestWeight: Double?,
     val maxLoadPerSet: Double?,
@@ -101,7 +104,8 @@ data class MoveStats(
 data class MoveTrendPoint(
     val moveId: Long,
     val performedAtMillis: Long,
-    val setIndex: Int,
+    val moveIdx: Int,
+    val setNo: Int,
     val reps: Int,
     val weight: Double
 )
@@ -130,9 +134,12 @@ data class WorkoutStats(
     val maxDurationSeconds: Long,
     val avgWeightPerWorkout: Double?,
     val maxWeightPerWorkout: Double?,
-    val avgSetsPerWorkout: Double,
-    val maxSetsPerWorkout: Int,
-    val minSetsPerWorkout: Int,
+    val avgWorkoutMovesPerWorkout: Double,
+    val maxWorkoutMovesPerWorkout: Int,
+    val minWorkoutMovesPerWorkout: Int,
+    val avgMoveSetsPerWorkout: Double,
+    val maxMoveSetsPerWorkout: Int,
+    val minMoveSetsPerWorkout: Int,
     val avgUniqueMoves: Double,
     val minUniqueMoves: Int,
     val maxUniqueMoves: Int,

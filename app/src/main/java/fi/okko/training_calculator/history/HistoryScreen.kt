@@ -118,7 +118,7 @@ fun HistoryScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text("Duration: ${formatDuration(workout.durationSeconds)}")
-                            Text("Sets: ${workout.setCount}, entries: ${workout.entryCount}")
+                            Text("Workout moves: ${workout.moveCount}, move sets: ${workout.setCount}")
 
                             Spacer(modifier = Modifier.height(4.dp))
                             CompositionDisplay(workout.composition)
@@ -148,7 +148,7 @@ fun HistoryScreen(
                                     Text("Loading details...")
                                 } else {
                                     workoutDetails.forEach { detail ->
-                                        Text("Set ${detail.setIndex}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                                        Text("Move #${detail.moveIdx} / Set #${detail.setNo}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
                                     }
                                 }
                             }
@@ -219,6 +219,7 @@ private fun MoveStatCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stat.moveName, fontWeight = FontWeight.SemiBold)
             Text("Used in workouts: ${stat.usedInWorkoutsCount}")
+            Text("Total sets: ${stat.totalSets}")
             Text("Total reps: ${stat.totalReps}")
             Text(
                 "Heaviest weight: ${stat.heaviestWeight?.let { "$it kg" } ?: "No weighted entries"}"
@@ -234,10 +235,10 @@ private fun MoveStatCard(
             }
             if (trendPoints.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Rep / set / weight history", style = MaterialTheme.typography.bodySmall)
+                Text("Rep / set # / weight history", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Set index", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Set #", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
                     Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
                 }
                 MoveTrendChart(points = trendPoints)
@@ -252,7 +253,7 @@ private fun MoveTrendChart(points: List<MoveTrendPoint>) {
         points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.reps.toFloat()) }
     }
     val setSeries = remember(points) {
-        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setIndex.toFloat()) }
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setNo.toFloat()) }
     }
     val weightSeries = remember(points) {
         points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.weight.toFloat()) }

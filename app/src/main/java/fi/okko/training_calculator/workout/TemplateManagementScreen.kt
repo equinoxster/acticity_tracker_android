@@ -153,14 +153,24 @@ private fun TemplateEditor(
 
         Spacer(modifier = Modifier.height(8.dp))
         Button(onClick = onAddTemplateDraftEntry) {
-            Text("Add entry")
+            Text("Add set")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+        var moveIdx = 0
+        var previousMoveId: Long? = null
+        var setNo = 0
         uiState.templateDraftEntries.forEachIndexed { index, entry ->
+            if (entry.moveId == null || previousMoveId != entry.moveId) {
+                moveIdx += 1
+                setNo = 1
+            } else {
+                setNo += 1
+            }
+            previousMoveId = entry.moveId
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Entry ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    Text("Move #$moveIdx / Set #$setNo", style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(8.dp))
                     TemplateMovePicker(
                         moves = uiState.activeMoves,

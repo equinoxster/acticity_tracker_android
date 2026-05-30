@@ -89,12 +89,12 @@ fun WorkoutScreen(
         if (uiState.isCopyModeActive) {
             val planned = uiState.remainingTemplateEntries.firstOrNull()
             Text(
-                "Copy mode active: complete planned sets in order. Moves are locked until the copied workout is done.",
+                "Copy mode active: complete planned move sets in order. Moves are locked until the copied workout is done.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (planned != null) {
                 Text(
-                    "Next planned set ${planned.setIndex}: ${planned.moveName}",
+                    "Next planned: Move #${planned.moveIdx} / Set #${planned.setNo} - ${planned.moveName}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -137,7 +137,7 @@ fun WorkoutScreen(
 
          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
              Button(onClick = onAddSet) {
-                 Text(if (uiState.isCopyModeActive) "Log planned set" else "Add set entry")
+                 Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
              }
              Button(onClick = onEndWorkout) {
                  Text("End workout")
@@ -148,13 +148,13 @@ fun WorkoutScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = onAddExtraSet) {
-                    Text("Add extra set (copy previous)")
+                    Text("Add extra set for current move")
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Current workout entries", fontWeight = FontWeight.SemiBold)
+        Text("Current workout move sets", fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(6.dp))
 
         LazyColumn(
@@ -166,7 +166,7 @@ fun WorkoutScreen(
             items(uiState.entries) { entry ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Set ${entry.setIndex}: ${entry.moveName}")
+                        Text("Move #${entry.moveIdx} / Set #${entry.setNo}: ${entry.moveName}")
                         Text("${entry.reps} reps @ ${entry.weight} kg")
                     }
                 }

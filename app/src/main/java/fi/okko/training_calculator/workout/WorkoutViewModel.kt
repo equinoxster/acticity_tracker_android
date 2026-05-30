@@ -302,7 +302,8 @@ class WorkoutViewModel(
             } else {
                 val moveName = uiState.moves.firstOrNull { it.id == moveId }?.name ?: ""
                 WorkoutTemplateEntry(
-                    setIndex = index + 1,
+                    moveIdx = index + 1,
+                    setNo = 1,
                     moveId = moveId,
                     moveName = moveName,
                     reps = reps,
@@ -537,7 +538,7 @@ class WorkoutViewModel(
                         selectedMoveId = null,
                         repsInput = "",
                         weightInput = "",
-                        inlineError = "Planned sets completed. You can now add more moves normally."
+                        inlineError = "Planned move sets completed. You can now add more moves normally."
                     )
                 } else {
                     val next = remaining.first()
@@ -591,36 +592,38 @@ class WorkoutViewModel(
         }
 
         viewModelScope.launch {
+            val currentMoveId = uiState.selectedMoveId ?: uiState.remainingTemplateEntries.firstOrNull()?.moveId
+            if (currentMoveId == null) {
+                uiState = uiState.copy(inlineError = "Select a current move before adding an extra set.")
+                return@launch
+            }
+
             val previousEntry = withContext(Dispatchers.IO) {
-                workoutRepository.getWorkoutEntries(workoutId).lastOrNull()
+                workoutRepository.getWorkoutEntries(workoutId).lastOrNull { it.moveId == currentMoveId }
             }
 
             if (previousEntry == null) {
-                uiState = uiState.copy(inlineError = "Log at least one set before adding an extra copied set.")
+                uiState = uiState.copy(inlineError = "Log at least one set for the current move before adding an extra copied set.")
                 return@launch
             }
 
             withContext(Dispatchers.IO) {
                 workoutRepository.addWorkoutEntry(
                     workoutId = workoutId,
-                    moveId = previousEntry.moveId,
+                    moveId = currentMoveId,
                     reps = previousEntry.reps,
-                    weight = previousEntry.weight,
-                    forceNewSet = true
+                    weight = previousEntry.weight
                 )
             }
 
-            val shiftedRemaining = uiState.remainingTemplateEntries.map { entry ->
-                entry.copy(setIndex = entry.setIndex + 1)
-            }
-            val nextPlanned = shiftedRemaining.firstOrNull()
+            val nextPlanned = uiState.remainingTemplateEntries.firstOrNull()
 
             uiState = uiState.copy(
-                remainingTemplateEntries = shiftedRemaining,
+                remainingTemplateEntries = uiState.remainingTemplateEntries,
                 selectedMoveId = nextPlanned?.moveId,
                 repsInput = nextPlanned?.reps?.toString() ?: "",
                 weightInput = nextPlanned?.weight?.toString() ?: "",
-                inlineError = "Extra set added from previous set."
+                inlineError = "Extra set added for current move from previous values."
             )
             refreshEntries()
         }

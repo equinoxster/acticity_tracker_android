@@ -61,20 +61,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         workoutId: Long,
         moveId: Long,
         reps: Int,
-        weight: Double,
-        forceNewSet: Boolean = false
+        weight: Double
     ) {
         val db = dbHelper.writableDatabase
         val performedAt = System.currentTimeMillis()
         val last = getLastEntryInfoForWorkout(workoutId)
-        val setId = if (!forceNewSet && last != null && last.moveId == moveId) {
+        val setId = if (last != null && last.moveId == moveId) {
             last.setId
         } else {
-            createNewSet(db, workoutId, moveId)
+            createNewWorkoutMove(db, workoutId, moveId)
         }
+        val setNo = getNextSetNo(db, setId)
 
         val values = ContentValues().apply {
             put("workout_set_id", setId)
+            put("set_no", setNo)
             put("reps", reps)
             put("weight", weight)
             put("performed_at", performedAt)
@@ -115,24 +116,25 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.set_index, ws.move_id, m.name, we.reps, we.weight, we.performed_at
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.performed_at
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ?
-            ORDER BY ws.set_index ASC, we.id ASC
+            ORDER BY ws.move_index ASC, we.set_no ASC, we.id ASC
             """.trimIndent(),
             arrayOf(workoutId.toString())
         ).use { cursor ->
             val entries = mutableListOf<WorkoutEntryItem>()
             while (cursor.moveToNext()) {
                 entries += WorkoutEntryItem(
-                    setIndex = cursor.getInt(0),
-                    moveId = cursor.getLong(1),
-                    moveName = cursor.getString(2),
-                    reps = cursor.getInt(3),
-                    weight = cursor.getDouble(4),
-                    performedAtMillis = cursor.getLong(5)
+                    moveIdx = cursor.getInt(0),
+                    setNo = cursor.getInt(1),
+                    moveId = cursor.getLong(2),
+                    moveName = cursor.getString(3),
+                    reps = cursor.getInt(4),
+                    weight = cursor.getDouble(5),
+                    performedAtMillis = cursor.getLong(6)
                 )
             }
             return entries
@@ -169,8 +171,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     startedAtMillis = cursor.getLong(1),
                     endedAtMillis = cursor.getLong(2),
                     durationSeconds = cursor.getLong(3),
-                    setCount = cursor.getInt(4),
-                    entryCount = cursor.getInt(5),
+                    moveCount = cursor.getInt(4),
+                    setCount = cursor.getInt(5),
                     composition = composition
                 )
             }
@@ -197,6 +199,13 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
                         WHERE ws.move_id = m.id
                    ), 0) AS workout_use_count,
+                   COALESCE((
+                       SELECT COUNT(*)
+                       FROM workout_entries we
+                       INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                       INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                       WHERE ws.move_id = m.id
+                   ), 0) AS total_sets,
                    COALESCE((
                        SELECT SUM(we.reps)
                        FROM workout_entries we
@@ -245,17 +254,18 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         ).use { cursor ->
             val stats = mutableListOf<MoveStats>()
             while (cursor.moveToNext()) {
-                val heaviestWeight = if (cursor.isNull(4)) null else cursor.getDouble(4)
-                val maxLoad = if (cursor.isNull(5)) null else cursor.getDouble(5)
+                val heaviestWeight = if (cursor.isNull(5)) null else cursor.getDouble(5)
+                val maxLoad = if (cursor.isNull(6)) null else cursor.getDouble(6)
                 stats += MoveStats(
                     moveId = cursor.getLong(0),
                     moveName = cursor.getString(1),
                     usedInWorkoutsCount = cursor.getInt(2),
-                    totalReps = cursor.getInt(3),
+                    totalSets = cursor.getInt(3),
+                    totalReps = cursor.getInt(4),
                     heaviestWeight = heaviestWeight,
                     maxLoadPerSet = maxLoad,
-                    bodyweightEntryCount = cursor.getInt(6),
-                    totalVolume = cursor.getDouble(7)
+                    bodyweightEntryCount = cursor.getInt(7),
+                    totalVolume = cursor.getDouble(8)
                 )
             }
             return stats
@@ -268,7 +278,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
         db.rawQuery(
             """
-            SELECT ws.move_id, we.performed_at, ws.set_index, we.reps, we.weight
+            SELECT ws.move_id, we.performed_at, ws.move_index, we.set_no, we.reps, we.weight
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
@@ -282,9 +292,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 points += MoveTrendPoint(
                     moveId = cursor.getLong(0),
                     performedAtMillis = cursor.getLong(1),
-                    setIndex = cursor.getInt(2),
-                    reps = cursor.getInt(3),
-                    weight = cursor.getDouble(4)
+                    moveIdx = cursor.getInt(2),
+                    setNo = cursor.getInt(3),
+                    reps = cursor.getInt(4),
+                    weight = cursor.getDouble(5)
                 )
             }
             return points
@@ -295,32 +306,26 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_id, m.name, we.reps, we.weight
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ? AND w.ended_at IS NOT NULL
-            ORDER BY ws.set_index ASC, we.id ASC
+            ORDER BY ws.move_index ASC, we.set_no ASC, we.id ASC
             """.trimIndent(),
             arrayOf(workoutId.toString())
         ).use { cursor ->
             val templateEntries = mutableListOf<WorkoutTemplateEntry>()
-            var nextSetIndex = 1
-            var previousMoveId: Long? = null
             while (cursor.moveToNext()) {
-                val moveId = cursor.getLong(0)
-                if (previousMoveId != null && previousMoveId != moveId) {
-                    nextSetIndex += 1
-                }
                 templateEntries += WorkoutTemplateEntry(
-                    setIndex = nextSetIndex,
-                    moveId = moveId,
-                    moveName = cursor.getString(1),
-                    reps = cursor.getInt(2),
-                    weight = cursor.getDouble(3)
+                    moveIdx = cursor.getInt(0),
+                    setNo = cursor.getInt(1),
+                    moveId = cursor.getLong(2),
+                    moveName = cursor.getString(3),
+                    reps = cursor.getInt(4),
+                    weight = cursor.getDouble(5)
                 )
-                previousMoveId = moveId
             }
             return templateEntries
         }
@@ -352,22 +357,23 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT wte.set_index, wte.move_id, m.name, wte.reps, wte.weight
+            SELECT wte.move_index, wte.set_no, wte.move_id, m.name, wte.reps, wte.weight
             FROM workout_template_entries wte
             INNER JOIN moves m ON m.id = wte.move_id
             WHERE wte.template_id = ?
-            ORDER BY wte.set_index ASC, wte.id ASC
+            ORDER BY wte.move_index ASC, wte.set_no ASC, wte.id ASC
             """.trimIndent(),
             arrayOf(templateId.toString())
         ).use { cursor ->
             val entries = mutableListOf<WorkoutTemplateEntry>()
             while (cursor.moveToNext()) {
                 entries += WorkoutTemplateEntry(
-                    setIndex = cursor.getInt(0),
-                    moveId = cursor.getLong(1),
-                    moveName = cursor.getString(2),
-                    reps = cursor.getInt(3),
-                    weight = cursor.getDouble(4)
+                    moveIdx = cursor.getInt(0),
+                    setNo = cursor.getInt(1),
+                    moveId = cursor.getLong(2),
+                    moveName = cursor.getString(3),
+                    reps = cursor.getInt(4),
+                    weight = cursor.getDouble(5)
                 )
             }
             return entries
@@ -399,7 +405,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     null,
                     ContentValues().apply {
                         put("template_id", templateId)
-                        put("set_index", entry.setIndex)
+                        put("move_index", entry.moveIdx)
+                        put("set_no", entry.setNo)
                         put("move_id", entry.moveId)
                         put("reps", entry.reps)
                         put("weight", entry.weight)
@@ -426,9 +433,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         if (name.isEmpty()) return TemplateUpsertResult.EmptyName
         if (entries.isEmpty()) return TemplateUpsertResult.EmptyEntries
 
-        val normalizedEntries = entries.mapIndexed { index, entry ->
-            entry.copy(setIndex = index + 1)
-        }
+        val normalizedEntries = normalizeTemplateEntries(entries)
 
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -481,7 +486,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     null,
                     ContentValues().apply {
                         put("template_id", targetTemplateId)
-                        put("set_index", entry.setIndex)
+                        put("move_index", entry.moveIdx)
+                        put("set_no", entry.setNo)
                         put("move_id", entry.moveId)
                         put("reps", entry.reps)
                         put("weight", entry.weight)
@@ -567,9 +573,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE(MAX(duration_seconds), 0) AS max_duration,
                    AVG(avg_weight_per_workout) AS avg_weight,
                    MAX(max_weight_per_workout) AS max_weight,
-                   COALESCE(AVG(set_count), 0) AS avg_sets,
-                   COALESCE(MAX(set_count), 0) AS max_sets,
-                   COALESCE(MIN(set_count), 0) AS min_sets,
+                   COALESCE(AVG(workout_move_count), 0) AS avg_workout_moves,
+                   COALESCE(MAX(workout_move_count), 0) AS max_workout_moves,
+                   COALESCE(MIN(workout_move_count), 0) AS min_workout_moves,
+                   COALESCE(AVG(move_set_count), 0) AS avg_move_sets,
+                   COALESCE(MAX(move_set_count), 0) AS max_move_sets,
+                   COALESCE(MIN(move_set_count), 0) AS min_move_sets,
                    COALESCE(AVG(move_count), 0) AS avg_unique_moves,
                    COALESCE(MIN(move_count), 0) AS min_unique_moves,
                    COALESCE(MAX(move_count), 0) AS max_unique_moves,
@@ -580,7 +589,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 SELECT w.id,
                        w.duration_seconds,
                        w.ended_at,
-                       COALESCE(set_counts.set_count, 0) AS set_count,
+                       COALESCE(set_counts.workout_move_count, 0) AS workout_move_count,
+                       COALESCE(entry_counts.move_set_count, 0) AS move_set_count,
                        COALESCE(set_counts.move_count, 0) AS move_count,
                        weight_stats.avg_weight_per_workout,
                        weight_stats.max_weight_per_workout,
@@ -588,11 +598,18 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 FROM workouts w
                 LEFT JOIN (
                     SELECT ws.workout_id,
-                           COUNT(*) AS set_count,
+                           COUNT(*) AS workout_move_count,
                            COUNT(DISTINCT ws.move_id) AS move_count
                     FROM workout_sets ws
                     GROUP BY ws.workout_id
                 ) set_counts ON set_counts.workout_id = w.id
+                LEFT JOIN (
+                    SELECT ws.workout_id,
+                           COUNT(*) AS move_set_count
+                    FROM workout_entries we
+                    INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    GROUP BY ws.workout_id
+                ) entry_counts ON entry_counts.workout_id = w.id
                 LEFT JOIN (
                     SELECT ws.workout_id,
                            AVG(we.weight) AS avg_weight_per_workout,
@@ -620,15 +637,15 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
                 val avgWeight = if (cursor.isNull(3)) null else cursor.getDouble(3)
                 val maxWeight = if (cursor.isNull(4)) null else cursor.getDouble(4)
-                val totalTrainingVolume = cursor.getDouble(11)
-                val avgTrainingVolumePerWorkout = cursor.getDouble(12)
-                val lastWorkoutAt = if (cursor.isNull(13)) null else cursor.getLong(13)
+                val totalTrainingVolume = cursor.getDouble(14)
+                val avgTrainingVolumePerWorkout = cursor.getDouble(15)
+                val lastWorkoutAt = if (cursor.isNull(16)) null else cursor.getLong(16)
 
                 val workoutEndTimes = mutableListOf<Long>()
                 db.rawQuery(
                     """
                     SELECT ended_at
-                    FROM workouts
+                    FROM workouts w
                     WHERE ended_at IS NOT NULL$rangeClause
                     ORDER BY ended_at ASC
                     """.trimIndent(),
@@ -656,12 +673,15 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     maxDurationSeconds = cursor.getLong(2),
                     avgWeightPerWorkout = avgWeight,
                     maxWeightPerWorkout = maxWeight,
-                    avgSetsPerWorkout = cursor.getDouble(5),
-                    maxSetsPerWorkout = cursor.getInt(6),
-                    minSetsPerWorkout = cursor.getInt(7),
-                    avgUniqueMoves = cursor.getDouble(8),
-                    minUniqueMoves = cursor.getInt(9),
-                    maxUniqueMoves = cursor.getInt(10),
+                    avgWorkoutMovesPerWorkout = cursor.getDouble(5),
+                    maxWorkoutMovesPerWorkout = cursor.getInt(6),
+                    minWorkoutMovesPerWorkout = cursor.getInt(7),
+                    avgMoveSetsPerWorkout = cursor.getDouble(8),
+                    maxMoveSetsPerWorkout = cursor.getInt(9),
+                    minMoveSetsPerWorkout = cursor.getInt(10),
+                    avgUniqueMoves = cursor.getDouble(11),
+                    minUniqueMoves = cursor.getInt(12),
+                    maxUniqueMoves = cursor.getInt(13),
                     avgComposition = avgComposition,
                     totalTrainingVolume = totalTrainingVolume,
                     avgTrainingVolumePerWorkout = avgTrainingVolumePerWorkout,
@@ -682,22 +702,47 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    private fun createNewSet(db: SQLiteDatabase, workoutId: Long, moveId: Long): Long {
-        val nextIndex = getNextSetIndex(db, workoutId)
+    private fun createNewWorkoutMove(db: SQLiteDatabase, workoutId: Long, moveId: Long): Long {
+        val nextIndex = getNextMoveIndex(db, workoutId)
         val setValues = ContentValues().apply {
             put("workout_id", workoutId)
             put("move_id", moveId)
-            put("set_index", nextIndex)
+            put("move_index", nextIndex)
         }
         return db.insertOrThrow("workout_sets", null, setValues)
     }
 
-    private fun getNextSetIndex(db: SQLiteDatabase, workoutId: Long): Int {
+    private fun getNextMoveIndex(db: SQLiteDatabase, workoutId: Long): Int {
         db.rawQuery(
-            "SELECT COALESCE(MAX(set_index), 0) + 1 FROM workout_sets WHERE workout_id = ?",
+            "SELECT COALESCE(MAX(move_index), 0) + 1 FROM workout_sets WHERE workout_id = ?",
             arrayOf(workoutId.toString())
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 1
+        }
+    }
+
+    private fun getNextSetNo(db: SQLiteDatabase, workoutSetId: Long): Int {
+        db.rawQuery(
+            "SELECT COALESCE(MAX(set_no), 0) + 1 FROM workout_entries WHERE workout_set_id = ?",
+            arrayOf(workoutSetId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getInt(0) else 1
+        }
+    }
+
+    private fun normalizeTemplateEntries(entries: List<WorkoutTemplateEntry>): List<WorkoutTemplateEntry> {
+        var moveIdx = 0
+        var previousMoveId: Long? = null
+        var setNo = 0
+        return entries.map { entry ->
+            if (previousMoveId == null || previousMoveId != entry.moveId) {
+                moveIdx += 1
+                setNo = 1
+            } else {
+                setNo += 1
+            }
+            previousMoveId = entry.moveId
+            entry.copy(moveIdx = moveIdx, setNo = setNo)
         }
     }
 

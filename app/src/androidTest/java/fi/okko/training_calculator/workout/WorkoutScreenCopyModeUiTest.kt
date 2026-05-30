@@ -29,7 +29,8 @@ class WorkoutScreenCopyModeUiTest {
                     moves = listOf(move),
                     remainingTemplateEntries = listOf(
                         WorkoutTemplateEntry(
-                            setIndex = 1,
+                            moveIdx = 1,
+                            setNo = 1,
                             moveId = move.id,
                             moveName = move.name,
                             reps = 10,

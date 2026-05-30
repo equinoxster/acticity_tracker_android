@@ -94,6 +94,9 @@ fun StatsScreen(
                     WorkoutStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
                 }
                 item {
+                    WorkoutStructureCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
+                }
+                item {
                     ActivityStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
                 }
             }
@@ -156,14 +159,6 @@ private fun WorkoutStatsCard(stats: WorkoutStats, selectedDateRange: DateRange) 
             Text(
                 "Max weight per workout: ${stats.maxWeightPerWorkout?.let { formatWeight(it) } ?: "No weighted entries"}"
             )
-            Text(
-                "Avg sets per workout: ${String.format(Locale.US, "%.2f", stats.avgSetsPerWorkout)}"
-            )
-            Text("Sets range: ${stats.minSetsPerWorkout} - ${stats.maxSetsPerWorkout}")
-            Text(
-                "Avg unique moves per workout: ${String.format(Locale.US, "%.2f", stats.avgUniqueMoves)}"
-            )
-            Text("Move variety range: ${stats.minUniqueMoves} - ${stats.maxUniqueMoves}")
 
             if (stats.avgComposition != null) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -178,6 +173,25 @@ private fun WorkoutStatsCard(stats: WorkoutStats, selectedDateRange: DateRange) 
                     Text("Pull: ${String.format(Locale.US, "%.0f%%", stats.avgComposition.pullPercentage)}", style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutStructureCard(stats: WorkoutStats, selectedDateRange: DateRange) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Workout Structure", fontWeight = FontWeight.SemiBold)
+            Text("Range: ${selectedDateRange.label}", style = MaterialTheme.typography.bodySmall)
+            Text("Avg workout moves per workout: ${String.format(Locale.US, "%.2f", stats.avgWorkoutMovesPerWorkout)}")
+            Text("Workout moves range: ${stats.minWorkoutMovesPerWorkout} - ${stats.maxWorkoutMovesPerWorkout}")
+            Text("Avg move sets per workout: ${String.format(Locale.US, "%.2f", stats.avgMoveSetsPerWorkout)}")
+            Text("Move sets range: ${stats.minMoveSetsPerWorkout} - ${stats.maxMoveSetsPerWorkout}")
+            Text("Avg unique moves per workout: ${String.format(Locale.US, "%.2f", stats.avgUniqueMoves)}")
+            Text("Move variety range: ${stats.minUniqueMoves} - ${stats.maxUniqueMoves}")
         }
     }
 }
@@ -235,6 +249,7 @@ private fun MoveStatCard(
         ) {
             Text(stat.moveName, fontWeight = FontWeight.SemiBold)
             Text("Used in workouts: ${stat.usedInWorkoutsCount}")
+            Text("Total sets: ${stat.totalSets}")
             Text("Total reps: ${stat.totalReps}")
             Text("Total volume: ${formatVolume(stat.totalVolume)}")
             Text(
@@ -251,10 +266,10 @@ private fun MoveStatCard(
             }
             if (trendPoints.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Rep / set / weight history", style = MaterialTheme.typography.bodySmall)
+                Text("Rep / set # / weight history", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Set index", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    Text("Set #", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
                     Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
                 }
                 MoveTrendChart(points = trendPoints)
@@ -269,7 +284,7 @@ private fun MoveTrendChart(points: List<MoveTrendPoint>) {
         points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.reps.toFloat()) }
     }
     val setSeries = remember(points) {
-        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setIndex.toFloat()) }
+        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setNo.toFloat()) }
     }
     val weightSeries = remember(points) {
         points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.weight.toFloat()) }

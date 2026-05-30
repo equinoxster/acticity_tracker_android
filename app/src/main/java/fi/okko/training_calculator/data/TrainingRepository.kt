@@ -120,11 +120,13 @@ class TrainingRepository(private val dbHelper: TrainingDbHelper) {
         val setId = if (last != null && last.moveId == moveId) {
             last.setId
         } else {
-            createNewSet(db, workoutId, moveId)
+            createNewWorkoutMove(db, workoutId, moveId)
         }
+        val setNo = getNextSetNo(db, setId)
 
         val values = ContentValues().apply {
             put("workout_set_id", setId)
+            put("set_no", setNo)
             put("reps", reps)
             put("weight", weight)
             put("performed_at", performedAt)
@@ -165,24 +167,25 @@ class TrainingRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.set_index, ws.move_id, m.name, we.reps, we.weight, we.performed_at
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.performed_at
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ?
-            ORDER BY ws.set_index ASC, we.id ASC
+            ORDER BY ws.move_index ASC, we.set_no ASC, we.id ASC
             """.trimIndent(),
             arrayOf(workoutId.toString())
         ).use { cursor ->
             val entries = mutableListOf<WorkoutEntryItem>()
             while (cursor.moveToNext()) {
                 entries += WorkoutEntryItem(
-                    setIndex = cursor.getInt(0),
-                    moveId = cursor.getLong(1),
-                    moveName = cursor.getString(2),
-                    reps = cursor.getInt(3),
-                    weight = cursor.getDouble(4),
-                    performedAtMillis = cursor.getLong(5)
+                    moveIdx = cursor.getInt(0),
+                    setNo = cursor.getInt(1),
+                    moveId = cursor.getLong(2),
+                    moveName = cursor.getString(3),
+                    reps = cursor.getInt(4),
+                    weight = cursor.getDouble(5),
+                    performedAtMillis = cursor.getLong(6)
                 )
             }
             return entries
@@ -217,8 +220,8 @@ class TrainingRepository(private val dbHelper: TrainingDbHelper) {
                     startedAtMillis = cursor.getLong(1),
                     endedAtMillis = cursor.getLong(2),
                     durationSeconds = cursor.getLong(3),
-                    setCount = cursor.getInt(4),
-                    entryCount = cursor.getInt(5)
+                    moveCount = cursor.getInt(4),
+                    setCount = cursor.getInt(5)
                 )
             }
             return items
@@ -243,20 +246,29 @@ class TrainingRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    private fun createNewSet(db: SQLiteDatabase, workoutId: Long, moveId: Long): Long {
-        val nextIndex = getNextSetIndex(db, workoutId)
+    private fun createNewWorkoutMove(db: SQLiteDatabase, workoutId: Long, moveId: Long): Long {
+        val nextIndex = getNextMoveIndex(db, workoutId)
         val setValues = ContentValues().apply {
             put("workout_id", workoutId)
             put("move_id", moveId)
-            put("set_index", nextIndex)
+            put("move_index", nextIndex)
         }
         return db.insertOrThrow("workout_sets", null, setValues)
     }
 
-    private fun getNextSetIndex(db: SQLiteDatabase, workoutId: Long): Int {
+    private fun getNextMoveIndex(db: SQLiteDatabase, workoutId: Long): Int {
         db.rawQuery(
-            "SELECT COALESCE(MAX(set_index), 0) + 1 FROM workout_sets WHERE workout_id = ?",
+            "SELECT COALESCE(MAX(move_index), 0) + 1 FROM workout_sets WHERE workout_id = ?",
             arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getInt(0) else 1
+        }
+    }
+
+    private fun getNextSetNo(db: SQLiteDatabase, workoutSetId: Long): Int {
+        db.rawQuery(
+            "SELECT COALESCE(MAX(set_no), 0) + 1 FROM workout_entries WHERE workout_set_id = ?",
+            arrayOf(workoutSetId.toString())
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 1
         }
