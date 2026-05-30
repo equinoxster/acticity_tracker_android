@@ -12,16 +12,17 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        createAllTables(db)
+        createCoreTables(db)
+        createHiitTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Clean-slate version: rebuild schema instead of migrating old data.
-        dropAllTables(db)
-        createAllTables(db)
+        if (oldVersion < 5) {
+            createHiitTables(db)
+        }
     }
 
-    private fun createAllTables(db: SQLiteDatabase) {
+    private fun createCoreTables(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE moves (
@@ -104,18 +105,77 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         db.execSQL("CREATE INDEX idx_workout_template_entries_template_id ON workout_template_entries(template_id)")
     }
 
-    private fun dropAllTables(db: SQLiteDatabase) {
-        db.execSQL("DROP TABLE IF EXISTS workout_entries")
-        db.execSQL("DROP TABLE IF EXISTS workout_sets")
-        db.execSQL("DROP TABLE IF EXISTS workouts")
-        db.execSQL("DROP TABLE IF EXISTS workout_template_entries")
-        db.execSQL("DROP TABLE IF EXISTS workout_templates")
-        db.execSQL("DROP TABLE IF EXISTS moves")
+    private fun createHiitTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE hiit_templates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                warmup_seconds INTEGER NOT NULL DEFAULT 0,
+                cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE hiit_template_rounds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                template_id INTEGER NOT NULL,
+                round_index INTEGER NOT NULL,
+                move_id INTEGER NOT NULL,
+                activity_seconds INTEGER NOT NULL,
+                rest_seconds INTEGER NOT NULL,
+                FOREIGN KEY(template_id) REFERENCES hiit_templates(id) ON DELETE CASCADE,
+                FOREIGN KEY(move_id) REFERENCES moves(id) ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE hiit_workouts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                template_id INTEGER NOT NULL,
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                duration_seconds INTEGER,
+                warmup_seconds INTEGER NOT NULL DEFAULT 0,
+                cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+                round_count INTEGER NOT NULL DEFAULT 0,
+                total_activity_seconds INTEGER NOT NULL DEFAULT 0,
+                total_rest_seconds INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(template_id) REFERENCES hiit_templates(id) ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE hiit_workout_phases (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hiit_workout_id INTEGER NOT NULL,
+                phase_index INTEGER NOT NULL,
+                phase_type TEXT NOT NULL,
+                round_index INTEGER,
+                move_id INTEGER,
+                duration_seconds INTEGER NOT NULL,
+                FOREIGN KEY(hiit_workout_id) REFERENCES hiit_workouts(id) ON DELETE CASCADE,
+                FOREIGN KEY(move_id) REFERENCES moves(id) ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL("CREATE INDEX idx_hiit_template_rounds_template_id ON hiit_template_rounds(template_id)")
+        db.execSQL("CREATE INDEX idx_hiit_workouts_template_id ON hiit_workouts(template_id)")
+        db.execSQL("CREATE INDEX idx_hiit_workout_phases_workout_id ON hiit_workout_phases(hiit_workout_id)")
+        db.execSQL("CREATE INDEX idx_hiit_workout_phases_move_id ON hiit_workout_phases(move_id)")
     }
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
     }
 }
 

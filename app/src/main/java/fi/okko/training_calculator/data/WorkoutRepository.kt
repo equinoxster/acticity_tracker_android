@@ -1,7 +1,10 @@
+@file:Suppress("unused")
+
 package fi.okko.training_calculator.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
@@ -380,6 +383,333 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    fun getHiitTemplates(): List<HiitTemplate> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT id, name, warmup_seconds, cooldown_seconds, created_at
+            FROM hiit_templates
+            ORDER BY name COLLATE NOCASE ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            val templates = mutableListOf<HiitTemplate>()
+            while (cursor.moveToNext()) {
+                templates += HiitTemplate(
+                    id = cursor.getLong(0),
+                    name = cursor.getString(1),
+                    warmupSeconds = cursor.getInt(2),
+                    cooldownSeconds = cursor.getInt(3),
+                    createdAtMillis = cursor.getLong(4)
+                )
+            }
+            return templates
+        }
+    }
+
+    fun getHiitTemplateRounds(templateId: Long): List<HiitTemplateRound> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT r.round_index, r.move_id, m.name, r.activity_seconds, r.rest_seconds
+            FROM hiit_template_rounds r
+            INNER JOIN moves m ON m.id = r.move_id
+            WHERE r.template_id = ?
+            ORDER BY r.round_index ASC, r.id ASC
+            """.trimIndent(),
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            val rounds = mutableListOf<HiitTemplateRound>()
+            while (cursor.moveToNext()) {
+                rounds += HiitTemplateRound(
+                    roundIndex = cursor.getInt(0),
+                    moveId = cursor.getLong(1),
+                    moveName = cursor.getString(2),
+                    activitySeconds = cursor.getInt(3),
+                    restSeconds = cursor.getInt(4)
+                )
+            }
+            return rounds
+        }
+    }
+
+    fun upsertHiitTemplate(
+        templateId: Long?,
+        templateName: String,
+        warmupSeconds: Int,
+        cooldownSeconds: Int,
+        rounds: List<HiitTemplateRound>,
+        overwriteOnNameConflict: Boolean = false
+    ): HiitTemplateUpsertResult {
+        val name = templateName.trim()
+        if (name.isEmpty()) return HiitTemplateUpsertResult.EmptyName
+        if (rounds.isEmpty()) return HiitTemplateUpsertResult.EmptyRounds
+
+        val normalizedRounds = normalizeHiitRounds(rounds)
+        val db = dbHelper.writableDatabase
+        return try {
+            db.transaction {
+                if (templateId != null && !hiitTemplateExists(db, templateId)) {
+                    return@transaction HiitTemplateUpsertResult.NotFound
+                }
+
+            val conflictingId = findHiitTemplateIdByName(db, name)
+            val hasConflict = conflictingId != null && conflictingId != templateId
+            if (hasConflict && !overwriteOnNameConflict) {
+                val conflictId = requireNotNull(conflictingId)
+                val conflictName = getHiitTemplateName(db, conflictId)
+                return@transaction HiitTemplateUpsertResult.NameConflict(conflictId, conflictName ?: name)
+            }
+
+            val targetTemplateId = when {
+                templateId == null && conflictingId == null -> {
+                    db.insertOrThrow(
+                        "hiit_templates",
+                        null,
+                        ContentValues().apply {
+                            put("name", name)
+                            put("warmup_seconds", warmupSeconds.coerceAtLeast(0))
+                            put("cooldown_seconds", cooldownSeconds.coerceAtLeast(0))
+                            put("created_at", System.currentTimeMillis())
+                        }
+                    )
+                }
+                hasConflict -> requireNotNull(conflictingId)
+                else -> templateId!!
+            }
+
+            db.update(
+                "hiit_templates",
+                ContentValues().apply {
+                    put("name", name)
+                    put("warmup_seconds", warmupSeconds.coerceAtLeast(0))
+                    put("cooldown_seconds", cooldownSeconds.coerceAtLeast(0))
+                },
+                "id = ?",
+                arrayOf(targetTemplateId.toString())
+            )
+
+            db.delete(
+                "hiit_template_rounds",
+                "template_id = ?",
+                arrayOf(targetTemplateId.toString())
+            )
+
+            normalizedRounds.forEach { round ->
+                db.insertOrThrow(
+                    "hiit_template_rounds",
+                    null,
+                    ContentValues().apply {
+                        put("template_id", targetTemplateId)
+                        put("round_index", round.roundIndex)
+                        put("move_id", round.moveId)
+                        put("activity_seconds", round.activitySeconds.coerceAtLeast(1))
+                        put("rest_seconds", round.restSeconds.coerceAtLeast(0))
+                    }
+                )
+            }
+
+            if (shouldDeleteOriginalTemplate(templateId, conflictingId)) {
+                db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString()))
+            }
+
+                HiitTemplateUpsertResult.Saved(targetTemplateId)
+            }
+        } catch (_: Exception) {
+            HiitTemplateUpsertResult.Failed
+        }
+    }
+
+    fun deleteHiitTemplate(templateId: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        return db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
+    }
+
+    fun getHiitWorkoutStartMillis(workoutId: Long): Long? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT started_at FROM hiit_workouts WHERE id = ?",
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    fun startHiitWorkout(templateId: Long, startedAtMillis: Long = System.currentTimeMillis()): Long {
+        val db = dbHelper.writableDatabase
+        val template = getHiitTemplate(db, templateId) ?: error("HIIT template not found.")
+        val values = ContentValues().apply {
+            put("template_id", templateId)
+            put("started_at", startedAtMillis)
+            put("warmup_seconds", template.warmupSeconds)
+            put("cooldown_seconds", template.cooldownSeconds)
+        }
+        return db.insertOrThrow("hiit_workouts", null, values)
+    }
+
+    fun completeHiitWorkout(
+        workoutId: Long,
+        templateId: Long,
+        startedAtMillis: Long,
+        endedAtMillis: Long,
+        phases: List<HiitWorkoutPhaseRecord>
+    ) {
+        val db = dbHelper.writableDatabase
+        val template = getHiitTemplate(db, templateId) ?: return
+        val totalActivitySeconds = phases.filter { it.phaseType == HiitPhaseType.WORK }.sumOf { it.durationSeconds }
+        val totalRestSeconds = phases.filter { it.phaseType == HiitPhaseType.REST }.sumOf { it.durationSeconds }
+        val roundCount = phases.count { it.phaseType == HiitPhaseType.WORK }
+        val durationSeconds = ((endedAtMillis - startedAtMillis) / 1000L).coerceAtLeast(0)
+
+        db.transaction {
+            db.update(
+                "hiit_workouts",
+                ContentValues().apply {
+                    put("ended_at", endedAtMillis)
+                    put("duration_seconds", durationSeconds)
+                    put("round_count", roundCount)
+                    put("total_activity_seconds", totalActivitySeconds)
+                    put("total_rest_seconds", totalRestSeconds)
+                    put("warmup_seconds", template.warmupSeconds)
+                    put("cooldown_seconds", template.cooldownSeconds)
+                },
+                "id = ?",
+                arrayOf(workoutId.toString())
+            )
+
+            db.delete("hiit_workout_phases", "hiit_workout_id = ?", arrayOf(workoutId.toString()))
+            phases.forEach { phase ->
+                db.insertOrThrow(
+                    "hiit_workout_phases",
+                    null,
+                    ContentValues().apply {
+                        put("hiit_workout_id", workoutId)
+                        put("phase_index", phase.phaseIndex)
+                        put("phase_type", phase.phaseType.name)
+                        put("round_index", phase.roundIndex)
+                        put("move_id", phase.moveId)
+                        put("duration_seconds", phase.durationSeconds)
+                    }
+                )
+            }
+        }
+    }
+
+    fun getHiitWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): HiitWorkoutStats? {
+        val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val dayMillis = 24L * 60L * 60L * 1000L
+        val (rangeClause, rangeArgs) = dateRangeSqlForHiitEndedAt(dateRange, nowMillis)
+        db.rawQuery(
+            """
+            SELECT COUNT(*) AS total_workouts,
+                   COALESCE(AVG(duration_seconds), 0) AS avg_duration,
+                   COALESCE(MAX(duration_seconds), 0) AS max_duration,
+                   COALESCE(AVG(round_count), 0) AS avg_round_count,
+                   COALESCE(MAX(round_count), 0) AS max_round_count,
+                   COALESCE(MIN(round_count), 0) AS min_round_count,
+                   COALESCE(AVG(warmup_seconds), 0) AS avg_warmup,
+                   COALESCE(AVG(cooldown_seconds), 0) AS avg_cooldown,
+                   COALESCE(SUM(total_activity_seconds), 0) AS total_activity_seconds,
+                   COALESCE(SUM(total_rest_seconds), 0) AS total_rest_seconds,
+                   MAX(ended_at) AS last_workout_at
+            FROM hiit_workouts h
+            WHERE h.ended_at IS NOT NULL$rangeClause
+            """.trimIndent(),
+            rangeArgs
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val totalWorkouts = cursor.getInt(0)
+            if (totalWorkouts == 0) return null
+
+            val lastWorkoutAt = if (cursor.isNull(10)) null else cursor.getLong(10)
+            val workoutEndTimes = mutableListOf<Long>()
+            db.rawQuery(
+                """
+                SELECT ended_at
+                FROM hiit_workouts h
+                WHERE h.ended_at IS NOT NULL$rangeClause
+                ORDER BY ended_at ASC
+                """.trimIndent(),
+                rangeArgs
+            ).use { endedCursor ->
+                while (endedCursor.moveToNext()) {
+                    workoutEndTimes += endedCursor.getLong(0)
+                }
+            }
+
+            val daysSinceLastWorkout = lastWorkoutAt?.let {
+                ((nowMillis - it).coerceAtLeast(0L) / dayMillis).toInt()
+            }
+            val avgDaysBetweenWorkouts = if (workoutEndTimes.size >= 2) {
+                workoutEndTimes.zipWithNext { previous, next ->
+                    (next - previous).coerceAtLeast(0L).toDouble() / dayMillis
+                }.average()
+            } else {
+                null
+            }
+
+            return HiitWorkoutStats(
+                totalWorkouts = totalWorkouts,
+                avgDurationSeconds = cursor.getLong(1),
+                maxDurationSeconds = cursor.getLong(2),
+                avgRoundCount = cursor.getDouble(3),
+                maxRoundCount = cursor.getInt(4),
+                minRoundCount = cursor.getInt(5),
+                avgWarmupSeconds = cursor.getDouble(6),
+                avgCooldownSeconds = cursor.getDouble(7),
+                totalActivitySeconds = cursor.getLong(8),
+                totalRestSeconds = cursor.getLong(9),
+                daysSinceLastWorkout = daysSinceLastWorkout,
+                avgDaysBetweenWorkouts = avgDaysBetweenWorkouts
+            )
+        }
+    }
+
+    fun getHiitMoveStats(dateRange: DateRange = DateRange.ALL_TIME): List<HiitMoveStats> {
+        val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val (rangeClause, rangeArgs) = dateRangeSqlForHiitEndedAt(dateRange, nowMillis)
+        db.rawQuery(
+            """
+            SELECT m.id,
+                   m.name,
+                   COALESCE(COUNT(DISTINCT CASE WHEN p.phase_type = 'WORK' THEN p.hiit_workout_id ELSE NULL END), 0) AS workout_uses,
+                   COALESCE(SUM(CASE WHEN p.phase_type = 'WORK' THEN p.duration_seconds ELSE 0 END), 0) AS work_seconds,
+                   COALESCE(SUM(CASE WHEN p.phase_type = 'REST' THEN p.duration_seconds ELSE 0 END), 0) AS rest_seconds,
+                   COALESCE(COUNT(CASE WHEN p.phase_type = 'WORK' THEN p.id ELSE NULL END), 0) AS work_phases
+            FROM moves m
+            INNER JOIN hiit_workout_phases p ON p.move_id = m.id
+            INNER JOIN hiit_workouts h ON h.id = p.hiit_workout_id
+            WHERE h.ended_at IS NOT NULL$rangeClause
+            GROUP BY m.id, m.name
+            ORDER BY m.name COLLATE NOCASE ASC
+            """.trimIndent(),
+            rangeArgs
+        ).use { cursor ->
+            val stats = mutableListOf<HiitMoveStats>()
+            while (cursor.moveToNext()) {
+                stats += HiitMoveStats(
+                    moveId = cursor.getLong(0),
+                    moveName = cursor.getString(1),
+                    totalWorkoutUses = cursor.getInt(2),
+                    totalWorkSeconds = cursor.getInt(3),
+                    totalRestSeconds = cursor.getInt(4),
+                    totalWorkPhases = cursor.getInt(5)
+                )
+            }
+            return stats
+        }
+    }
+
+    data class HiitWorkoutPhaseRecord(
+        val phaseIndex: Int,
+        val phaseType: HiitPhaseType,
+        val roundIndex: Int?,
+        val moveId: Long?,
+        val durationSeconds: Int
+    )
+
     fun saveWorkoutAsTemplate(workoutId: Long, templateName: String): Boolean {
         val name = templateName.trim()
         if (name.isEmpty()) return false
@@ -388,16 +718,16 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         if (entries.isEmpty()) return false
 
         val db = dbHelper.writableDatabase
-        db.beginTransaction()
         return try {
-            val templateId = db.insertOrThrow(
-                "workout_templates",
-                null,
-                ContentValues().apply {
-                    put("name", name)
-                    put("created_at", System.currentTimeMillis())
-                }
-            )
+            db.transaction {
+                val templateId = db.insertOrThrow(
+                    "workout_templates",
+                    null,
+                    ContentValues().apply {
+                        put("name", name)
+                        put("created_at", System.currentTimeMillis())
+                    }
+                )
 
             entries.forEach { entry ->
                 db.insertOrThrow(
@@ -414,12 +744,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
 
-            db.setTransactionSuccessful()
-            true
+                true
+            }
         } catch (_: Exception) {
             false
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -436,18 +764,18 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val normalizedEntries = normalizeTemplateEntries(entries)
 
         val db = dbHelper.writableDatabase
-        db.beginTransaction()
         return try {
-            if (templateId != null && !templateExists(db, templateId)) {
-                return TemplateUpsertResult.NotFound
-            }
+            db.transaction {
+                if (templateId != null && !templateExists(db, templateId)) {
+                    return@transaction TemplateUpsertResult.NotFound
+                }
 
             val conflictingId = findTemplateIdByName(db, name)
             val hasConflict = conflictingId != null && conflictingId != templateId
             if (hasConflict && !overwriteOnNameConflict) {
                 val conflictId = requireNotNull(conflictingId)
                 val conflictName = getTemplateName(db, conflictId)
-                return TemplateUpsertResult.NameConflict(conflictId, conflictName ?: name)
+                return@transaction TemplateUpsertResult.NameConflict(conflictId, conflictName ?: name)
             }
 
             val targetTemplateId = when {
@@ -499,12 +827,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 db.delete("workout_templates", "id = ?", arrayOf(templateId.toString()))
             }
 
-            db.setTransactionSuccessful()
-            TemplateUpsertResult.Saved(targetTemplateId)
+                TemplateUpsertResult.Saved(targetTemplateId)
+            }
         } catch (_: Exception) {
             TemplateUpsertResult.Failed
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -702,6 +1028,63 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    private fun getHiitTemplate(db: SQLiteDatabase, templateId: Long): HiitTemplate? {
+        db.rawQuery(
+            """
+            SELECT id, name, warmup_seconds, cooldown_seconds, created_at
+            FROM hiit_templates
+            WHERE id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) {
+                HiitTemplate(
+                    id = cursor.getLong(0),
+                    name = cursor.getString(1),
+                    warmupSeconds = cursor.getInt(2),
+                    cooldownSeconds = cursor.getInt(3),
+                    createdAtMillis = cursor.getLong(4)
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun normalizeHiitRounds(rounds: List<HiitTemplateRound>): List<HiitTemplateRound> {
+        return rounds.mapIndexed { index, round ->
+            round.copy(roundIndex = index + 1)
+        }
+    }
+
+    private fun hiitTemplateExists(db: SQLiteDatabase, templateId: Long): Boolean {
+        db.rawQuery(
+            "SELECT 1 FROM hiit_templates WHERE id = ? LIMIT 1",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    private fun findHiitTemplateIdByName(db: SQLiteDatabase, templateName: String): Long? {
+        db.rawQuery(
+            "SELECT id FROM hiit_templates WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(templateName)
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    private fun getHiitTemplateName(db: SQLiteDatabase, templateId: Long): String? {
+        db.rawQuery(
+            "SELECT name FROM hiit_templates WHERE id = ? LIMIT 1",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }
+
     private fun createNewWorkoutMove(db: SQLiteDatabase, workoutId: Long, moveId: Long): Long {
         val nextIndex = getNextMoveIndex(db, workoutId)
         val setValues = ContentValues().apply {
@@ -776,6 +1159,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     private fun dateRangeSql(dateRange: DateRange, nowMillis: Long): Pair<String, Array<String>> {
         val startMillis = dateRange.startMillis(nowMillis) ?: return "" to emptyArray<String>()
         return " AND w.ended_at >= ?" to arrayOf(startMillis.toString())
+    }
+
+    private fun dateRangeSqlForHiitEndedAt(dateRange: DateRange, nowMillis: Long): Pair<String, Array<String>> {
+        val startMillis = dateRange.startMillis(nowMillis) ?: return "" to emptyArray<String>()
+        return " AND h.ended_at >= ?" to arrayOf(startMillis.toString())
     }
 
     private fun shouldDeleteOriginalTemplate(templateId: Long?, conflictingId: Long?): Boolean {

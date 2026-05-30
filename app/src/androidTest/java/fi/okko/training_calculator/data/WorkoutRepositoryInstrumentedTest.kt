@@ -233,6 +233,52 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(squatId, entries.first().moveId)
     }
 
+    @Test
+    fun hiit_templates_and_stats_are_tracked_separately() {
+        val burpeeId = createMove("Burpee")
+
+        val templateResult = workoutRepository.upsertHiitTemplate(
+            templateId = null,
+            templateName = "HIIT Starter",
+            warmupSeconds = 30,
+            cooldownSeconds = 45,
+            rounds = listOf(
+                HiitTemplateRound(roundIndex = 1, moveId = burpeeId, moveName = "Burpee", activitySeconds = 20, restSeconds = 10)
+            )
+        )
+        assertTrue(templateResult is HiitTemplateUpsertResult.Saved)
+        val templateId = (templateResult as HiitTemplateUpsertResult.Saved).templateId
+        assertEquals(1, workoutRepository.getHiitTemplates().size)
+        assertEquals(1, workoutRepository.getHiitTemplateRounds(templateId).size)
+
+        val workoutId = workoutRepository.startHiitWorkout(templateId, startedAtMillis = 4_000)
+        workoutRepository.completeHiitWorkout(
+            workoutId = workoutId,
+            templateId = templateId,
+            startedAtMillis = 4_000,
+            endedAtMillis = 9_000,
+            phases = listOf(
+                WorkoutRepository.HiitWorkoutPhaseRecord(1, HiitPhaseType.WARMUP, null, null, 30),
+                WorkoutRepository.HiitWorkoutPhaseRecord(2, HiitPhaseType.WORK, 1, burpeeId, 20),
+                WorkoutRepository.HiitWorkoutPhaseRecord(3, HiitPhaseType.REST, 1, burpeeId, 10),
+                WorkoutRepository.HiitWorkoutPhaseRecord(4, HiitPhaseType.COOLDOWN, null, null, 45)
+            )
+        )
+
+        val hiitStats = workoutRepository.getHiitWorkoutStats()
+        assertNotNull(hiitStats)
+        assertEquals(1, hiitStats?.totalWorkouts)
+        assertEquals(1, hiitStats?.maxRoundCount)
+        assertEquals(20, hiitStats?.totalActivitySeconds)
+        assertEquals(10, hiitStats?.totalRestSeconds)
+
+        val moveStats = workoutRepository.getHiitMoveStats().associateBy { it.moveId }
+        assertEquals(1, moveStats[burpeeId]?.totalWorkoutUses)
+        assertEquals(1, moveStats[burpeeId]?.totalWorkPhases)
+        assertEquals(20, moveStats[burpeeId]?.totalWorkSeconds)
+        assertEquals(10, moveStats[burpeeId]?.totalRestSeconds)
+    }
+
     private fun createMove(name: String): Long {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)

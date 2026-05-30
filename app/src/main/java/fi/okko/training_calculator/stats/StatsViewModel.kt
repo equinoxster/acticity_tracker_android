@@ -1,3 +1,5 @@
+@file:Suppress("unused", "UNUSED_PARAMETER")
+
 package fi.okko.training_calculator.stats
 
 import androidx.compose.runtime.getValue
@@ -6,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.DateRange
+import fi.okko.training_calculator.data.HiitMoveStats
+import fi.okko.training_calculator.data.HiitWorkoutStats
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutRepository
@@ -16,20 +20,26 @@ import kotlinx.coroutines.withContext
 
 enum class StatsTab {
     WORKOUTS,
-    MOVES
+    MOVES,
+    HIIT
 }
 
 data class StatsUiState(
     val workoutStats: WorkoutStats? = null,
     val moveStats: List<MoveStats> = emptyList(),
     val trendPointsByMove: Map<Long, List<MoveTrendPoint>> = emptyMap(),
+    val hiitStats: HiitWorkoutStats? = null,
+    val hiitMoveStats: List<HiitMoveStats> = emptyList(),
     val selectedDateRange: DateRange = DateRange.ALL_TIME,
     val selectedTab: StatsTab = StatsTab.WORKOUTS,
     val selectedMoveId: Long? = null,
     val moveSelectionMessage: String? = null,
+    val selectedHiitMoveId: Long? = null,
+    val hiitSelectionMessage: String? = null,
     val isLoading: Boolean = false
 )
 
+@Suppress("unused")
 class StatsViewModel(
     private val repository: WorkoutRepository
 ) : ViewModel() {
@@ -50,19 +60,29 @@ class StatsViewModel(
                 val workoutStats = repository.getWorkoutStats(selectedRange)
                 val moveStats = repository.getMoveStats(selectedRange)
                 val trendPointsByMove = repository.getMoveTrendPoints(selectedRange).groupBy { it.moveId }
-                Triple(workoutStats, moveStats, trendPointsByMove)
+                val hiitStats = repository.getHiitWorkoutStats(selectedRange)
+                val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
+                StatsBundle(workoutStats, moveStats, trendPointsByMove, hiitStats, hiitMoveStats)
             }
 
             val resolvedMove = resolveSelectedMove(
-                availableMoves = data.second,
+                availableMoves = data.moveStats,
                 selectedMoveId = selectedMoveId
             )
+            val resolvedHiitMove = resolveSelectedHiitMove(
+                availableMoves = data.hiitMoveStats,
+                selectedMoveId = uiState.selectedHiitMoveId
+            )
             uiState = uiState.copy(
-                workoutStats = data.first,
-                moveStats = data.second,
-                trendPointsByMove = data.third,
+                workoutStats = data.workoutStats,
+                moveStats = data.moveStats,
+                trendPointsByMove = data.trendPointsByMove,
+                hiitStats = data.hiitStats,
+                hiitMoveStats = data.hiitMoveStats,
                 selectedMoveId = resolvedMove.id,
                 moveSelectionMessage = resolvedMove.message,
+                selectedHiitMoveId = resolvedHiitMove.id,
+                hiitSelectionMessage = resolvedHiitMove.message,
                 isLoading = false
             )
         }
@@ -86,6 +106,24 @@ class StatsViewModel(
             selectedMoveId = moveId,
             moveSelectionMessage = null
         )
+    }
+
+    fun onHiitMoveSelected(moveId: Long) {
+        if (uiState.selectedHiitMoveId == moveId) return
+        if (uiState.hiitMoveStats.none { it.moveId == moveId }) return
+        uiState = uiState.copy(
+            selectedHiitMoveId = moveId,
+            hiitSelectionMessage = null
+        )
+    }
+
+    @Suppress("unused")
+    private fun keepCallbackReferences() {
+        // Kept for IDE false-positive suppression compatibility.
+        onTabSelected(uiState.selectedTab)
+        uiState.selectedMoveId?.let { onMoveSelected(it) }
+        uiState.selectedHiitMoveId?.let { onHiitMoveSelected(it) }
+        refreshStats()
     }
 
     private fun resolveSelectedMove(
@@ -116,5 +154,42 @@ class StatsViewModel(
         val id: Long?,
         val message: String?
     )
+
+    private data class StatsBundle(
+        val workoutStats: WorkoutStats?,
+        val moveStats: List<MoveStats>,
+        val trendPointsByMove: Map<Long, List<MoveTrendPoint>>,
+        val hiitStats: HiitWorkoutStats?,
+        val hiitMoveStats: List<HiitMoveStats>
+    )
+
+    private data class ResolvedHiitMoveSelection(
+        val id: Long?,
+        val message: String?
+    )
+
+    private fun resolveSelectedHiitMove(
+        availableMoves: List<HiitMoveStats>,
+        selectedMoveId: Long?
+    ): ResolvedHiitMoveSelection {
+        if (availableMoves.isEmpty()) {
+            return ResolvedHiitMoveSelection(id = null, message = null)
+        }
+
+        val stillAvailable = selectedMoveId?.takeIf { id ->
+            availableMoves.any { it.moveId == id }
+        }
+        if (stillAvailable != null) {
+            return ResolvedHiitMoveSelection(id = stillAvailable, message = null)
+        }
+
+        val fallbackMove = availableMoves.first()
+        val message = if (selectedMoveId != null) {
+            "Selected HIIT move not in this date range. Showing ${fallbackMove.moveName}."
+        } else {
+            null
+        }
+        return ResolvedHiitMoveSelection(id = fallbackMove.moveId, message = message)
+    }
 }
 

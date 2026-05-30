@@ -109,6 +109,12 @@ private fun TrainingTrackerApp() {
         }
     }
 
+    LaunchedEffect(workoutViewModel.uiState.completedHiitWorkoutVersion) {
+        if (workoutViewModel.uiState.completedHiitWorkoutVersion > 0) {
+            statsViewModel.refreshStats()
+        }
+    }
+
     LaunchedEffect(historyViewModel.uiState.templateSavedVersion) {
         if (historyViewModel.uiState.templateSavedVersion > 0) {
             workoutViewModel.refreshTemplates()
@@ -123,6 +129,7 @@ private fun TrainingTrackerApp() {
             historyViewModel.refreshHistory()
             statsViewModel.refreshStats()
             workoutViewModel.refreshTemplates()
+            workoutViewModel.refreshHiitTemplates()
         }
     }
 
@@ -156,11 +163,14 @@ private fun TrainingTrackerApp() {
                     }
                     WorkoutScreen(
                         uiState = workoutViewModel.uiState,
+                        onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
                         onSelectMove = workoutViewModel::onSelectMove,
                         onRepsChanged = workoutViewModel::onRepsChanged,
                         onWeightChanged = workoutViewModel::onWeightChanged,
                         onStartWorkout = workoutViewModel::startWorkout,
                         onStartWorkoutFromTemplate = workoutViewModel::startWorkoutFromTemplate,
+                        onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
+                        onStartHiitWorkoutFromTemplate = workoutViewModel::startHiitWorkoutFromTemplate,
                         onAddSet = workoutViewModel::addSetEntry,
                         onEndWorkout = workoutViewModel::endWorkout,
                         onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
@@ -175,6 +185,7 @@ private fun TrainingTrackerApp() {
                     }
                     TemplateManagementScreen(
                         uiState = workoutViewModel.uiState,
+                        onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
                         onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
                         onSelectTemplate = workoutViewModel::onSelectTemplate,
                         onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
@@ -193,6 +204,26 @@ private fun TrainingTrackerApp() {
                         onSaveTemplateFromEditor = workoutViewModel::saveTemplateFromEditor,
                         onConfirmTemplateOverwrite = { workoutViewModel.saveTemplateFromEditor(overwriteOnConflict = true) },
                         onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,
+                        onHiitTemplateNameChanged = workoutViewModel::onHiitTemplateNameChanged,
+                        onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
+                        onDeleteSelectedHiitTemplate = workoutViewModel::deleteSelectedHiitTemplate,
+                        onOpenHiitTemplateEditorCreate = workoutViewModel::openHiitTemplateEditorForCreate,
+                        onOpenHiitTemplateEditorEdit = {
+                            workoutViewModel.uiState.selectedHiitTemplateId?.let(workoutViewModel::openHiitTemplateEditorForEdit)
+                        },
+                        onCloseHiitTemplateEditor = workoutViewModel::closeHiitTemplateEditor,
+                        onAddHiitTemplateDraftRound = workoutViewModel::addHiitTemplateDraftRound,
+                        onCopyPreviousHiitTemplateRound = workoutViewModel::copyPreviousHiitTemplateRound,
+                        onRemoveHiitTemplateDraftRound = workoutViewModel::removeHiitTemplateDraftRound,
+                        onHiitTemplateDraftMoveChanged = workoutViewModel::onHiitTemplateDraftMoveChanged,
+                        onHiitTemplateDraftActivityChanged = workoutViewModel::onHiitTemplateDraftActivityChanged,
+                        onHiitTemplateDraftRestChanged = workoutViewModel::onHiitTemplateDraftRestChanged,
+                        onHiitWarmupSecondsChanged = workoutViewModel::onHiitWarmupSecondsChanged,
+                        onHiitCooldownSecondsChanged = workoutViewModel::onHiitCooldownSecondsChanged,
+                        onHiitEndRounds = workoutViewModel::onHiitEndRounds,
+                        onSaveHiitTemplateFromEditor = workoutViewModel::saveHiitTemplateFromEditor,
+                        onConfirmHiitTemplateOverwrite = { workoutViewModel.saveHiitTemplateFromEditor(overwriteOnConflict = true) },
+                        onDismissHiitTemplateOverwrite = workoutViewModel::dismissHiitTemplateOverwritePrompt,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -256,6 +287,7 @@ private fun TrainingTrackerApp() {
                         onDateRangeChanged = statsViewModel::onDateRangeChanged,
                         onTabSelected = statsViewModel::onTabSelected,
                         onMoveSelected = statsViewModel::onMoveSelected,
+                        onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

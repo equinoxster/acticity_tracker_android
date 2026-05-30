@@ -8,6 +8,18 @@ enum class MovementGroup {
     LEGS, PUSH, PULL
 }
 
+enum class WorkoutMode {
+    STANDARD,
+    HIIT
+}
+
+enum class HiitPhaseType {
+    WARMUP,
+    WORK,
+    REST,
+    COOLDOWN
+}
+
 enum class DateRange(val label: String, val daysBack: Long?) {
     ALL_TIME("All time", null),
     LAST_30_DAYS("Last 30 days", 30L),
@@ -78,6 +90,81 @@ data class WorkoutTemplate(
 data class WorkoutTemplateItem(
     val template: WorkoutTemplate,
     val entries: List<WorkoutTemplateEntry>
+)
+
+data class HiitTemplateRound(
+    val roundIndex: Int,
+    val moveId: Long,
+    val moveName: String,
+    val activitySeconds: Int,
+    val restSeconds: Int
+)
+
+data class HiitTemplate(
+    val id: Long,
+    val name: String,
+    val warmupSeconds: Int,
+    val cooldownSeconds: Int,
+    val createdAtMillis: Long
+)
+
+data class HiitTemplateItem(
+    val template: HiitTemplate,
+    val rounds: List<HiitTemplateRound>
+)
+
+sealed interface HiitTemplateUpsertResult {
+    data class Saved(val templateId: Long) : HiitTemplateUpsertResult
+    data class NameConflict(val conflictingTemplateId: Long, val conflictingTemplateName: String) : HiitTemplateUpsertResult
+    data object EmptyName : HiitTemplateUpsertResult
+    data object EmptyRounds : HiitTemplateUpsertResult
+    data object NotFound : HiitTemplateUpsertResult
+    data object Failed : HiitTemplateUpsertResult
+}
+
+data class HiitWorkoutSummary(
+    val id: Long,
+    val startedAtMillis: Long,
+    val endedAtMillis: Long,
+    val durationSeconds: Long,
+    val warmupSeconds: Int,
+    val cooldownSeconds: Int,
+    val roundCount: Int,
+    val totalActivitySeconds: Int,
+    val totalRestSeconds: Int,
+    val templateName: String
+)
+
+data class HiitMoveStats(
+    val moveId: Long,
+    val moveName: String,
+    val totalWorkPhases: Int,
+    val totalWorkSeconds: Int,
+    val totalRestSeconds: Int,
+    val totalWorkoutUses: Int
+)
+
+data class HiitWorkoutStats(
+    val totalWorkouts: Int,
+    val avgDurationSeconds: Long,
+    val maxDurationSeconds: Long,
+    val avgRoundCount: Double,
+    val maxRoundCount: Int,
+    val minRoundCount: Int,
+    val avgWarmupSeconds: Double,
+    val avgCooldownSeconds: Double,
+    val totalActivitySeconds: Long,
+    val totalRestSeconds: Long,
+    val daysSinceLastWorkout: Int?,
+    val avgDaysBetweenWorkouts: Double?
+)
+
+data class HiitWorkoutMoveTrendPoint(
+    val moveId: Long,
+    val performedAtMillis: Long,
+    val roundIndex: Int,
+    val activitySeconds: Int,
+    val restSeconds: Int
 )
 
 sealed interface TemplateUpsertResult {

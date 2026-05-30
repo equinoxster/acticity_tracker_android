@@ -5,14 +5,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.LastEntryInfo
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.HiitTemplate
+import fi.okko.training_calculator.data.HiitTemplateRound
+import fi.okko.training_calculator.data.HiitTemplateUpsertResult
 import fi.okko.training_calculator.data.TemplateUpsertResult
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
+import fi.okko.training_calculator.data.WorkoutMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class WorkoutUiState(
+    val selectedWorkoutMode: WorkoutMode = WorkoutMode.STANDARD,
     val activeWorkoutId: Long? = null,
     val workoutStartMillis: Long? = null,
     val selectedMoveId: Long? = null,
@@ -40,12 +46,38 @@ data class WorkoutUiState(
     val copiedFromWorkoutId: Long? = null,
     val copiedFromTemplateId: Long? = null,
     val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
-    val completedWorkoutVersion: Int = 0
+    val completedWorkoutVersion: Int = 0,
+    val hiitTemplates: List<HiitTemplate> = emptyList(),
+    val selectedHiitTemplateId: Long? = null,
+    val isHiitTemplateEditorOpen: Boolean = false,
+    val editingHiitTemplateId: Long? = null,
+    val hiitTemplateNameInput: String = "",
+    val hiitWarmupSecondsInput: String = "",
+    val hiitCooldownSecondsInput: String = "",
+    val hiitTemplateDraftRounds: List<HiitTemplateDraftRound> = emptyList(),
+    val pendingHiitTemplateOverwrite: PendingHiitTemplateOverwrite? = null,
+    val activeHiitWorkoutId: Long? = null,
+    val activeHiitTemplateId: Long? = null,
+    val activeHiitWorkoutStartMillis: Long? = null,
+    val activeHiitTemplateName: String = "",
+    val hiitCurrentPhaseType: HiitPhaseType? = null,
+    val hiitCurrentMoveName: String? = null,
+    val hiitNextMoveName: String? = null,
+    val hiitCurrentRoundIndex: Int? = null,
+    val hiitPhaseRemainingSeconds: Int = 0,
+    val hiitTotalRemainingSeconds: Int = 0,
+    val hiitCueTickVersion: Int = 0,
+    val hiitSessionMessage: String? = null,
+    val completedHiitWorkoutVersion: Int = 0
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
     val isCopyModeActive: Boolean
         get() = (copiedFromWorkoutId != null || copiedFromTemplateId != null) && remainingTemplateEntries.isNotEmpty()
+    val isHiitActive: Boolean
+        get() = activeHiitWorkoutId != null
+    val isAnyWorkoutActive: Boolean
+        get() = activeWorkoutId != null || activeHiitWorkoutId != null
 }
 
 data class TemplateDraftEntry(
@@ -60,6 +92,18 @@ data class PendingTemplateOverwrite(
     val conflictingTemplateName: String
 )
 
+data class HiitTemplateDraftRound(
+    val rowId: Long,
+    val moveId: Long?,
+    val activitySecondsInput: String,
+    val restSecondsInput: String
+)
+
+data class PendingHiitTemplateOverwrite(
+    val conflictingTemplateId: Long,
+    val conflictingTemplateName: String
+)
+
 class WorkoutViewModel(
     private val moveRepository: MoveRepository,
     private val workoutRepository: WorkoutRepository
@@ -70,11 +114,22 @@ class WorkoutViewModel(
 
     private var timerJob: Job? = null
     private var draftRowCounter: Long = 0L
+    private var hiitPhasePlans: List<HiitPhasePlan> = emptyList()
+    private var hiitPhaseIndex: Int = 0
 
     init {
         refreshMoves()
         refreshTemplates()
+        refreshHiitTemplates()
     }
+
+    data class HiitPhasePlan(
+        val phaseType: HiitPhaseType,
+        val roundIndex: Int?,
+        val moveId: Long?,
+        val moveName: String?,
+        val durationSeconds: Int
+    )
 
     fun refreshMoves() {
         viewModelScope.launch {
@@ -99,6 +154,20 @@ class WorkoutViewModel(
             uiState = uiState.copy(
                 templates = templates,
                 selectedTemplateId = if (stillExists) selected else templates.firstOrNull()?.id
+            )
+        }
+    }
+
+    fun refreshHiitTemplates() {
+        viewModelScope.launch {
+            val templates = withContext(Dispatchers.IO) {
+                workoutRepository.getHiitTemplates()
+            }
+            val selected = uiState.selectedHiitTemplateId
+            val stillExists = templates.any { it.id == selected }
+            uiState = uiState.copy(
+                hiitTemplates = templates,
+                selectedHiitTemplateId = if (stillExists) selected else templates.firstOrNull()?.id
             )
         }
     }
@@ -140,6 +209,14 @@ class WorkoutViewModel(
         uiState = uiState.copy(selectedTemplateId = templateId, inlineError = null)
     }
 
+    fun onWorkoutModeChanged(mode: WorkoutMode) {
+        uiState = uiState.copy(selectedWorkoutMode = mode, inlineError = null)
+    }
+
+    fun onSelectHiitTemplate(templateId: Long) {
+        uiState = uiState.copy(selectedHiitTemplateId = templateId, hiitSessionMessage = null)
+    }
+
     fun onTemplateNameChanged(value: String) {
         uiState = uiState.copy(
             templateNameInput = value,
@@ -148,8 +225,28 @@ class WorkoutViewModel(
         )
     }
 
+    fun onHiitTemplateNameChanged(value: String) {
+        uiState = uiState.copy(
+            hiitTemplateNameInput = value,
+            hiitSessionMessage = null,
+            pendingHiitTemplateOverwrite = null
+        )
+    }
+
+    fun onHiitWarmupSecondsChanged(value: String) {
+        uiState = uiState.copy(hiitWarmupSecondsInput = value, hiitSessionMessage = null)
+    }
+
+    fun onHiitCooldownSecondsChanged(value: String) {
+        uiState = uiState.copy(hiitCooldownSecondsInput = value, hiitSessionMessage = null)
+    }
+
+    fun onHiitEndRounds() {
+        uiState = uiState.copy(hiitSessionMessage = "Rounds are complete. Set the cooldown seconds below.")
+    }
+
     fun openTemplateEditorForCreate() {
-        if (uiState.activeWorkoutId != null) {
+        if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the active workout before opening template editor.")
             return
         }
@@ -165,7 +262,7 @@ class WorkoutViewModel(
     }
 
     fun openTemplateEditorForEdit(templateId: Long) {
-        if (uiState.activeWorkoutId != null) {
+        if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the active workout before editing templates.")
             return
         }
@@ -212,7 +309,145 @@ class WorkoutViewModel(
         )
     }
 
+    fun openHiitTemplateEditorForCreate() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before opening the HIIT template editor.")
+            return
+        }
+        val defaultMoveId = uiState.activeMoves.firstOrNull()?.id
+        uiState = uiState.copy(
+            isHiitTemplateEditorOpen = true,
+            editingHiitTemplateId = null,
+            hiitTemplateNameInput = "",
+            hiitWarmupSecondsInput = "30",
+            hiitCooldownSecondsInput = "60",
+            hiitTemplateDraftRounds = listOf(newHiitDraftRound(defaultMoveId)),
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun openHiitTemplateEditorForEdit(templateId: Long) {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before editing HIIT templates.")
+            return
+        }
+        val template = uiState.hiitTemplates.firstOrNull { it.id == templateId }
+        if (template == null) {
+            uiState = uiState.copy(hiitSessionMessage = "HIIT template not found.")
+            return
+        }
+        viewModelScope.launch {
+            val rounds = withContext(Dispatchers.IO) {
+                workoutRepository.getHiitTemplateRounds(templateId)
+            }
+            val draftRounds = if (rounds.isEmpty()) {
+                listOf(newHiitDraftRound(uiState.activeMoves.firstOrNull()?.id))
+            } else {
+                rounds.map {
+                    HiitTemplateDraftRound(
+                        rowId = nextDraftRowId(),
+                        moveId = it.moveId,
+                        activitySecondsInput = it.activitySeconds.toString(),
+                        restSecondsInput = it.restSeconds.toString()
+                    )
+                }
+            }
+            uiState = uiState.copy(
+                isHiitTemplateEditorOpen = true,
+                editingHiitTemplateId = templateId,
+                hiitTemplateNameInput = template.name,
+                hiitWarmupSecondsInput = template.warmupSeconds.toString(),
+                hiitCooldownSecondsInput = template.cooldownSeconds.toString(),
+                hiitTemplateDraftRounds = draftRounds,
+                pendingHiitTemplateOverwrite = null,
+                hiitSessionMessage = null
+            )
+        }
+    }
+
+    fun closeHiitTemplateEditor() {
+        uiState = uiState.copy(
+            isHiitTemplateEditorOpen = false,
+            editingHiitTemplateId = null,
+            hiitTemplateNameInput = "",
+            hiitWarmupSecondsInput = "",
+            hiitCooldownSecondsInput = "",
+            hiitTemplateDraftRounds = emptyList(),
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun addHiitTemplateDraftRound() {
+        val defaultMoveId = uiState.activeMoves.firstOrNull()?.id
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds + newHiitDraftRound(defaultMoveId),
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun copyPreviousHiitTemplateRound() {
+        val previous = uiState.hiitTemplateDraftRounds.lastOrNull()
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds + if (previous == null) {
+                newHiitDraftRound(uiState.activeMoves.firstOrNull()?.id)
+            } else {
+                previous.copy(rowId = nextDraftRowId())
+            },
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun removeHiitTemplateDraftRound(rowId: Long) {
+        if (uiState.hiitTemplateDraftRounds.size <= 1) {
+            uiState = uiState.copy(hiitSessionMessage = "HIIT template needs at least one round.")
+            return
+        }
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds.filterNot { it.rowId == rowId },
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun onHiitTemplateDraftMoveChanged(rowId: Long, moveId: Long) {
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds.map { round ->
+                if (round.rowId == rowId) round.copy(moveId = moveId) else round
+            },
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun onHiitTemplateDraftActivityChanged(rowId: Long, value: String) {
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds.map { round ->
+                if (round.rowId == rowId) round.copy(activitySecondsInput = value) else round
+            },
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
+    fun onHiitTemplateDraftRestChanged(rowId: Long, value: String) {
+        uiState = uiState.copy(
+            hiitTemplateDraftRounds = uiState.hiitTemplateDraftRounds.map { round ->
+                if (round.rowId == rowId) round.copy(restSecondsInput = value) else round
+            },
+            pendingHiitTemplateOverwrite = null,
+            hiitSessionMessage = null
+        )
+    }
+
     fun addTemplateDraftEntry() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before editing templates.")
+            return
+        }
         val defaultMoveId = uiState.activeMoves.firstOrNull()?.id
         uiState = uiState.copy(
             templateDraftEntries = uiState.templateDraftEntries + newDraftEntry(defaultMoveId),
@@ -222,6 +457,10 @@ class WorkoutViewModel(
     }
 
     fun removeTemplateDraftEntry(rowId: Long) {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before editing templates.")
+            return
+        }
         if (uiState.templateDraftEntries.size <= 1) {
             uiState = uiState.copy(inlineError = "Template needs at least one entry.")
             return
@@ -234,6 +473,7 @@ class WorkoutViewModel(
     }
 
     fun moveTemplateDraftEntryUp(rowId: Long) {
+        if (uiState.isAnyWorkoutActive) return
         val index = uiState.templateDraftEntries.indexOfFirst { it.rowId == rowId }
         if (index <= 0) return
         val entries = uiState.templateDraftEntries.toMutableList()
@@ -244,6 +484,7 @@ class WorkoutViewModel(
     }
 
     fun moveTemplateDraftEntryDown(rowId: Long) {
+        if (uiState.isAnyWorkoutActive) return
         val index = uiState.templateDraftEntries.indexOfFirst { it.rowId == rowId }
         if (index == -1 || index >= uiState.templateDraftEntries.lastIndex) return
         val entries = uiState.templateDraftEntries.toMutableList()
@@ -254,6 +495,7 @@ class WorkoutViewModel(
     }
 
     fun onTemplateDraftMoveChanged(rowId: Long, moveId: Long) {
+        if (uiState.isAnyWorkoutActive) return
         uiState = uiState.copy(
             templateDraftEntries = uiState.templateDraftEntries.map { entry ->
                 if (entry.rowId == rowId) entry.copy(moveId = moveId) else entry
@@ -264,6 +506,7 @@ class WorkoutViewModel(
     }
 
     fun onTemplateDraftRepsChanged(rowId: Long, value: String) {
+        if (uiState.isAnyWorkoutActive) return
         uiState = uiState.copy(
             templateDraftEntries = uiState.templateDraftEntries.map { entry ->
                 if (entry.rowId == rowId) entry.copy(repsInput = value) else entry
@@ -274,6 +517,7 @@ class WorkoutViewModel(
     }
 
     fun onTemplateDraftWeightChanged(rowId: Long, value: String) {
+        if (uiState.isAnyWorkoutActive) return
         uiState = uiState.copy(
             templateDraftEntries = uiState.templateDraftEntries.map { entry ->
                 if (entry.rowId == rowId) entry.copy(weightInput = value) else entry
@@ -284,7 +528,7 @@ class WorkoutViewModel(
     }
 
     fun saveTemplateFromEditor(overwriteOnConflict: Boolean = false) {
-        if (!uiState.isTemplateEditorOpen) {
+        if (!uiState.isTemplateEditorOpen || uiState.isAnyWorkoutActive) {
             return
         }
         val templateName = uiState.templateNameInput.trim()
@@ -366,17 +610,124 @@ class WorkoutViewModel(
         }
     }
 
+    fun saveHiitTemplateFromEditor(overwriteOnConflict: Boolean = false) {
+        if (!uiState.isHiitTemplateEditorOpen || uiState.isAnyWorkoutActive) {
+            return
+        }
+
+        val templateName = uiState.hiitTemplateNameInput.trim()
+        val warmupSeconds = uiState.hiitWarmupSecondsInput.toIntOrNull()
+        val cooldownSeconds = uiState.hiitCooldownSecondsInput.toIntOrNull()
+        if (templateName.isEmpty()) {
+            uiState = uiState.copy(hiitSessionMessage = "HIIT template name cannot be empty.")
+            return
+        }
+        if (warmupSeconds == null || warmupSeconds < 0 || cooldownSeconds == null || cooldownSeconds < 0) {
+            uiState = uiState.copy(hiitSessionMessage = "Warmup and cooldown must be zero or positive numbers.")
+            return
+        }
+
+        val parsedRounds = uiState.hiitTemplateDraftRounds.mapIndexed { index, round ->
+            val moveId = round.moveId
+            val activitySeconds = round.activitySecondsInput.toIntOrNull()
+            val restSeconds = round.restSecondsInput.toIntOrNull()
+            if (moveId == null || activitySeconds == null || activitySeconds <= 0 || restSeconds == null || restSeconds < 0) {
+                null
+            } else {
+                val moveName = uiState.moves.firstOrNull { it.id == moveId }?.name ?: ""
+                HiitTemplateRound(
+                    roundIndex = index + 1,
+                    moveId = moveId,
+                    moveName = moveName,
+                    activitySeconds = activitySeconds,
+                    restSeconds = restSeconds
+                )
+            }
+        }
+
+        if (parsedRounds.any { it == null }) {
+            uiState = uiState.copy(hiitSessionMessage = "Each HIIT round needs a move, activity time (>0), and rest time (>=0).")
+            return
+        }
+
+        val rounds = parsedRounds.filterNotNull()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                workoutRepository.upsertHiitTemplate(
+                    templateId = uiState.editingHiitTemplateId,
+                    templateName = templateName,
+                    warmupSeconds = warmupSeconds,
+                    cooldownSeconds = cooldownSeconds,
+                    rounds = rounds,
+                    overwriteOnNameConflict = overwriteOnConflict
+                )
+            }
+
+            when (result) {
+                is HiitTemplateUpsertResult.Saved -> {
+                    refreshHiitTemplates()
+                    uiState = uiState.copy(
+                        selectedHiitTemplateId = result.templateId,
+                        hiitSessionMessage = "HIIT template saved.",
+                        pendingHiitTemplateOverwrite = null,
+                        isHiitTemplateEditorOpen = false,
+                        editingHiitTemplateId = null,
+                        hiitTemplateDraftRounds = emptyList(),
+                        hiitTemplateNameInput = "",
+                        hiitWarmupSecondsInput = "",
+                        hiitCooldownSecondsInput = ""
+                    )
+                }
+
+                is HiitTemplateUpsertResult.NameConflict -> {
+                    uiState = uiState.copy(
+                        hiitSessionMessage = "HIIT template name already exists.",
+                        pendingHiitTemplateOverwrite = PendingHiitTemplateOverwrite(
+                            conflictingTemplateId = result.conflictingTemplateId,
+                            conflictingTemplateName = result.conflictingTemplateName
+                        )
+                    )
+                }
+
+                HiitTemplateUpsertResult.EmptyRounds -> {
+                    uiState = uiState.copy(hiitSessionMessage = "HIIT template needs at least one round.")
+                }
+
+                HiitTemplateUpsertResult.EmptyName -> {
+                    uiState = uiState.copy(hiitSessionMessage = "HIIT template name cannot be empty.")
+                }
+
+                HiitTemplateUpsertResult.NotFound -> {
+                    uiState = uiState.copy(hiitSessionMessage = "HIIT template was removed. Reload and try again.")
+                }
+
+                HiitTemplateUpsertResult.Failed -> {
+                    uiState = uiState.copy(hiitSessionMessage = "Failed to save HIIT template.")
+                }
+            }
+        }
+    }
+
     fun dismissTemplateOverwritePrompt() {
         uiState = uiState.copy(pendingTemplateOverwrite = null)
     }
 
+    fun dismissHiitTemplateOverwritePrompt() {
+        uiState = uiState.copy(pendingHiitTemplateOverwrite = null)
+    }
+
     fun startWorkout() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before starting a new one.")
+            return
+        }
         viewModelScope.launch {
             val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
             val startMillis = withContext(Dispatchers.IO) {
                 workoutRepository.getWorkoutStartMillis(workoutId)
             }
             uiState = uiState.copy(
+                selectedWorkoutMode = WorkoutMode.STANDARD,
                 activeWorkoutId = workoutId,
                 workoutStartMillis = startMillis,
                 selectedMoveId = null,
@@ -399,7 +750,7 @@ class WorkoutViewModel(
     }
 
     fun startWorkoutFromHistory(workoutIdToCopy: Long) {
-        if (uiState.activeWorkoutId != null) {
+        if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the current workout before starting a copied workout.")
             return
         }
@@ -419,6 +770,7 @@ class WorkoutViewModel(
             val firstEntry = templateEntries.first()
 
             uiState = uiState.copy(
+                selectedWorkoutMode = WorkoutMode.STANDARD,
                 activeWorkoutId = workoutId,
                 workoutStartMillis = startMillis,
                 selectedMoveId = firstEntry.moveId,
@@ -436,7 +788,7 @@ class WorkoutViewModel(
     }
 
     fun startWorkoutFromTemplate(templateId: Long) {
-        if (uiState.activeWorkoutId != null) {
+        if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the current workout before starting from template.")
             return
         }
@@ -457,6 +809,7 @@ class WorkoutViewModel(
             val first = templateEntries.first()
 
             uiState = uiState.copy(
+                selectedWorkoutMode = WorkoutMode.STANDARD,
                 activeWorkoutId = workoutId,
                 workoutStartMillis = startMillis,
                 selectedMoveId = first.moveId,
@@ -474,8 +827,71 @@ class WorkoutViewModel(
         }
     }
 
+    fun startHiitWorkoutFromTemplate(templateId: Long) {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(hiitSessionMessage = "Finish the current workout before starting a HIIT workout.")
+            return
+        }
+
+        viewModelScope.launch {
+            val templateItem = withContext(Dispatchers.IO) {
+                val template = workoutRepository.getHiitTemplates().firstOrNull { it.id == templateId }
+                val rounds = workoutRepository.getHiitTemplateRounds(templateId)
+                template?.let { it to rounds }
+            }
+            val (template, rounds) = templateItem ?: run {
+                uiState = uiState.copy(hiitSessionMessage = "Selected HIIT template has no rounds.")
+                return@launch
+            }
+            if (rounds.isEmpty()) {
+                uiState = uiState.copy(hiitSessionMessage = "Selected HIIT template has no rounds.")
+                return@launch
+            }
+
+            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startHiitWorkout(templateId) }
+            val startMillis = withContext(Dispatchers.IO) {
+                workoutRepository.getHiitWorkoutStartMillis(workoutId)
+            }
+
+            val plannedPhases = buildHiitPhasePlans(template.warmupSeconds, rounds, template.cooldownSeconds)
+            hiitPhasePlans = plannedPhases
+            hiitPhaseIndex = 0
+
+            uiState = uiState.copy(
+                selectedWorkoutMode = WorkoutMode.HIIT,
+                activeHiitWorkoutId = workoutId,
+                activeHiitTemplateId = templateId,
+                activeHiitWorkoutStartMillis = startMillis,
+                activeHiitTemplateName = template.name,
+                hiitCurrentPhaseType = plannedPhases.firstOrNull()?.phaseType,
+                hiitCurrentMoveName = plannedPhases.firstOrNull()?.moveName,
+                hiitNextMoveName = nextHiitMovePreview(plannedPhases, 0),
+                hiitCurrentRoundIndex = plannedPhases.firstOrNull()?.roundIndex,
+                hiitPhaseRemainingSeconds = plannedPhases.firstOrNull()?.durationSeconds ?: 0,
+                hiitTotalRemainingSeconds = plannedPhases.sumOf { it.durationSeconds },
+                hiitCueTickVersion = 0,
+                hiitSessionMessage = null,
+                activeWorkoutId = null,
+                workoutStartMillis = null,
+                selectedMoveId = null,
+                repsInput = "",
+                weightInput = "",
+                entries = emptyList(),
+                copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
+                remainingTemplateEntries = emptyList(),
+                nowMillis = startMillis ?: System.currentTimeMillis()
+            )
+            startTimer()
+        }
+    }
+
 
     fun deleteSelectedTemplate() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before deleting templates.")
+            return
+        }
         val templateId = uiState.selectedTemplateId ?: run {
             uiState = uiState.copy(inlineError = "Select a template first.")
             return
@@ -489,6 +905,28 @@ class WorkoutViewModel(
                 refreshTemplates()
             } else {
                 uiState = uiState.copy(inlineError = "Template could not be deleted.")
+            }
+        }
+    }
+
+    fun deleteSelectedHiitTemplate() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(hiitSessionMessage = "Finish the active workout before deleting HIIT templates.")
+            return
+        }
+        val templateId = uiState.selectedHiitTemplateId ?: run {
+            uiState = uiState.copy(hiitSessionMessage = "Select a HIIT template first.")
+            return
+        }
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                workoutRepository.deleteHiitTemplate(templateId)
+            }
+            if (deleted) {
+                uiState = uiState.copy(hiitSessionMessage = "HIIT template deleted.")
+                refreshHiitTemplates()
+            } else {
+                uiState = uiState.copy(hiitSessionMessage = "HIIT template could not be deleted.")
             }
         }
     }
@@ -556,6 +994,10 @@ class WorkoutViewModel(
     }
 
     fun endWorkout() {
+        if (uiState.activeHiitWorkoutId != null) {
+            endHiitWorkout()
+            return
+        }
         val workoutId = uiState.activeWorkoutId ?: return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -584,6 +1026,44 @@ class WorkoutViewModel(
             refreshTemplates()
         }
      }
+
+    private fun endHiitWorkout() {
+        val workoutId = uiState.activeHiitWorkoutId ?: return
+        val templateId = uiState.activeHiitTemplateId ?: return
+        val startedAt = uiState.activeHiitWorkoutStartMillis ?: System.currentTimeMillis()
+        val endedAt = System.currentTimeMillis()
+        val phases = buildHiitPhaseRecords(hiitPhasePlans)
+        viewModelScope.launch {
+            stopTimer()
+            withContext(Dispatchers.IO) {
+                workoutRepository.completeHiitWorkout(
+                    workoutId = workoutId,
+                    templateId = templateId,
+                    startedAtMillis = startedAt,
+                    endedAtMillis = endedAt,
+                    phases = phases
+                )
+            }
+            hiitPhasePlans = emptyList()
+            hiitPhaseIndex = 0
+            uiState = uiState.copy(
+                activeHiitWorkoutId = null,
+                activeHiitTemplateId = null,
+                activeHiitWorkoutStartMillis = null,
+                activeHiitTemplateName = "",
+                hiitCurrentPhaseType = null,
+                hiitCurrentMoveName = null,
+                hiitNextMoveName = null,
+                hiitCurrentRoundIndex = null,
+                hiitPhaseRemainingSeconds = 0,
+                hiitTotalRemainingSeconds = 0,
+                hiitSessionMessage = "HIIT workout completed.",
+                completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                selectedWorkoutMode = WorkoutMode.HIIT
+            )
+            refreshHiitTemplates()
+        }
+    }
 
      fun addExtraSetInCopyMode() {
         val workoutId = uiState.activeWorkoutId
@@ -632,10 +1112,91 @@ class WorkoutViewModel(
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
-            while (uiState.activeWorkoutId != null) {
+            while (uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null) {
                 uiState = uiState.copy(nowMillis = System.currentTimeMillis())
                 delay(1000)
+                if (uiState.activeHiitWorkoutId != null) {
+                    tickHiitSession()
+                }
             }
+        }
+    }
+
+    private fun tickHiitSession() {
+        if (uiState.activeHiitWorkoutId == null || hiitPhasePlans.isEmpty()) return
+        if (uiState.hiitPhaseRemainingSeconds <= 0) {
+            hiitPhaseIndex += 1
+            loadCurrentHiitPhaseOrFinish()
+            return
+        }
+
+        val nextRemaining = uiState.hiitPhaseRemainingSeconds - 1
+        val nextTotal = (uiState.hiitTotalRemainingSeconds - 1).coerceAtLeast(0)
+        if (nextRemaining > 0) {
+            uiState = uiState.copy(
+                hiitPhaseRemainingSeconds = nextRemaining,
+                hiitTotalRemainingSeconds = nextTotal,
+                hiitCueTickVersion = if (nextRemaining in 1..3) uiState.hiitCueTickVersion + 1 else uiState.hiitCueTickVersion
+            )
+            return
+        }
+
+        hiitPhaseIndex += 1
+        loadCurrentHiitPhaseOrFinish(nextTotal)
+    }
+
+    private fun loadCurrentHiitPhaseOrFinish(totalRemainingSeconds: Int = hiitPhasePlans.drop(hiitPhaseIndex).sumOf { it.durationSeconds }) {
+        val nextPhase = hiitPhasePlans.getOrNull(hiitPhaseIndex)
+        if (nextPhase == null) {
+            finalizeHiitWorkoutFromTimer()
+            return
+        }
+        uiState = uiState.copy(
+            hiitCurrentPhaseType = nextPhase.phaseType,
+            hiitCurrentMoveName = nextPhase.moveName,
+            hiitNextMoveName = nextHiitMovePreview(hiitPhasePlans, hiitPhaseIndex),
+            hiitCurrentRoundIndex = nextPhase.roundIndex,
+            hiitPhaseRemainingSeconds = nextPhase.durationSeconds,
+            hiitTotalRemainingSeconds = totalRemainingSeconds,
+            hiitCueTickVersion = if (nextPhase.durationSeconds in 1..3) uiState.hiitCueTickVersion + 1 else 0
+        )
+    }
+
+    private fun finalizeHiitWorkoutFromTimer() {
+        val workoutId = uiState.activeHiitWorkoutId ?: return
+        val templateId = uiState.activeHiitTemplateId ?: return
+        val startedAt = uiState.activeHiitWorkoutStartMillis ?: System.currentTimeMillis()
+        val endedAt = System.currentTimeMillis()
+        val phases = buildHiitPhaseRecords(hiitPhasePlans)
+        viewModelScope.launch {
+            stopTimer()
+            withContext(Dispatchers.IO) {
+                workoutRepository.completeHiitWorkout(
+                    workoutId = workoutId,
+                    templateId = templateId,
+                    startedAtMillis = startedAt,
+                    endedAtMillis = endedAt,
+                    phases = phases
+                )
+            }
+            hiitPhasePlans = emptyList()
+            hiitPhaseIndex = 0
+            uiState = uiState.copy(
+                activeHiitWorkoutId = null,
+                activeHiitTemplateId = null,
+                activeHiitTemplateName = "",
+                activeHiitWorkoutStartMillis = null,
+                hiitCurrentPhaseType = null,
+                hiitCurrentMoveName = null,
+                hiitNextMoveName = null,
+                hiitCurrentRoundIndex = null,
+                hiitPhaseRemainingSeconds = 0,
+                hiitTotalRemainingSeconds = 0,
+                hiitSessionMessage = "HIIT workout completed.",
+                completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                selectedWorkoutMode = WorkoutMode.HIIT
+            )
+            refreshHiitTemplates()
         }
     }
 
@@ -656,6 +1217,79 @@ class WorkoutViewModel(
             repsInput = "",
             weightInput = ""
         )
+    }
+
+    private fun newHiitDraftRound(defaultMoveId: Long?): HiitTemplateDraftRound {
+        return HiitTemplateDraftRound(
+            rowId = nextDraftRowId(),
+            moveId = defaultMoveId,
+            activitySecondsInput = "30",
+            restSecondsInput = "15"
+        )
+    }
+
+    private fun buildHiitPhasePlans(
+        warmupSeconds: Int,
+        rounds: List<HiitTemplateRound>,
+        cooldownSeconds: Int
+    ): List<HiitPhasePlan> {
+        val phases = mutableListOf<HiitPhasePlan>()
+        if (warmupSeconds > 0) {
+            phases += HiitPhasePlan(
+                phaseType = HiitPhaseType.WARMUP,
+                roundIndex = null,
+                moveId = null,
+                moveName = "Warmup",
+                durationSeconds = warmupSeconds
+            )
+        }
+        rounds.forEach { round ->
+            phases += HiitPhasePlan(
+                phaseType = HiitPhaseType.WORK,
+                roundIndex = round.roundIndex,
+                moveId = round.moveId,
+                moveName = round.moveName,
+                durationSeconds = round.activitySeconds
+            )
+            if (round.restSeconds > 0) {
+                phases += HiitPhasePlan(
+                    phaseType = HiitPhaseType.REST,
+                    roundIndex = round.roundIndex,
+                    moveId = round.moveId,
+                    moveName = round.moveName,
+                    durationSeconds = round.restSeconds
+                )
+            }
+        }
+        if (cooldownSeconds > 0) {
+            phases += HiitPhasePlan(
+                phaseType = HiitPhaseType.COOLDOWN,
+                roundIndex = null,
+                moveId = null,
+                moveName = "Cooldown",
+                durationSeconds = cooldownSeconds
+            )
+        }
+        return phases
+    }
+
+    private fun buildHiitPhaseRecords(phases: List<HiitPhasePlan>): List<WorkoutRepository.HiitWorkoutPhaseRecord> {
+        return phases.mapIndexed { index, phase ->
+            WorkoutRepository.HiitWorkoutPhaseRecord(
+                phaseIndex = index + 1,
+                phaseType = phase.phaseType,
+                roundIndex = phase.roundIndex,
+                moveId = phase.moveId,
+                durationSeconds = phase.durationSeconds
+            )
+        }
+    }
+
+    private fun nextHiitMovePreview(phases: List<HiitPhasePlan>, fromIndex: Int): String? {
+        val futureWork = phases.drop(fromIndex + 1).firstOrNull { it.phaseType == HiitPhaseType.WORK }
+        if (futureWork != null) return futureWork.moveName
+        val futureCooldown = phases.drop(fromIndex + 1).firstOrNull { it.phaseType == HiitPhaseType.COOLDOWN }
+        return futureCooldown?.moveName
     }
 
     private fun nextDraftRowId(): Long {

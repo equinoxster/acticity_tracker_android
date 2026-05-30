@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.DateRange
+import fi.okko.training_calculator.data.HiitMoveStats
+import fi.okko.training_calculator.data.HiitWorkoutStats
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
@@ -55,6 +57,7 @@ fun StatsScreen(
     onDateRangeChanged: (DateRange) -> Unit,
     onTabSelected: (StatsTab) -> Unit,
     onMoveSelected: (Long) -> Unit,
+    onHiitMoveSelected: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -88,12 +91,12 @@ fun StatsScreen(
             return@Column
         }
 
-        if (uiState.workoutStats == null && uiState.moveStats.isEmpty()) {
+        if (uiState.workoutStats == null && uiState.moveStats.isEmpty() && uiState.hiitStats == null && uiState.hiitMoveStats.isEmpty()) {
             Text("No statistics available yet.")
             return@Column
         }
 
-        val tabs = listOf(StatsTab.WORKOUTS, StatsTab.MOVES)
+        val tabs = listOf(StatsTab.WORKOUTS, StatsTab.MOVES, StatsTab.HIIT)
         val selectedTabIndex = tabs.indexOf(uiState.selectedTab).coerceAtLeast(0)
         PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
             tabs.forEachIndexed { index, tab ->
@@ -101,7 +104,13 @@ fun StatsScreen(
                     selected = index == selectedTabIndex,
                     onClick = { onTabSelected(tab) },
                     text = {
-                        Text(if (tab == StatsTab.WORKOUTS) "Workouts" else "Moves")
+                        Text(
+                            when (tab) {
+                                StatsTab.WORKOUTS -> "Workouts"
+                                StatsTab.MOVES -> "Moves"
+                                StatsTab.HIIT -> "HIIT"
+                            }
+                        )
                     }
                 )
             }
@@ -115,6 +124,10 @@ fun StatsScreen(
                 StatsTab.MOVES -> MovesTabContent(
                     uiState = uiState,
                     onMoveSelected = onMoveSelected
+                )
+                StatsTab.HIIT -> HiitTabContent(
+                    uiState = uiState,
+                    onHiitMoveSelected = onHiitMoveSelected
                 )
             }
         }
@@ -204,12 +217,97 @@ private fun MovesTabContent(
 }
 
 @Composable
+private fun HiitTabContent(
+    uiState: StatsUiState,
+    onHiitMoveSelected: (Long) -> Unit
+) {
+    val selectedStat = uiState.hiitMoveStats.firstOrNull { it.moveId == uiState.selectedHiitMoveId }
+        ?: uiState.hiitMoveStats.firstOrNull()
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (uiState.hiitStats == null && uiState.hiitMoveStats.isEmpty()) {
+            item {
+                Text("No HIIT statistics available for this date range.")
+            }
+            return@LazyColumn
+        }
+
+        if (uiState.hiitStats != null) {
+            item {
+                HiitStatsCard(stats = uiState.hiitStats, selectedDateRange = uiState.selectedDateRange)
+            }
+        }
+
+        if (uiState.hiitMoveStats.isNotEmpty()) {
+            item {
+                HiitMoveSelector(
+                    moveStats = uiState.hiitMoveStats,
+                    selectedMoveId = selectedStat?.moveId,
+                    onMoveSelected = onHiitMoveSelected
+                )
+            }
+        }
+
+        uiState.hiitSelectionMessage?.let { message ->
+            item {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (selectedStat != null) {
+            item {
+                HiitMoveStatCard(stat = selectedStat)
+            }
+        }
+    }
+}
+
+@Composable
 private fun MoveSelector(
     moveStats: List<MoveStats>,
     selectedMoveId: Long?,
     onMoveSelected: (Long) -> Unit
 ) {
     val selectedName = moveStats.firstOrNull { it.moveId == selectedMoveId }?.moveName ?: "Select move"
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Button(onClick = { expanded = true }) {
+            Text(selectedName)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            moveStats.forEach { move ->
+                DropdownMenuItem(
+                    text = { Text(move.moveName) },
+                    onClick = {
+                        expanded = false
+                        onMoveSelected(move.moveId)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiitMoveSelector(
+    moveStats: List<HiitMoveStats>,
+    selectedMoveId: Long?,
+    onMoveSelected: (Long) -> Unit
+) {
+    val selectedName = moveStats.firstOrNull { it.moveId == selectedMoveId }?.moveName ?: "Select HIIT move"
     var expanded by remember { mutableStateOf(false) }
 
     Box {
@@ -288,6 +386,30 @@ private fun WorkoutStatsCard(stats: WorkoutStats, selectedDateRange: DateRange) 
 }
 
 @Composable
+private fun HiitStatsCard(stats: HiitWorkoutStats, selectedDateRange: DateRange) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("HIIT Statistics", fontWeight = FontWeight.SemiBold)
+            Text("Showing: ${selectedDateRange.label}", style = MaterialTheme.typography.bodySmall)
+            Text("Total HIIT workouts: ${stats.totalWorkouts}")
+            Text("Avg duration: ${formatDuration(stats.avgDurationSeconds)}")
+            Text("Max duration: ${formatDuration(stats.maxDurationSeconds)}")
+            Text("Avg rounds per workout: ${String.format(Locale.US, "%.2f", stats.avgRoundCount)}")
+            Text("Rounds range: ${stats.minRoundCount} - ${stats.maxRoundCount}")
+            Text("Avg warmup: ${formatDuration(stats.avgWarmupSeconds.toLong())}")
+            Text("Avg cooldown: ${formatDuration(stats.avgCooldownSeconds.toLong())}")
+            Text("Total activity time: ${formatDuration(stats.totalActivitySeconds)}")
+            Text("Total rest time: ${formatDuration(stats.totalRestSeconds)}")
+            Text("Days since last HIIT workout: ${formatDaysAgo(stats.daysSinceLastWorkout)}")
+            Text("Average gap between HIIT workouts: ${stats.avgDaysBetweenWorkouts?.let { String.format(Locale.US, "%.1f days", it) } ?: "Not enough data"}")
+        }
+    }
+}
+
+@Composable
 private fun WorkoutStructureCard(stats: WorkoutStats, selectedDateRange: DateRange) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -302,6 +424,22 @@ private fun WorkoutStructureCard(stats: WorkoutStats, selectedDateRange: DateRan
             Text("Move sets range: ${stats.minMoveSetsPerWorkout} - ${stats.maxMoveSetsPerWorkout}")
             Text("Avg unique moves per workout: ${String.format(Locale.US, "%.2f", stats.avgUniqueMoves)}")
             Text("Move variety range: ${stats.minUniqueMoves} - ${stats.maxUniqueMoves}")
+        }
+    }
+}
+
+@Composable
+private fun HiitMoveStatCard(stat: HiitMoveStats) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(stat.moveName, fontWeight = FontWeight.SemiBold)
+            Text("Used in HIIT workouts: ${stat.totalWorkoutUses}")
+            Text("Work phases: ${stat.totalWorkPhases}")
+            Text("Total work time: ${formatDuration(stat.totalWorkSeconds.toLong())}")
+            Text("Total rest time: ${formatDuration(stat.totalRestSeconds.toLong())}")
         }
     }
 }

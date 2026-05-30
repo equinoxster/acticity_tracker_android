@@ -26,6 +26,10 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Move sets are numbered inside each workout move (`Move # / Set #`).
   - If selected move is the same as previous entry move, weight auto-fills from previous entry (still editable).
   - Consecutive same-move entries stay inside the current workout move and increment set numbering.
+  - **NEW: HIIT mode toggle** inside the same screen:
+    - Start HIIT only from a saved HIIT template
+    - Live HIIT session view shows total time left, current phase, current move, remaining phase time, and next move
+    - Last-3-seconds cueing uses vibration plus a short notification beep
 - History view (`History`):
   - Browse completed workouts with date, duration, workout-move count, and move-set count.
   - Expand workout to view detailed `Move # / Set #` entries.
@@ -35,10 +39,14 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
 - Templates view (`Templates`):
   - Select an existing template.
   - Create, edit, and delete templates.
+  - **NEW: HIIT template toggle** in the same screen:
+    - Create HIIT templates with warmup, repeated rounds, and cooldown
+    - Round editor supports copy-previous-round behavior
 - **NEW: Statistics view (`Stats`):**
   - Tabbed layout to reduce scrolling:
     - `Workouts` tab for overall workout and activity metrics
     - `Moves` tab for per-move details
+    - `HIIT` tab for a separate HIIT summary and per-move HIIT usage
   - Date-range selector for all-time, 30-day, and 90-day views
   - **Overall workout statistics:**
     - Total workouts completed
@@ -62,6 +70,11 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
      - Total training volume (`reps * weight`, weighted entries only)
     - Bodyweight entry count (`weight = 0`), excluded from max-load metrics
     - Line graph (Vico) for reps, set number, and weight history per move
+  - **HIIT statistics:**
+    - Total HIIT workouts completed
+    - Average/max duration and round counts
+    - Average warmup/cooldown, total activity time, total rest time
+    - Per-move HIIT usage, work phases, work time, and rest time
 - **NEW: Settings view (`Settings`)**
   - XML export and import tools
   - XML import uses **full overwrite** strategy for local database tables
@@ -136,6 +149,38 @@ Database: `training_tracker.db`
   - `move_id` INTEGER NOT NULL REFERENCES `moves(id)` ON DELETE RESTRICT
   - `reps` INTEGER NOT NULL
   - `weight` REAL NOT NULL
+- `hiit_templates` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `name` TEXT NOT NULL COLLATE NOCASE UNIQUE
+  - `warmup_seconds` INTEGER NOT NULL DEFAULT 0
+  - `cooldown_seconds` INTEGER NOT NULL DEFAULT 0
+  - `created_at` INTEGER NOT NULL
+- `hiit_template_rounds` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `template_id` INTEGER NOT NULL REFERENCES `hiit_templates(id)` ON DELETE CASCADE
+  - `round_index` INTEGER NOT NULL
+  - `move_id` INTEGER NOT NULL REFERENCES `moves(id)` ON DELETE RESTRICT
+  - `activity_seconds` INTEGER NOT NULL
+  - `rest_seconds` INTEGER NOT NULL
+- `hiit_workouts` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `template_id` INTEGER NOT NULL REFERENCES `hiit_templates(id)` ON DELETE RESTRICT
+  - `started_at` INTEGER NOT NULL
+  - `ended_at` INTEGER
+  - `duration_seconds` INTEGER
+  - `warmup_seconds` INTEGER NOT NULL DEFAULT 0
+  - `cooldown_seconds` INTEGER NOT NULL DEFAULT 0
+  - `round_count` INTEGER NOT NULL DEFAULT 0
+  - `total_activity_seconds` INTEGER NOT NULL DEFAULT 0
+  - `total_rest_seconds` INTEGER NOT NULL DEFAULT 0
+- `hiit_workout_phases` (NEW)
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `hiit_workout_id` INTEGER NOT NULL REFERENCES `hiit_workouts(id)` ON DELETE CASCADE
+  - `phase_index` INTEGER NOT NULL
+  - `phase_type` TEXT NOT NULL
+  - `round_index` INTEGER
+  - `move_id` INTEGER
+  - `duration_seconds` INTEGER NOT NULL
 
 ## Build and Run
 

@@ -50,6 +50,10 @@ class SettingsDataService(context: Context) {
             "workouts",
             "workout_template_entries",
             "workout_templates",
+            "hiit_workout_phases",
+            "hiit_workouts",
+            "hiit_template_rounds",
+            "hiit_templates",
             "moves"
         )
 

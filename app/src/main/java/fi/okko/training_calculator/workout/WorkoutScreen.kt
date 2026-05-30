@@ -1,5 +1,10 @@
 package fi.okko.training_calculator.workout
 
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,164 +22,345 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.ui.common.formatDuration
 
 @Composable
 fun WorkoutScreen(
     uiState: WorkoutUiState,
+    modifier: Modifier = Modifier,
+    onWorkoutModeChanged: (WorkoutMode) -> Unit = {},
     onSelectMove: (Long) -> Unit = {},
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
     onStartWorkout: () -> Unit = {},
     onStartWorkoutFromTemplate: (Long) -> Unit = {},
+    onSelectHiitTemplate: (Long) -> Unit = {},
+    onStartHiitWorkoutFromTemplate: (Long) -> Unit = {},
     onAddSet: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
-    modifier: Modifier = Modifier,
     onAddExtraSet: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80) }
+    DisposableEffect(Unit) {
+        onDispose { toneGenerator.release() }
+    }
+    LaunchedEffect(uiState.hiitCueTickVersion, uiState.activeHiitWorkoutId) {
+        if (uiState.activeHiitWorkoutId != null && uiState.hiitPhaseRemainingSeconds in 1..3) {
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            val vibrator = context.getSystemService(Vibrator::class.java)
+            if (vibrator != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(80)
+                }
+            }
+        }
+    }
+
+    val activeMode = when {
+        uiState.activeHiitWorkoutId != null -> WorkoutMode.HIIT
+        uiState.activeWorkoutId != null -> WorkoutMode.STANDARD
+        else -> uiState.selectedWorkoutMode
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        if (uiState.activeWorkoutId == null) {
-            Text("No active workout", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onStartWorkout) {
-                    Text("Start workout")
-                }
-                var templateMenuExpanded by remember { mutableStateOf(false) }
-                Button(
-                    onClick = { templateMenuExpanded = true },
-                    enabled = uiState.templates.isNotEmpty()
-                ) {
-                    Text("Start from template")
-                }
-                DropdownMenu(
-                    expanded = templateMenuExpanded,
-                    onDismissRequest = { templateMenuExpanded = false }
-                ) {
-                    uiState.templates.forEach { template ->
-                        DropdownMenuItem(
-                            text = { Text(template.name) },
-                            onClick = {
-                                templateMenuExpanded = false
-                                onStartWorkoutFromTemplate(template.id)
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (uiState.inlineError != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
-            }
-            return@Column
-        }
-
-        val elapsedSeconds = uiState.workoutStartMillis?.let {
-            ((uiState.nowMillis - it) / 1000L).coerceAtLeast(0)
-        } ?: 0L
-
-        Text("Active workout", style = MaterialTheme.typography.titleMedium)
-        Text("Elapsed: ${formatDuration(elapsedSeconds)}")
-        if (uiState.isCopyModeActive) {
-            val planned = uiState.remainingTemplateEntries.firstOrNull()
-            Text(
-                "Copy mode active: complete planned move sets in order. Moves are locked until the copied workout is done.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (planned != null) {
-                Text(
-                    "Next planned: Move #${planned.moveIdx} / Set #${planned.setNo} - ${planned.moveName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-
-        MovePicker(
-            moves = uiState.activeMoves,
-            selectedMoveId = uiState.selectedMoveId,
-            onSelectMove = onSelectMove,
-            enabled = !uiState.isCopyModeActive
-        )
-
+        WorkoutModeToggle(selectedMode = activeMode, onWorkoutModeChanged = onWorkoutModeChanged)
         Spacer(modifier = Modifier.height(8.dp))
 
+        if (activeMode == WorkoutMode.STANDARD) {
+            StandardWorkoutContent(
+                uiState = uiState,
+                onSelectMove = onSelectMove,
+                onRepsChanged = onRepsChanged,
+                onWeightChanged = onWeightChanged,
+                onStartWorkout = onStartWorkout,
+                onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
+                onAddSet = onAddSet,
+                onEndWorkout = onEndWorkout,
+                onAddExtraSet = onAddExtraSet
+            )
+        } else {
+            HiitWorkoutContent(
+                uiState = uiState,
+                onSelectHiitTemplate = onSelectHiitTemplate,
+                onStartHiitWorkoutFromTemplate = onStartHiitWorkoutFromTemplate,
+                onEndWorkout = onEndWorkout
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun WorkoutModeToggle(
+    selectedMode: WorkoutMode,
+    onWorkoutModeChanged: (WorkoutMode) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { onWorkoutModeChanged(WorkoutMode.STANDARD) }) {
+            Text(
+                "Workout",
+                fontWeight = if (selectedMode == WorkoutMode.STANDARD) FontWeight.SemiBold else FontWeight.Normal
+            )
+        }
+        Button(onClick = { onWorkoutModeChanged(WorkoutMode.HIIT) }) {
+            Text(
+                "HIIT",
+                fontWeight = if (selectedMode == WorkoutMode.HIIT) FontWeight.SemiBold else FontWeight.Normal
+            )
+        }
+    }
+}
+
+@Composable
+private fun StandardWorkoutContent(
+    uiState: WorkoutUiState,
+    onSelectMove: (Long) -> Unit,
+    onRepsChanged: (String) -> Unit,
+    onWeightChanged: (String) -> Unit,
+    onStartWorkout: () -> Unit,
+    onStartWorkoutFromTemplate: (Long) -> Unit,
+    onAddSet: () -> Unit,
+    onEndWorkout: () -> Unit,
+    onAddExtraSet: () -> Unit
+) {
+    if (uiState.activeWorkoutId == null) {
+        Text("No active workout", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = uiState.repsInput,
-                onValueChange = onRepsChanged,
-                label = { Text("Reps") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-            OutlinedTextField(
-                value = uiState.weightInput,
-                onValueChange = onWeightChanged,
-                label = { Text("Weight") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
+            Button(onClick = onStartWorkout) {
+                Text("Start workout")
+            }
+            var templateMenuExpanded by remember { mutableStateOf(false) }
+            Button(
+                onClick = { templateMenuExpanded = true },
+                enabled = uiState.templates.isNotEmpty()
+            ) {
+                Text("Start from template")
+            }
+            DropdownMenu(
+                expanded = templateMenuExpanded,
+                onDismissRequest = { templateMenuExpanded = false }
+            ) {
+                uiState.templates.forEach { template ->
+                    DropdownMenuItem(
+                        text = { Text(template.name) },
+                        onClick = {
+                            templateMenuExpanded = false
+                            onStartWorkoutFromTemplate(template.id)
+                        }
+                    )
+                }
+            }
         }
 
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
         }
+        return
+    }
 
-         Spacer(modifier = Modifier.height(8.dp))
+    val elapsedSeconds = uiState.workoutStartMillis?.let {
+        ((uiState.nowMillis - it) / 1000L).coerceAtLeast(0)
+    } ?: 0L
 
-         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-             Button(onClick = onAddSet) {
-                 Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
-             }
-             Button(onClick = onEndWorkout) {
-                 Text("End workout")
-             }
-         }
+    Text("Active workout", style = MaterialTheme.typography.titleMedium)
+    Text("Elapsed: ${formatDuration(elapsedSeconds)}")
+    if (uiState.isCopyModeActive) {
+        val planned = uiState.remainingTemplateEntries.firstOrNull()
+        Text(
+            "Copy mode active: complete planned move sets in order. Moves are locked until the copied workout is done.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (planned != null) {
+            Text(
+                "Next planned: Move #${planned.moveIdx} / Set #${planned.setNo} - ${planned.moveName}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(12.dp))
 
-        if (uiState.isCopyModeActive) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onAddExtraSet) {
-                    Text("Add extra set for current move")
-                }
+    MovePicker(
+        moves = uiState.activeMoves,
+        selectedMoveId = uiState.selectedMoveId,
+        onSelectMove = onSelectMove,
+        enabled = !uiState.isCopyModeActive
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = uiState.repsInput,
+            onValueChange = onRepsChanged,
+            label = { Text("Reps") },
+            modifier = Modifier.weight(1f),
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = uiState.weightInput,
+            onValueChange = onWeightChanged,
+            label = { Text("Weight") },
+            modifier = Modifier.weight(1f),
+            singleLine = true
+        )
+    }
+
+    if (uiState.inlineError != null) {
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onAddSet) {
+            Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
+        }
+        Button(onClick = onEndWorkout) {
+            Text("End workout")
+        }
+    }
+
+    if (uiState.isCopyModeActive) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onAddExtraSet) {
+                Text("Add extra set for current move")
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Current workout move sets", fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(16.dp))
+    Text("Current workout move sets", fontWeight = FontWeight.SemiBold)
+    Spacer(modifier = Modifier.height(6.dp))
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(uiState.entries) { entry ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Move #${entry.moveIdx} / Set #${entry.setNo}: ${entry.moveName}")
-                        Text("${entry.reps} reps @ ${entry.weight} kg")
-                    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(uiState.entries) { entry ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("Move #${entry.moveIdx} / Set #${entry.setNo}: ${entry.moveName}")
+                    Text("${entry.reps} reps @ ${entry.weight} kg")
                 }
             }
         }
     }
 }
 
+@Composable
+private fun HiitWorkoutContent(
+    uiState: WorkoutUiState,
+    onSelectHiitTemplate: (Long) -> Unit,
+    onStartHiitWorkoutFromTemplate: (Long) -> Unit,
+    onEndWorkout: () -> Unit
+) {
+    if (uiState.activeHiitWorkoutId == null) {
+        Text("No active HIIT workout", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+        HiitTemplatePicker(
+            templates = uiState.hiitTemplates,
+            selectedTemplateId = uiState.selectedHiitTemplateId,
+            onSelectTemplate = onSelectHiitTemplate
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { uiState.selectedHiitTemplateId?.let(onStartHiitWorkoutFromTemplate) },
+                enabled = uiState.selectedHiitTemplateId != null
+            ) {
+                Text("Start HIIT workout")
+            }
+        }
+        if (uiState.hiitSessionMessage != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(uiState.hiitSessionMessage, color = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
+
+    HiitSessionCard(uiState = uiState, onEndWorkout = onEndWorkout)
+}
+
+@Composable
+private fun HiitSessionCard(
+    uiState: WorkoutUiState,
+    onEndWorkout: () -> Unit
+) {
+    val currentPhase = uiState.hiitCurrentPhaseType?.name ?: "HIIT"
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Active HIIT workout", fontWeight = FontWeight.SemiBold)
+            Text("Template: ${uiState.activeHiitTemplateName}")
+            Text("Total remaining: ${formatDuration(uiState.hiitTotalRemainingSeconds.toLong())}")
+            Text("Phase: $currentPhase")
+            Text("Current move: ${uiState.hiitCurrentMoveName ?: "—"}")
+            Text("Time left in phase: ${formatDuration(uiState.hiitPhaseRemainingSeconds.toLong())}")
+            Text("Next move: ${uiState.hiitNextMoveName ?: "Done"}")
+            uiState.hiitSessionMessage?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onEndWorkout) {
+                    Text("End HIIT workout")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiitTemplatePicker(
+    templates: List<fi.okko.training_calculator.data.HiitTemplate>,
+    selectedTemplateId: Long?,
+    onSelectTemplate: (Long) -> Unit
+) {
+    val selectedName = templates.firstOrNull { it.id == selectedTemplateId }?.name ?: "Select HIIT template"
+    var expanded by remember { mutableStateOf(false) }
+
+    Column {
+        Button(onClick = { expanded = true }, enabled = templates.isNotEmpty()) {
+            Text(selectedName)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            templates.forEach { template ->
+                DropdownMenuItem(
+                    text = { Text(template.name) },
+                    onClick = {
+                        expanded = false
+                        onSelectTemplate(template.id)
+                    }
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun MovePicker(

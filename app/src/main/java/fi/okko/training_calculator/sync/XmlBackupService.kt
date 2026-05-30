@@ -1,3 +1,5 @@
+@file:Suppress("unused")
+
 package fi.okko.training_calculator.sync
 
 import android.content.ContentValues
@@ -5,6 +7,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.util.Xml
+import androidx.core.database.sqlite.transaction
 import fi.okko.training_calculator.data.TrainingDbHelper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -13,10 +16,19 @@ import java.io.InputStream
 import java.io.OutputStream
 import org.xmlpull.v1.XmlPullParser
 
+@Suppress("unused")
 class XmlBackupService(context: Context) {
 
     private val appContext = context.applicationContext
     private val dbHelper = TrainingDbHelper(context.applicationContext)
+    private val importFromBytesAction: (ByteArray) -> Result<Unit> = { bytes ->
+        runCatching {
+            val parsedRows = ByteArrayInputStream(bytes).use { input ->
+                parseBackup(input)
+            }
+            overwriteAllData(parsedRows)
+        }
+    }
 
     fun exportToUri(uri: Uri): Result<Unit> = runCatching {
         val resolver = appContext.contentResolver
@@ -40,12 +52,7 @@ class XmlBackupService(context: Context) {
         overwriteAllData(parsedRows)
     }
 
-    fun importFromBytes(bytes: ByteArray): Result<Unit> = runCatching {
-        val parsedRows = ByteArrayInputStream(bytes).use { input ->
-            parseBackup(input)
-        }
-        overwriteAllData(parsedRows)
-    }
+    fun importFromBytes(bytes: ByteArray): Result<Unit> = importFromBytesAction(bytes)
 
     private fun writeBackup(stream: OutputStream) {
         val serializer = Xml.newSerializer()
@@ -147,25 +154,21 @@ class XmlBackupService(context: Context) {
 
     private fun overwriteAllData(tableRows: Map<String, List<ContentValues>>) {
         val db = dbHelper.writableDatabase
-        db.beginTransaction()
+        db.execSQL("PRAGMA foreign_keys=OFF")
         try {
-            db.execSQL("PRAGMA foreign_keys=OFF")
+            db.transaction {
+                TABLES_DELETE_ORDER.forEach { table ->
+                    db.delete(table, null, null)
+                }
 
-            TABLES_DELETE_ORDER.forEach { table ->
-                db.delete(table, null, null)
-            }
-
-            TABLES_INSERT_ORDER.forEach { table ->
-                tableRows[table].orEmpty().forEach { values ->
-                    val typed = convertTypes(values, table)
-                    db.insertOrThrow(table, null, typed)
+                TABLES_INSERT_ORDER.forEach { table ->
+                    tableRows[table].orEmpty().forEach { values ->
+                        val typed = convertTypes(values, table)
+                        db.insertOrThrow(table, null, typed)
+                    }
                 }
             }
-
-            db.execSQL("PRAGMA foreign_keys=ON")
-            db.setTransactionSuccessful()
         } finally {
-            db.endTransaction()
             db.execSQL("PRAGMA foreign_keys=ON")
         }
     }
@@ -219,6 +222,46 @@ class XmlBackupService(context: Context) {
                 converted.put("reps", values.getAsString("reps")?.toIntOrNull() ?: 0)
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)
             }
+
+            "hiit_templates" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("name", values.getAsString("name") ?: "")
+                converted.put("warmup_seconds", values.getAsString("warmup_seconds")?.toIntOrNull() ?: 0)
+                converted.put("cooldown_seconds", values.getAsString("cooldown_seconds")?.toIntOrNull() ?: 0)
+                converted.put("created_at", values.getAsString("created_at")?.toLongOrNull() ?: 0L)
+            }
+
+            "hiit_template_rounds" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("template_id", values.getAsString("template_id")?.toLongOrNull() ?: 0L)
+                converted.put("round_index", values.getAsString("round_index")?.toIntOrNull() ?: 0)
+                converted.put("move_id", values.getAsString("move_id")?.toLongOrNull() ?: 0L)
+                converted.put("activity_seconds", values.getAsString("activity_seconds")?.toIntOrNull() ?: 0)
+                converted.put("rest_seconds", values.getAsString("rest_seconds")?.toIntOrNull() ?: 0)
+            }
+
+            "hiit_workouts" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("template_id", values.getAsString("template_id")?.toLongOrNull() ?: 0L)
+                converted.put("started_at", values.getAsString("started_at")?.toLongOrNull() ?: 0L)
+                converted.put("ended_at", values.getAsString("ended_at")?.toLongOrNull())
+                converted.put("duration_seconds", values.getAsString("duration_seconds")?.toLongOrNull())
+                converted.put("warmup_seconds", values.getAsString("warmup_seconds")?.toIntOrNull() ?: 0)
+                converted.put("cooldown_seconds", values.getAsString("cooldown_seconds")?.toIntOrNull() ?: 0)
+                converted.put("round_count", values.getAsString("round_count")?.toIntOrNull() ?: 0)
+                converted.put("total_activity_seconds", values.getAsString("total_activity_seconds")?.toIntOrNull() ?: 0)
+                converted.put("total_rest_seconds", values.getAsString("total_rest_seconds")?.toIntOrNull() ?: 0)
+            }
+
+            "hiit_workout_phases" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("hiit_workout_id", values.getAsString("hiit_workout_id")?.toLongOrNull() ?: 0L)
+                converted.put("phase_index", values.getAsString("phase_index")?.toIntOrNull() ?: 0)
+                converted.put("phase_type", values.getAsString("phase_type") ?: "WARMUP")
+                converted.put("round_index", values.getAsString("round_index")?.toIntOrNull())
+                converted.put("move_id", values.getAsString("move_id")?.toLongOrNull())
+                converted.put("duration_seconds", values.getAsString("duration_seconds")?.toIntOrNull() ?: 0)
+            }
         }
         return converted
     }
@@ -230,7 +273,11 @@ class XmlBackupService(context: Context) {
             "workout_sets",
             "workout_entries",
             "workout_templates",
-            "workout_template_entries"
+            "workout_template_entries",
+            "hiit_templates",
+            "hiit_template_rounds",
+            "hiit_workouts",
+            "hiit_workout_phases"
         )
 
         private val TABLES_DELETE_ORDER = listOf(
@@ -239,6 +286,10 @@ class XmlBackupService(context: Context) {
             "workouts",
             "workout_template_entries",
             "workout_templates",
+            "hiit_workout_phases",
+            "hiit_workouts",
+            "hiit_template_rounds",
+            "hiit_templates",
             "moves"
         )
 
@@ -246,6 +297,10 @@ class XmlBackupService(context: Context) {
             "moves",
             "workout_templates",
             "workout_template_entries",
+            "hiit_templates",
+            "hiit_template_rounds",
+            "hiit_workouts",
+            "hiit_workout_phases",
             "workouts",
             "workout_sets",
             "workout_entries"
