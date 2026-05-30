@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.sync
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,6 +73,43 @@ class SmbSyncServiceTest {
         val fileName = SmbSyncService.buildBackupFileName(1_700_000_000_000)
 
         assertTrue(SmbSyncService.isBackupFileName(fileName))
+    }
+
+    @Test
+    fun parse_backup_timestamp_returns_millis_for_valid_backup_name() {
+        val millis = SmbSyncService.parseBackupTimestampMillis("training_tracker_backup_20260101_101030.xml")
+
+        assertNotNull(millis)
+    }
+
+    @Test
+    fun build_import_items_filters_invalid_names_and_orders_newest_first() {
+        val items = SmbSyncService.buildImportItemsFromFileNames(
+            listOf(
+                "random_file.txt",
+                "training_tracker_backup_20260101_101010.xml",
+                "training_tracker_backup_20260101_101030.xml",
+                "training_tracker_backup_20260101_101020.xml"
+            )
+        )
+
+        assertEquals(3, items.size)
+        assertEquals("training_tracker_backup_20260101_101030.xml", items[0].fileName)
+        assertEquals("training_tracker_backup_20260101_101020.xml", items[1].fileName)
+        assertEquals("training_tracker_backup_20260101_101010.xml", items[2].fileName)
+    }
+
+    @Test
+    fun build_import_items_appends_index_for_duplicate_display_labels() {
+        val items = SmbSyncService.buildImportItemsFromFileNames(
+            listOf(
+                "training_tracker_backup_20260101_101010.xml",
+                "training_tracker_backup_20260101_101010.xml"
+            )
+        )
+
+        assertEquals(2, items.size)
+        assertTrue(items[1].displayLabel.endsWith("(#2)"))
     }
 }
 

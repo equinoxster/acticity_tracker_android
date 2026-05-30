@@ -41,6 +41,11 @@ fun SettingsScreen(
     onSmbFolderNameChanged: (String) -> Unit,
     onSmbPasswordChanged: (String) -> Unit,
     onSyncToNetwork: () -> Unit,
+    onImportDataFromSmbSync: () -> Unit,
+    onSelectSmbImportOption: (String) -> Unit,
+    onDismissSmbImportPicker: () -> Unit,
+    onConfirmSmbImport: () -> Unit,
+    onDismissSmbImportConfirmation: () -> Unit,
     onResetSyncCredentials: () -> Unit,
     onDeleteLocalData: () -> Unit,
     onRetrySync: () -> Unit,
@@ -167,6 +172,10 @@ fun SettingsScreen(
                     Text("Sync XML to SMB Folder")
                 }
 
+                Button(onClick = onImportDataFromSmbSync, enabled = !uiState.isBusy) {
+                    Text("Import Data from SMB Sync")
+                }
+
                 Button(
                     onClick = { showResetSyncConfirmation = true },
                     enabled = !uiState.isBusy,
@@ -262,6 +271,64 @@ fun SettingsScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteConfirmation = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        if (uiState.showSmbImportPicker) {
+            AlertDialog(
+                onDismissRequest = onDismissSmbImportPicker,
+                title = { Text("Select SMB backup") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (uiState.smbImportOptions.isEmpty()) {
+                            Text("No SMB backup files found in the sync folder.")
+                        } else {
+                            uiState.smbImportOptions.forEach { option ->
+                                TextButton(
+                                    onClick = { onSelectSmbImportOption(option.fileName) },
+                                    enabled = !uiState.isBusy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(option.displayLabel)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismissSmbImportPicker) {
+                        Text("Cancel")
+                    }
+                },
+                dismissButton = {}
+            )
+        }
+
+        val selectedSmbImportLabel = uiState.selectedSmbImportOption?.displayLabel
+        if (uiState.showSmbImportConfirmation && selectedSmbImportLabel != null) {
+            AlertDialog(
+                onDismissRequest = onDismissSmbImportConfirmation,
+                title = { Text("Import selected SMB backup?") },
+                text = {
+                    Text(
+                        "Import $selectedSmbImportLabel? This replaces all local workout data and cannot be undone."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onConfirmSmbImport,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text("Import")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissSmbImportConfirmation) {
                         Text("Cancel")
                     }
                 }

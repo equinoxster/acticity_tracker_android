@@ -14,6 +14,8 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.text.DateFormat
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,6 +37,12 @@ data class ParsedSmbUrl(
     val folderPath: String
 )
 
+data class SmbBackupImportItem(
+    val fileName: String,
+    val createdAtMillis: Long,
+    val displayLabel: String
+)
+
 sealed class NetworkSyncResult {
     data class Success(
         val syncedAtMillis: Long,
@@ -50,6 +58,91 @@ sealed class NetworkSyncResult {
 class SmbSyncService(
     private val backupService: XmlBackupService
 ) {
+
+    fun listBackupFilesForImport(
+        username: String,
+        host: String,
+        folderName: String,
+        password: String
+    ): Result<List<SmbBackupImportItem>> = runCatching {
+        val smbUrl = parseSmbUrl(
+            buildSmbUrl(
+                username = username.trim(),
+                host = host.trim(),
+                folderName = folderName.trim()
+            )
+        )
+
+        SMBClient().use { client ->
+            client.connect(smbUrl.host).use { connection ->
+                val authContext = AuthenticationContext(smbUrl.username, password.toCharArray(), "")
+                connection.authenticate(authContext).use { session ->
+                    val share = session.connectShare(smbUrl.shareName) as? DiskShare
+                        ?: throw IOException("Target SMB share is not a disk share.")
+                    share.use {
+                        if (smbUrl.folderPath.isNotBlank() && !share.folderExists(smbUrl.folderPath)) {
+                            throw IOException("Remote folder does not exist: ${smbUrl.folderPath}")
+                        }
+                        val fileNames = listDirectory(share, smbUrl.folderPath)
+                            .filter { entry ->
+                                val name = entry.fileName
+                                val isDirectory = (entry.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
+                                name != "." && name != ".." && !isDirectory
+                            }
+                            .map { it.fileName }
+                        buildImportItemsFromFileNames(fileNames)
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadBackupFileBytes(
+        username: String,
+        host: String,
+        folderName: String,
+        password: String,
+        fileName: String
+    ): Result<ByteArray> = runCatching {
+        require(isBackupFileName(fileName)) { "Unsupported backup file name: $fileName" }
+
+        val smbUrl = parseSmbUrl(
+            buildSmbUrl(
+                username = username.trim(),
+                host = host.trim(),
+                folderName = folderName.trim()
+            )
+        )
+        val remoteFilePath = if (smbUrl.folderPath.isBlank()) {
+            fileName
+        } else {
+            "${smbUrl.folderPath}\\$fileName"
+        }
+
+        SMBClient().use { client ->
+            client.connect(smbUrl.host).use { connection ->
+                val authContext = AuthenticationContext(smbUrl.username, password.toCharArray(), "")
+                connection.authenticate(authContext).use { session ->
+                    val share = session.connectShare(smbUrl.shareName) as? DiskShare
+                        ?: throw IOException("Target SMB share is not a disk share.")
+                    share.use {
+                        share.openFile(
+                            remoteFilePath,
+                            setOf(AccessMask.GENERIC_READ),
+                            setOf(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                            setOf(SMB2ShareAccess.FILE_SHARE_READ),
+                            SMB2CreateDisposition.FILE_OPEN,
+                            setOf(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)
+                        ).use { smbFile ->
+                            smbFile.inputStream.use { input ->
+                                input.readBytes()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun syncBackupXml(
         username: String,
@@ -238,6 +331,7 @@ class SmbSyncService(
         const val DEFAULT_SMB_HOST = "kotinasse.local"
         private const val MAX_BACKUP_FILE_COUNT = 3
         private val BACKUP_FILE_REGEX = Regex("^training_tracker_backup_\\d{8}_\\d{6}\\.xml$")
+        private const val BACKUP_TIMESTAMP_PATTERN = "yyyyMMdd_HHmmss"
 
         fun buildSmbUrl(username: String, host: String, folderName: String): String {
             val cleanUsername = username.trim()
@@ -275,8 +369,48 @@ class SmbSyncService(
 
         fun isBackupFileName(fileName: String): Boolean = BACKUP_FILE_REGEX.matches(fileName)
 
+        fun parseBackupTimestampMillis(fileName: String): Long? {
+            if (!isBackupFileName(fileName)) return null
+            val timestampPart = fileName
+                .removePrefix("training_tracker_backup_")
+                .removeSuffix(".xml")
+
+            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.getDefault()).apply {
+                isLenient = false
+            }
+            return try {
+                formatter.parse(timestampPart)?.time
+            } catch (_: ParseException) {
+                null
+            }
+        }
+
+        fun buildImportItemsFromFileNames(fileNames: List<String>): List<SmbBackupImportItem> {
+            val formatter = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
+            val duplicateCounter = mutableMapOf<String, Int>()
+
+            return fileNames
+                .mapNotNull { fileName ->
+                    parseBackupTimestampMillis(fileName)?.let { createdAt ->
+                        fileName to createdAt
+                    }
+                }
+                .sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenByDescending { it.first })
+                .map { (fileName, createdAt) ->
+                    val baseLabel = formatter.format(Date(createdAt))
+                    val index = (duplicateCounter[baseLabel] ?: 0) + 1
+                    duplicateCounter[baseLabel] = index
+                    val displayLabel = if (index == 1) baseLabel else "$baseLabel (#$index)"
+                    SmbBackupImportItem(
+                        fileName = fileName,
+                        createdAtMillis = createdAt,
+                        displayLabel = displayLabel
+                    )
+                }
+        }
+
         fun buildBackupFileName(timeMillis: Long): String {
-            val formatter = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.getDefault())
             val suffix = formatter.format(Date(timeMillis))
             return "training_tracker_backup_${suffix}.xml"
         }
