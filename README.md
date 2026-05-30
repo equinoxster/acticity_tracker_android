@@ -36,6 +36,9 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Select an existing template.
   - Create, edit, and delete templates.
 - **NEW: Statistics view (`Stats`):**
+  - Tabbed layout to reduce scrolling:
+    - `Workouts` tab for overall workout and activity metrics
+    - `Moves` tab for per-move details
   - Date-range selector for all-time, 30-day, and 90-day views
   - **Overall workout statistics:**
     - Total workouts completed
@@ -49,7 +52,9 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - Average gap between completed workouts
     - Total training volume and average training volume per workout
     - Top moves by total training volume
-  - **Per-move statistics** (moved from History):
+  - **Per-move statistics** (moved from History, now shown for selected move only):
+    - Pick a move from dropdown to view its stats and trend chart
+    - If selected move is not available in the chosen date range, app auto-selects first available move and shows an inline info message
     - Workouts using the move
     - Total reps
     - Heaviest weighted set (`weight > 0`)

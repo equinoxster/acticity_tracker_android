@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.stats
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,14 +10,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +53,8 @@ fun StatsScreen(
     uiState: StatsUiState,
     onRefresh: () -> Unit,
     onDateRangeChanged: (DateRange) -> Unit,
+    onTabSelected: (StatsTab) -> Unit,
+    onMoveSelected: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -83,40 +93,140 @@ fun StatsScreen(
             return@Column
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (uiState.workoutStats != null) {
-                item {
-                    WorkoutStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
-                }
-                item {
-                    WorkoutStructureCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
-                }
-                item {
-                    ActivityStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
-                }
+        val tabs = listOf(StatsTab.WORKOUTS, StatsTab.MOVES)
+        val selectedTabIndex = tabs.indexOf(uiState.selectedTab).coerceAtLeast(0)
+        PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
+            tabs.forEachIndexed { index, tab ->
+                Tab(
+                    selected = index == selectedTabIndex,
+                    onClick = { onTabSelected(tab) },
+                    text = {
+                        Text(if (tab == StatsTab.WORKOUTS) "Workouts" else "Moves")
+                    }
+                )
             }
+        }
 
-            if (uiState.moveStats.isNotEmpty()) {
-                item {
-                    TopVolumeMovesCard(moveStats = uiState.moveStats, selectedDateRange = uiState.selectedDateRange)
-                }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (uiState.selectedTab) {
+                StatsTab.WORKOUTS -> WorkoutTabContent(uiState = uiState)
+                StatsTab.MOVES -> MovesTabContent(
+                    uiState = uiState,
+                    onMoveSelected = onMoveSelected
+                )
             }
+        }
+    }
+}
 
+@Composable
+private fun WorkoutTabContent(uiState: StatsUiState) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (uiState.workoutStats != null) {
             item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Move Statistics", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(8.dp))
+                WorkoutStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
             }
+            item {
+                WorkoutStructureCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
+            }
+            item {
+                ActivityStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
+            }
+        } else {
+            item {
+                Text("No workout statistics available for this date range.")
+            }
+        }
 
-            items(uiState.moveStats, key = { it.moveId }) { stat ->
+        if (uiState.moveStats.isNotEmpty()) {
+            item {
+                TopVolumeMovesCard(moveStats = uiState.moveStats, selectedDateRange = uiState.selectedDateRange)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovesTabContent(
+    uiState: StatsUiState,
+    onMoveSelected: (Long) -> Unit
+) {
+    val selectedStat = uiState.moveStats.firstOrNull { it.moveId == uiState.selectedMoveId }
+        ?: uiState.moveStats.firstOrNull()
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (uiState.moveStats.isEmpty()) {
+            item {
+                Text("No move statistics available for this date range.")
+            }
+            return@LazyColumn
+        }
+
+        item {
+            MoveSelector(
+                moveStats = uiState.moveStats,
+                selectedMoveId = selectedStat?.moveId,
+                onMoveSelected = onMoveSelected
+            )
+        }
+
+        uiState.moveSelectionMessage?.let { message ->
+            item {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (selectedStat != null) {
+            item {
                 MoveStatCard(
-                    stat = stat,
-                    trendPoints = uiState.trendPointsByMove[stat.moveId].orEmpty()
+                    stat = selectedStat,
+                    trendPoints = uiState.trendPointsByMove[selectedStat.moveId].orEmpty()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveSelector(
+    moveStats: List<MoveStats>,
+    selectedMoveId: Long?,
+    onMoveSelected: (Long) -> Unit
+) {
+    val selectedName = moveStats.firstOrNull { it.moveId == selectedMoveId }?.moveName ?: "Select move"
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Button(onClick = { expanded = true }) {
+            Text(selectedName)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            moveStats.forEach { move ->
+                DropdownMenuItem(
+                    text = { Text(move.moveName) },
+                    onClick = {
+                        expanded = false
+                        onMoveSelected(move.moveId)
+                    }
                 )
             }
         }
@@ -129,7 +239,7 @@ private fun DateRangeSelector(
     onDateRangeChanged: (DateRange) -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DateRange.values().forEach { range ->
+        DateRange.entries.forEach { range ->
             val selected = range == selectedDateRange
             TextButton(onClick = { onDateRangeChanged(range) }) {
                 Text(

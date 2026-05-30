@@ -254,6 +254,8 @@ private fun TrainingTrackerApp() {
                         uiState = statsViewModel.uiState,
                         onRefresh = statsViewModel::refreshStats,
                         onDateRangeChanged = statsViewModel::onDateRangeChanged,
+                        onTabSelected = statsViewModel::onTabSelected,
+                        onMoveSelected = statsViewModel::onMoveSelected,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
