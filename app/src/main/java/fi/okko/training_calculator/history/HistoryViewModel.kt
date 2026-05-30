@@ -5,26 +5,60 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.data.HiitWorkoutSummary
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun historyStartOfMonthMillis(timeMillis: Long): Long {
+    return Calendar.getInstance().apply {
+        timeInMillis = timeMillis
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+private fun historyMonthLabel(monthStartMillis: Long): String {
+    return SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(monthStartMillis))
+}
+
+sealed interface HistoryItem {
+    val id: Long
+    val startedAtMillis: Long
+
+    data class Standard(val workout: WorkoutSummary) : HistoryItem {
+        override val id: Long = workout.id
+        override val startedAtMillis: Long = workout.startedAtMillis
+    }
+
+    data class Hiit(val workout: HiitWorkoutSummary) : HistoryItem {
+        override val id: Long = workout.id
+        override val startedAtMillis: Long = workout.startedAtMillis
+    }
+}
+
 data class HistoryUiState(
-    val workouts: List<WorkoutSummary> = emptyList(),
+    val historyItems: List<HistoryItem> = emptyList(),
     val details: Map<Long, List<WorkoutEntryItem>> = emptyMap(),
     val moveStats: List<MoveStats> = emptyList(),
     val trendPointsByMove: Map<Long, List<MoveTrendPoint>> = emptyMap(),
     val expandedWorkoutIds: Set<Long> = emptySet(),
-    val deleteConfirmation: WorkoutSummary? = null,
-    val copyRequestedWorkoutId: Long? = null,
+    val selectedMonthStartMillis: Long = historyStartOfMonthMillis(System.currentTimeMillis()),
+    val selectedMonthLabel: String = historyMonthLabel(historyStartOfMonthMillis(System.currentTimeMillis())),
+    val canGoToNextMonth: Boolean = false,
+    val deleteConfirmation: HistoryItem? = null,
     val saveTemplateWorkoutId: Long? = null,
     val saveTemplateNameInput: String = "",
     val saveTemplateStatus: String? = null,
@@ -43,27 +77,49 @@ class HistoryViewModel(
     }
 
     fun refreshHistory() {
+        val selectedMonthStart = uiState.selectedMonthStartMillis
+        val selectedMonthEnd = shiftMonthMillis(selectedMonthStart, months = 1)
         viewModelScope.launch {
             val data = withContext(Dispatchers.IO) {
-                val workouts = repository.getWorkoutHistory()
+                val workouts = repository.getWorkoutHistory(selectedMonthStart, selectedMonthEnd)
+                val hiitWorkouts = repository.getHiitWorkoutHistory(selectedMonthStart, selectedMonthEnd)
                 val moveStats = repository.getMoveStats()
                 val trendPointsByMove = repository.getMoveTrendPoints().groupBy { it.moveId }
-                Triple(workouts, moveStats, trendPointsByMove)
+                HistoryBundle(workouts, hiitWorkouts, moveStats, trendPointsByMove)
             }
+            val mergedHistory = (data.standardWorkouts.map { HistoryItem.Standard(it) } +
+                data.hiitWorkouts.map { HistoryItem.Hiit(it) })
+                .sortedByDescending { it.startedAtMillis }
+            val currentMonthStart = startOfMonthMillis(System.currentTimeMillis())
             uiState = uiState.copy(
-                workouts = data.first,
-                moveStats = data.second,
-                trendPointsByMove = data.third
+                historyItems = mergedHistory,
+                moveStats = data.moveStats,
+                trendPointsByMove = data.trendPointsByMove,
+                selectedMonthLabel = formatMonthLabel(selectedMonthStart),
+                canGoToNextMonth = selectedMonthStart < currentMonthStart
             )
         }
     }
 
-    fun requestCopyWorkout(workoutId: Long) {
-        uiState = uiState.copy(copyRequestedWorkoutId = workoutId)
+    fun showPreviousMonth() {
+        uiState = uiState.copy(
+            selectedMonthStartMillis = shiftMonthMillis(uiState.selectedMonthStartMillis, months = -1)
+        )
+        refreshHistory()
+    }
+
+    fun showNextMonth() {
+        if (!uiState.canGoToNextMonth) return
+        uiState = uiState.copy(
+            selectedMonthStartMillis = shiftMonthMillis(uiState.selectedMonthStartMillis, months = 1)
+        )
+        refreshHistory()
     }
 
     fun requestSaveWorkoutAsTemplate(workoutId: Long) {
-        val workout = uiState.workouts.firstOrNull { it.id == workoutId }
+        val workout = uiState.historyItems
+            .mapNotNull { (it as? HistoryItem.Standard)?.workout }
+            .firstOrNull { it.id == workoutId }
         if (workout == null) {
             uiState = uiState.copy(saveTemplateStatus = "Workout not found.")
             return
@@ -108,10 +164,6 @@ class HistoryViewModel(
         }
     }
 
-    fun consumeCopyWorkoutRequest() {
-        uiState = uiState.copy(copyRequestedWorkoutId = null)
-    }
-
     fun toggleExpand(workoutId: Long) {
         val isExpanded = uiState.expandedWorkoutIds.contains(workoutId)
         if (isExpanded) {
@@ -139,8 +191,8 @@ class HistoryViewModel(
         }
     }
 
-    fun requestDelete(workout: WorkoutSummary) {
-        uiState = uiState.copy(deleteConfirmation = workout)
+    fun requestDelete(item: HistoryItem) {
+        uiState = uiState.copy(deleteConfirmation = item)
     }
 
     fun cancelDelete() {
@@ -148,18 +200,57 @@ class HistoryViewModel(
     }
 
     fun confirmDelete() {
-        val workout = uiState.deleteConfirmation ?: return
+        val target = uiState.deleteConfirmation ?: return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                repository.deleteWorkout(workout.id)
+                when (target) {
+                    is HistoryItem.Standard -> repository.deleteWorkout(target.id)
+                    is HistoryItem.Hiit -> repository.deleteHiitWorkout(target.id)
+                }
             }
             uiState = uiState.copy(deleteConfirmation = null)
             refreshHistory()
         }
     }
 
+    private data class HistoryBundle(
+        val standardWorkouts: List<WorkoutSummary>,
+        val hiitWorkouts: List<HiitWorkoutSummary>,
+        val moveStats: List<MoveStats>,
+        val trendPointsByMove: Map<Long, List<MoveTrendPoint>>
+    )
+
     private fun suggestedTemplateName(startedAtMillis: Long): String {
         val formatter = SimpleDateFormat("Workout yyyy-MM-dd HH:mm", Locale.getDefault())
         return formatter.format(Date(startedAtMillis))
+    }
+
+    private companion object {
+        fun startOfMonthMillis(timeMillis: Long): Long {
+            return Calendar.getInstance().apply {
+                timeInMillis = timeMillis
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        fun shiftMonthMillis(monthStartMillis: Long, months: Int): Long {
+            return Calendar.getInstance().apply {
+                timeInMillis = monthStartMillis
+                add(Calendar.MONTH, months)
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        fun formatMonthLabel(monthStartMillis: Long): String {
+            return SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(monthStartMillis))
+        }
     }
 }

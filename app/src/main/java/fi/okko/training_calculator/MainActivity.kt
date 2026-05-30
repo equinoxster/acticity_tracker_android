@@ -112,6 +112,7 @@ private fun TrainingTrackerApp() {
     LaunchedEffect(workoutViewModel.uiState.completedHiitWorkoutVersion) {
         if (workoutViewModel.uiState.completedHiitWorkoutVersion > 0) {
             statsViewModel.refreshStats()
+            historyViewModel.refreshHistory()
         }
     }
 
@@ -255,14 +256,11 @@ private fun TrainingTrackerApp() {
                     }
                     HistoryScreen(
                         uiState = historyViewModel.uiState,
+                        onPreviousMonth = historyViewModel::showPreviousMonth,
+                        onNextMonth = historyViewModel::showNextMonth,
                         onToggleExpand = historyViewModel::toggleExpand,
                         onRefresh = historyViewModel::refreshHistory,
-                        onRequestDelete = { workoutId ->
-                            val workout = historyViewModel.uiState.workouts.firstOrNull { it.id == workoutId }
-                            if (workout != null) {
-                                historyViewModel.requestDelete(workout)
-                            }
-                        },
+                        onRequestDelete = historyViewModel::requestDelete,
                         onCopyWorkout = { workoutId ->
                             workoutViewModel.startWorkoutFromHistory(workoutId)
                             navController.navigate(Route.WORKOUT)

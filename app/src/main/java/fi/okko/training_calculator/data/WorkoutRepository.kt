@@ -144,8 +144,13 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    fun getWorkoutHistory(): List<WorkoutSummary> {
+    fun getWorkoutHistory(
+        startedAtMinInclusive: Long? = null,
+        startedAtMaxExclusive: Long? = null
+    ): List<WorkoutSummary> {
         val db = dbHelper.readableDatabase
+        val args = mutableListOf<String>()
+        val startedAtRangeClause = buildStartedAtRangeClause(startedAtMinInclusive, startedAtMaxExclusive, args)
         db.rawQuery(
             """
             SELECT w.id,
@@ -160,10 +165,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                      WHERE ws.workout_id = w.id
                    ), 0)
             FROM workouts w
-            WHERE w.ended_at IS NOT NULL
+                          WHERE w.ended_at IS NOT NULL$startedAtRangeClause
             ORDER BY w.started_at DESC
             """.trimIndent(),
-            null
+                          args.toTypedArray()
         ).use { cursor ->
             val items = mutableListOf<WorkoutSummary>()
             while (cursor.moveToNext()) {
@@ -177,6 +182,51 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     moveCount = cursor.getInt(4),
                     setCount = cursor.getInt(5),
                     composition = composition
+                )
+            }
+            return items
+        }
+    }
+
+    fun getHiitWorkoutHistory(
+        startedAtMinInclusive: Long? = null,
+        startedAtMaxExclusive: Long? = null
+    ): List<HiitWorkoutSummary> {
+        val db = dbHelper.readableDatabase
+        val args = mutableListOf<String>()
+        val startedAtRangeClause = buildStartedAtRangeClause(startedAtMinInclusive, startedAtMaxExclusive, args)
+        db.rawQuery(
+            """
+            SELECT h.id,
+                   h.started_at,
+                   COALESCE(h.ended_at, 0),
+                   COALESCE(h.duration_seconds, 0),
+                   COALESCE(h.warmup_seconds, 0),
+                   COALESCE(h.cooldown_seconds, 0),
+                   COALESCE(h.round_count, 0),
+                   COALESCE(h.total_activity_seconds, 0),
+                   COALESCE(h.total_rest_seconds, 0),
+                   t.name
+            FROM hiit_workouts h
+            INNER JOIN hiit_templates t ON t.id = h.template_id
+            WHERE h.ended_at IS NOT NULL$startedAtRangeClause
+            ORDER BY h.started_at DESC
+            """.trimIndent(),
+            args.toTypedArray()
+        ).use { cursor ->
+            val items = mutableListOf<HiitWorkoutSummary>()
+            while (cursor.moveToNext()) {
+                items += HiitWorkoutSummary(
+                    id = cursor.getLong(0),
+                    startedAtMillis = cursor.getLong(1),
+                    endedAtMillis = cursor.getLong(2),
+                    durationSeconds = cursor.getLong(3),
+                    warmupSeconds = cursor.getInt(4),
+                    cooldownSeconds = cursor.getInt(5),
+                    roundCount = cursor.getInt(6),
+                    totalActivitySeconds = cursor.getInt(7),
+                    totalRestSeconds = cursor.getInt(8),
+                    templateName = cursor.getString(9)
                 )
             }
             return items
@@ -845,6 +895,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return deleted > 0
     }
 
+    fun deleteHiitWorkout(workoutId: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        val deleted = db.delete("hiit_workouts", "id = ?", arrayOf(workoutId.toString()))
+        return deleted > 0
+    }
+
     fun getWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): WorkoutStats? {
         val db = dbHelper.readableDatabase
         val nowMillis = System.currentTimeMillis()
@@ -1168,5 +1224,22 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     private fun shouldDeleteOriginalTemplate(templateId: Long?, conflictingId: Long?): Boolean {
         return templateId != null && conflictingId != null && templateId != conflictingId
+    }
+
+    private fun buildStartedAtRangeClause(
+        startedAtMinInclusive: Long?,
+        startedAtMaxExclusive: Long?,
+        args: MutableList<String>
+    ): String {
+        val clauses = mutableListOf<String>()
+        if (startedAtMinInclusive != null) {
+            clauses += "started_at >= ?"
+            args += startedAtMinInclusive.toString()
+        }
+        if (startedAtMaxExclusive != null) {
+            clauses += "started_at < ?"
+            args += startedAtMaxExclusive.toString()
+        }
+        return if (clauses.isEmpty()) "" else " AND ${clauses.joinToString(" AND ")}"
     }
 }

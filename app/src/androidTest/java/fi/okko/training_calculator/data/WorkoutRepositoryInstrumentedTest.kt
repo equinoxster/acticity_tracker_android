@@ -4,12 +4,14 @@ import android.content.ContentValues
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Calendar
 
 @RunWith(AndroidJUnit4::class)
 class WorkoutRepositoryInstrumentedTest {
@@ -277,6 +279,78 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(1, moveStats[burpeeId]?.totalWorkPhases)
         assertEquals(20, moveStats[burpeeId]?.totalWorkSeconds)
         assertEquals(10, moveStats[burpeeId]?.totalRestSeconds)
+    }
+
+    @Test
+    fun hiit_history_can_be_filtered_by_calendar_month_and_deleted() {
+        val burpeeId = createMove("Burpee")
+        val templateResult = workoutRepository.upsertHiitTemplate(
+            templateId = null,
+            templateName = "HIIT Monthly",
+            warmupSeconds = 20,
+            cooldownSeconds = 30,
+            rounds = listOf(
+                HiitTemplateRound(roundIndex = 1, moveId = burpeeId, moveName = "Burpee", activitySeconds = 15, restSeconds = 10)
+            )
+        )
+        assertTrue(templateResult is HiitTemplateUpsertResult.Saved)
+        val templateId = (templateResult as HiitTemplateUpsertResult.Saved).templateId
+
+        val currentMonthStart = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nextMonthStart = Calendar.getInstance().apply {
+            timeInMillis = currentMonthStart
+            add(Calendar.MONTH, 1)
+        }.timeInMillis
+        val previousMonthStart = Calendar.getInstance().apply {
+            timeInMillis = currentMonthStart
+            add(Calendar.MONTH, -1)
+        }.timeInMillis
+
+        val previousWorkoutId = workoutRepository.startHiitWorkout(templateId, startedAtMillis = previousMonthStart + 1_000)
+        workoutRepository.completeHiitWorkout(
+            workoutId = previousWorkoutId,
+            templateId = templateId,
+            startedAtMillis = previousMonthStart + 1_000,
+            endedAtMillis = previousMonthStart + 61_000,
+            phases = listOf(
+                WorkoutRepository.HiitWorkoutPhaseRecord(1, HiitPhaseType.WARMUP, null, null, 20),
+                WorkoutRepository.HiitWorkoutPhaseRecord(2, HiitPhaseType.WORK, 1, burpeeId, 15),
+                WorkoutRepository.HiitWorkoutPhaseRecord(3, HiitPhaseType.REST, 1, burpeeId, 10),
+                WorkoutRepository.HiitWorkoutPhaseRecord(4, HiitPhaseType.COOLDOWN, null, null, 30)
+            )
+        )
+
+        val currentWorkoutId = workoutRepository.startHiitWorkout(templateId, startedAtMillis = currentMonthStart + 2_000)
+        workoutRepository.completeHiitWorkout(
+            workoutId = currentWorkoutId,
+            templateId = templateId,
+            startedAtMillis = currentMonthStart + 2_000,
+            endedAtMillis = currentMonthStart + 62_000,
+            phases = listOf(
+                WorkoutRepository.HiitWorkoutPhaseRecord(1, HiitPhaseType.WARMUP, null, null, 20),
+                WorkoutRepository.HiitWorkoutPhaseRecord(2, HiitPhaseType.WORK, 1, burpeeId, 15),
+                WorkoutRepository.HiitWorkoutPhaseRecord(3, HiitPhaseType.REST, 1, burpeeId, 10),
+                WorkoutRepository.HiitWorkoutPhaseRecord(4, HiitPhaseType.COOLDOWN, null, null, 30)
+            )
+        )
+
+        val currentMonthHistory = workoutRepository.getHiitWorkoutHistory(currentMonthStart, nextMonthStart)
+        assertEquals(1, currentMonthHistory.size)
+        assertEquals(currentWorkoutId, currentMonthHistory.first().id)
+
+        val deleted = workoutRepository.deleteHiitWorkout(currentWorkoutId)
+        assertTrue(deleted)
+        val deletedAgain = workoutRepository.deleteHiitWorkout(currentWorkoutId)
+        assertFalse(deletedAgain)
+
+        val historyAfterDelete = workoutRepository.getHiitWorkoutHistory(currentMonthStart, nextMonthStart)
+        assertTrue(historyAfterDelete.isEmpty())
     }
 
     private fun createMove(name: String): Long {

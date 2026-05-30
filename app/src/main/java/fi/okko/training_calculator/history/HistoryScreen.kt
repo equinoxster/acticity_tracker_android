@@ -65,9 +65,11 @@ private fun CompositionDisplay(composition: MoveComposition?) {
 @Composable
 fun HistoryScreen(
     uiState: HistoryUiState,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
     onToggleExpand: (Long) -> Unit,
     onRefresh: () -> Unit,
-    onRequestDelete: (Long) -> Unit,
+    onRequestDelete: (HistoryItem) -> Unit,
     onCopyWorkout: (Long) -> Unit,
     onRequestSaveTemplate: (Long) -> Unit,
     onTemplateNameChanged: (String) -> Unit,
@@ -91,6 +93,22 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onPreviousMonth) {
+                Text("Previous month")
+            }
+            Text(uiState.selectedMonthLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = onNextMonth, enabled = uiState.canGoToNextMonth) {
+                Text("Next month")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         if (uiState.saveTemplateStatus != null) {
             Text(
                 text = uiState.saveTemplateStatus,
@@ -100,8 +118,8 @@ fun HistoryScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        if (uiState.workouts.isEmpty()) {
-            Text("No completed workouts yet.")
+        if (uiState.historyItems.isEmpty()) {
+            Text("No workouts in this month yet.")
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -109,46 +127,80 @@ fun HistoryScreen(
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(uiState.workouts, key = { it.id }) { workout ->
-                    val expanded = uiState.expandedWorkoutIds.contains(workout.id)
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                formatDateTime(workout.startedAtMillis),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text("Duration: ${formatDuration(workout.durationSeconds)}")
-                            Text("Workout moves: ${workout.moveCount}, move sets: ${workout.setCount}")
+                items(uiState.historyItems, key = { item -> "${item::class.simpleName}-${item.id}" }) { item ->
+                    when (item) {
+                        is HistoryItem.Standard -> {
+                            val workout = item.workout
+                            val expanded = uiState.expandedWorkoutIds.contains(workout.id)
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("Standard workout", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        formatDateTime(workout.startedAtMillis),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text("Duration: ${formatDuration(workout.durationSeconds)}")
+                                    Text("Workout moves: ${workout.moveCount}, move sets: ${workout.setCount}")
 
-                            Spacer(modifier = Modifier.height(4.dp))
-                            CompositionDisplay(workout.composition)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    CompositionDisplay(workout.composition)
 
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                TextButton(onClick = { onToggleExpand(workout.id) }) {
-                                    Text(if (expanded) "Hide details" else "Show details")
-                                }
-                                TextButton(onClick = { onCopyWorkout(workout.id) }) {
-                                    Text("Copy workout")
-                                }
-                                TextButton(onClick = { onRequestSaveTemplate(workout.id) }) {
-                                    Text("Save as template")
-                                }
-                                TextButton(onClick = { onRequestDelete(workout.id) }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        TextButton(onClick = { onToggleExpand(workout.id) }) {
+                                            Text(if (expanded) "Hide details" else "Show details")
+                                        }
+                                        TextButton(onClick = { onCopyWorkout(workout.id) }) {
+                                            Text("Copy workout")
+                                        }
+                                        TextButton(onClick = { onRequestSaveTemplate(workout.id) }) {
+                                            Text("Save as template")
+                                        }
+                                        TextButton(onClick = { onRequestDelete(item) }) {
+                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+
+                                    if (expanded) {
+                                        val workoutDetails = uiState.details[workout.id].orEmpty()
+                                        if (workoutDetails.isEmpty()) {
+                                            Text("Loading details...")
+                                        } else {
+                                            workoutDetails.forEach { detail ->
+                                                Text("Move #${detail.moveIdx} / Set #${detail.setNo}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                                            }
+                                        }
+                                    }
                                 }
                             }
+                        }
 
-                            if (expanded) {
-                                val workoutDetails = uiState.details[workout.id].orEmpty()
-                                if (workoutDetails.isEmpty()) {
-                                    Text("Loading details...")
-                                } else {
-                                    workoutDetails.forEach { detail ->
-                                        Text("Move #${detail.moveIdx} / Set #${detail.setNo}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
+                        is HistoryItem.Hiit -> {
+                            val workout = item.workout
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("HIIT workout", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        formatDateTime(workout.startedAtMillis),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text("Template: ${workout.templateName}")
+                                    Text("Duration: ${formatDuration(workout.durationSeconds)}")
+                                    Text("Rounds: ${workout.roundCount}")
+                                    Text("Activity/rest: ${formatDuration(workout.totalActivitySeconds.toLong())} / ${formatDuration(workout.totalRestSeconds.toLong())}")
+                                    Text("Warmup/cooldown: ${formatDuration(workout.warmupSeconds.toLong())} / ${formatDuration(workout.cooldownSeconds.toLong())}")
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        TextButton(onClick = { onRequestDelete(item) }) {
+                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                        }
                                     }
                                 }
                             }
@@ -161,11 +213,19 @@ fun HistoryScreen(
 
     val deleteTarget = uiState.deleteConfirmation
     if (deleteTarget != null) {
+        val deleteTargetTime = when (deleteTarget) {
+            is HistoryItem.Standard -> deleteTarget.workout.startedAtMillis
+            is HistoryItem.Hiit -> deleteTarget.workout.startedAtMillis
+        }
+        val deleteTargetLabel = when (deleteTarget) {
+            is HistoryItem.Standard -> "workout"
+            is HistoryItem.Hiit -> "HIIT workout"
+        }
         AlertDialog(
             onDismissRequest = onCancelDelete,
-            title = { Text("Delete workout?") },
+            title = { Text("Delete $deleteTargetLabel?") },
             text = {
-                Text("Are you sure you want to delete this workout from ${formatDateTime(deleteTarget.startedAtMillis)}? This cannot be undone.")
+                Text("Are you sure you want to delete this $deleteTargetLabel from ${formatDateTime(deleteTargetTime)}? This cannot be undone.")
             },
             confirmButton = {
                 TextButton(onClick = onConfirmDelete) {
@@ -180,7 +240,9 @@ fun HistoryScreen(
         )
     }
 
-    val saveTemplateWorkout = uiState.workouts.firstOrNull { it.id == uiState.saveTemplateWorkoutId }
+    val saveTemplateWorkout = uiState.historyItems
+        .mapNotNull { (it as? HistoryItem.Standard)?.workout }
+        .firstOrNull { it.id == uiState.saveTemplateWorkoutId }
     if (saveTemplateWorkout != null) {
         AlertDialog(
             onDismissRequest = onCancelSaveTemplate,
