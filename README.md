@@ -35,17 +35,24 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Select an existing template.
   - Create, edit, and delete templates.
 - **NEW: Statistics view (`Stats`):**
+  - Date-range selector for all-time, 30-day, and 90-day views
   - **Overall workout statistics:**
     - Total workouts completed
     - Average and maximum workout duration
     - Average and maximum weight per workout (weighted entries only, bodyweight entries excluded from avg)
     - Average, min, and max sets per workout
     - Average, min, and max unique moves per workout
+  - **Activity and volume insights:**
+    - Days since the last completed workout
+    - Average gap between completed workouts
+    - Total training volume and average training volume per workout
+    - Top moves by total training volume
   - **Per-move statistics** (moved from History):
     - Workouts using the move
     - Total reps
     - Heaviest weighted set (`weight > 0`)
     - Greatest per-set load (`reps * weight`, `weight > 0`)
+     - Total training volume (`reps * weight`, weighted entries only)
     - Bodyweight entry count (`weight = 0`), excluded from max-load metrics
     - Line graph (Vico) for reps, set index, and weight history per move
 - **NEW: Settings view (`Settings`)**

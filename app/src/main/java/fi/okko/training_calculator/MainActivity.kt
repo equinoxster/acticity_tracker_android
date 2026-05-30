@@ -253,6 +253,7 @@ private fun TrainingTrackerApp() {
                     StatsScreen(
                         uiState = statsViewModel.uiState,
                         onRefresh = statsViewModel::refreshStats,
+                        onDateRangeChanged = statsViewModel::onDateRangeChanged,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

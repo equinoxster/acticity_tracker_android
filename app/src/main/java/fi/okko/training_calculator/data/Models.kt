@@ -8,6 +8,21 @@ enum class MovementGroup {
     LEGS, PUSH, PULL
 }
 
+enum class DateRange(val label: String, val daysBack: Long?) {
+    ALL_TIME("All time", null),
+    LAST_30_DAYS("Last 30 days", 30L),
+    LAST_90_DAYS("Last 90 days", 90L);
+
+    fun startMillis(nowMillis: Long): Long? {
+        val days = daysBack ?: return null
+        return nowMillis - days * DAY_MILLIS
+    }
+
+    private companion object {
+        const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+    }
+}
+
 data class MoveComposition(
     val upperPercentage: Double,
     val lowerPercentage: Double,
@@ -79,7 +94,8 @@ data class MoveStats(
     val totalReps: Int,
     val heaviestWeight: Double?,
     val maxLoadPerSet: Double?,
-    val bodyweightEntryCount: Int
+    val bodyweightEntryCount: Int,
+    val totalVolume: Double
 )
 
 data class MoveTrendPoint(
@@ -120,6 +136,10 @@ data class WorkoutStats(
     val avgUniqueMoves: Double,
     val minUniqueMoves: Int,
     val maxUniqueMoves: Int,
-    val avgComposition: MoveComposition? = null
+    val avgComposition: MoveComposition? = null,
+    val totalTrainingVolume: Double,
+    val avgTrainingVolumePerWorkout: Double,
+    val daysSinceLastWorkout: Int?,
+    val avgDaysBetweenWorkouts: Double?
 )
 

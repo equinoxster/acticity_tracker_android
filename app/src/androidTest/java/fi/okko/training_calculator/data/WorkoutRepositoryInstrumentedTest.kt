@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.data
 
+import android.content.ContentValues
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -15,14 +16,15 @@ class WorkoutRepositoryInstrumentedTest {
 
     private lateinit var moveRepository: MoveRepository
     private lateinit var workoutRepository: WorkoutRepository
+    private lateinit var dbHelper: TrainingDbHelper
 
     @Before
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         context.deleteDatabase(DB_NAME)
-        val helper = TrainingDbHelper(context)
-        moveRepository = MoveRepository(helper)
-        workoutRepository = WorkoutRepository(helper)
+        dbHelper = TrainingDbHelper(context)
+        moveRepository = MoveRepository(dbHelper)
+        workoutRepository = WorkoutRepository(dbHelper)
     }
 
     @Test
@@ -50,6 +52,7 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(25.0, curls?.heaviestWeight ?: 0.0, 0.0001)
         assertEquals(200.0, curls?.maxLoadPerSet ?: 0.0, 0.0001)
         assertEquals(0, curls?.bodyweightEntryCount)
+        assertEquals(500.0, curls?.totalVolume ?: 0.0, 0.0001)
 
         val pushups = statsByName["Push-up"]
         assertNotNull(pushups)
@@ -58,6 +61,69 @@ class WorkoutRepositoryInstrumentedTest {
         assertNull(pushups?.heaviestWeight)
         assertNull(pushups?.maxLoadPerSet)
         assertEquals(2, pushups?.bodyweightEntryCount)
+        assertEquals(0.0, pushups?.totalVolume ?: 0.0, 0.0001)
+    }
+
+    @Test
+    fun workout_stats_respect_date_ranges_and_track_training_volume() {
+        val benchId = createMove("Bench Press")
+        val squatId = createMove("Squat")
+        val pullupId = createMove("Pull-up")
+
+        val now = System.currentTimeMillis()
+        val dayMillis = 24L * 60L * 60L * 1000L
+        val hourMillis = 60L * 60L * 1000L
+
+        val workout1End = now - 40L * dayMillis
+        val workout1Start = workout1End - hourMillis
+        val workout1 = workoutRepository.startWorkout(startedAtMillis = workout1Start)
+        workoutRepository.addWorkoutEntry(workout1, benchId, reps = 10, weight = 20.0)
+        workoutRepository.addWorkoutEntry(workout1, squatId, reps = 5, weight = 100.0)
+        workoutRepository.endWorkout(workout1)
+        updateWorkoutTimes(workout1, workout1Start, workout1End)
+
+        val workout2End = now - 10L * dayMillis
+        val workout2Start = workout2End - hourMillis
+        val workout2 = workoutRepository.startWorkout(startedAtMillis = workout2Start)
+        workoutRepository.addWorkoutEntry(workout2, benchId, reps = 8, weight = 25.0)
+        workoutRepository.addWorkoutEntry(workout2, pullupId, reps = 12, weight = 0.0)
+        workoutRepository.endWorkout(workout2)
+        updateWorkoutTimes(workout2, workout2Start, workout2End)
+
+        val workout3End = now - 2L * dayMillis
+        val workout3Start = workout3End - hourMillis
+        val workout3 = workoutRepository.startWorkout(startedAtMillis = workout3Start)
+        workoutRepository.addWorkoutEntry(workout3, squatId, reps = 6, weight = 110.0)
+        workoutRepository.addWorkoutEntry(workout3, benchId, reps = 6, weight = 20.0)
+        workoutRepository.endWorkout(workout3)
+        updateWorkoutTimes(workout3, workout3Start, workout3End)
+
+        val allTimeStats = workoutRepository.getWorkoutStats()
+        val last30Stats = workoutRepository.getWorkoutStats(DateRange.LAST_30_DAYS)
+
+        assertNotNull(allTimeStats)
+        assertEquals(3, allTimeStats?.totalWorkouts)
+        assertEquals(2, allTimeStats?.daysSinceLastWorkout)
+        assertEquals(19.0, allTimeStats?.avgDaysBetweenWorkouts ?: 0.0, 0.0001)
+        assertEquals(1_680.0, allTimeStats?.totalTrainingVolume ?: 0.0, 0.0001)
+        assertEquals(560.0, allTimeStats?.avgTrainingVolumePerWorkout ?: 0.0, 0.0001)
+
+        assertNotNull(last30Stats)
+        assertEquals(2, last30Stats?.totalWorkouts)
+        assertEquals(2, last30Stats?.daysSinceLastWorkout)
+        assertEquals(8.0, last30Stats?.avgDaysBetweenWorkouts ?: 0.0, 0.0001)
+        assertEquals(980.0, last30Stats?.totalTrainingVolume ?: 0.0, 0.0001)
+        assertEquals(490.0, last30Stats?.avgTrainingVolumePerWorkout ?: 0.0, 0.0001)
+
+        val allTimeMoveStats = workoutRepository.getMoveStats().associateBy { it.moveName }
+        assertEquals(520.0, allTimeMoveStats["Bench Press"]?.totalVolume ?: 0.0, 0.0001)
+        assertEquals(1_160.0, allTimeMoveStats["Squat"]?.totalVolume ?: 0.0, 0.0001)
+        assertEquals(0.0, allTimeMoveStats["Pull-up"]?.totalVolume ?: 0.0, 0.0001)
+
+        val last30MoveStats = workoutRepository.getMoveStats(DateRange.LAST_30_DAYS).associateBy { it.moveName }
+        assertEquals(320.0, last30MoveStats["Bench Press"]?.totalVolume ?: 0.0, 0.0001)
+        assertEquals(660.0, last30MoveStats["Squat"]?.totalVolume ?: 0.0, 0.0001)
+        assertEquals(0.0, last30MoveStats["Pull-up"]?.totalVolume ?: 0.0, 0.0001)
     }
 
     @Test
@@ -161,6 +227,19 @@ class WorkoutRepositoryInstrumentedTest {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)
         return moveRepository.getMoves(includeDisabled = true).first { it.name == name }.id
+    }
+
+    private fun updateWorkoutTimes(workoutId: Long, startedAtMillis: Long, endedAtMillis: Long) {
+        dbHelper.writableDatabase.update(
+            "workouts",
+            ContentValues().apply {
+                put("started_at", startedAtMillis)
+                put("ended_at", endedAtMillis)
+                put("duration_seconds", ((endedAtMillis - startedAtMillis) / 1000L).coerceAtLeast(0L))
+            },
+            "id = ?",
+            arrayOf(workoutId.toString())
+        )
     }
 
     companion object {

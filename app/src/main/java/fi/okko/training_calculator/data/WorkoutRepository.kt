@@ -178,56 +178,70 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    fun getMoveStats(): List<MoveStats> {
+    fun getMoveStats(dateRange: DateRange = DateRange.ALL_TIME): List<MoveStats> {
         val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
         db.rawQuery(
             """
+            WITH filtered_workouts AS (
+                SELECT id
+                FROM workouts w
+                WHERE w.ended_at IS NOT NULL$rangeClause
+            )
             SELECT m.id,
                    m.name,
                    COALESCE((
                        SELECT COUNT(DISTINCT ws.workout_id)
                        FROM workout_sets ws
-                       INNER JOIN workouts w ON w.id = ws.workout_id
-                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id
                    ), 0) AS workout_use_count,
                    COALESCE((
                        SELECT SUM(we.reps)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                       INNER JOIN workouts w ON w.id = ws.workout_id
-                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id
                    ), 0) AS total_reps,
                    (
                        SELECT MAX(we.weight)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                       INNER JOIN workouts w ON w.id = ws.workout_id
-                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight > 0
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id AND we.weight > 0
                    ) AS heaviest_weight,
                    (
                        SELECT MAX(we.reps * we.weight)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                       INNER JOIN workouts w ON w.id = ws.workout_id
-                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight > 0
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id AND we.weight > 0
                    ) AS max_load,
                    COALESCE((
                        SELECT COUNT(*)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                       INNER JOIN workouts w ON w.id = ws.workout_id
-                       WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL AND we.weight = 0
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id AND we.weight = 0
                    ), 0) AS bodyweight_entry_count
+                   ,COALESCE((
+                        SELECT SUM(CASE WHEN we.weight > 0 THEN we.reps * we.weight ELSE 0 END)
+                        FROM workout_entries we
+                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id
+                    ), 0) AS total_volume
             FROM moves m
             WHERE EXISTS(
                SELECT 1
                FROM workout_sets ws
-               INNER JOIN workouts w ON w.id = ws.workout_id
-               WHERE ws.move_id = m.id AND w.ended_at IS NOT NULL
+                INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                WHERE ws.move_id = m.id
             )
             ORDER BY m.name COLLATE NOCASE ASC
             """.trimIndent(),
-            null
+            rangeArgs
         ).use { cursor ->
             val stats = mutableListOf<MoveStats>()
             while (cursor.moveToNext()) {
@@ -240,25 +254,28 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     totalReps = cursor.getInt(3),
                     heaviestWeight = heaviestWeight,
                     maxLoadPerSet = maxLoad,
-                    bodyweightEntryCount = cursor.getInt(6)
+                    bodyweightEntryCount = cursor.getInt(6),
+                    totalVolume = cursor.getDouble(7)
                 )
             }
             return stats
         }
     }
 
-    fun getMoveTrendPoints(): List<MoveTrendPoint> {
+    fun getMoveTrendPoints(dateRange: DateRange = DateRange.ALL_TIME): List<MoveTrendPoint> {
         val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
         db.rawQuery(
             """
             SELECT ws.move_id, we.performed_at, ws.set_index, we.reps, we.weight
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
-            WHERE w.ended_at IS NOT NULL
+            WHERE w.ended_at IS NOT NULL$rangeClause
             ORDER BY ws.move_id ASC, we.performed_at ASC, we.id ASC
             """.trimIndent(),
-            null
+            rangeArgs
         ).use { cursor ->
             val points = mutableListOf<MoveTrendPoint>()
             while (cursor.moveToNext()) {
@@ -423,8 +440,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             val conflictingId = findTemplateIdByName(db, name)
             val hasConflict = conflictingId != null && conflictingId != templateId
             if (hasConflict && !overwriteOnNameConflict) {
-                val conflictName = getTemplateName(db, conflictingId!!)
-                return TemplateUpsertResult.NameConflict(conflictingId, conflictName ?: name)
+                val conflictId = requireNotNull(conflictingId)
+                val conflictName = getTemplateName(db, conflictId)
+                return TemplateUpsertResult.NameConflict(conflictId, conflictName ?: name)
             }
 
             val targetTemplateId = when {
@@ -438,7 +456,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         }
                     )
                 }
-                hasConflict -> conflictingId!!
+                hasConflict -> requireNotNull(conflictingId)
                 else -> templateId!!
             }
 
@@ -471,7 +489,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
 
-            if (templateId != null && templateId != targetTemplateId) {
+            if (shouldDeleteOriginalTemplate(templateId, conflictingId)) {
                 db.delete("workout_templates", "id = ?", arrayOf(templateId.toString()))
             }
 
@@ -495,8 +513,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return deleted > 0
     }
 
-    fun getWorkoutStats(): WorkoutStats? {
+    fun getWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): WorkoutStats? {
         val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val dayMillis = 24L * 60L * 60L * 1000L
+        val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
 
         // Calculate overall composition
         var avgComposition: MoveComposition? = null
@@ -520,11 +541,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 FROM workouts w
                 INNER JOIN workout_sets ws ON ws.workout_id = w.id
                 INNER JOIN moves m ON m.id = ws.move_id
-                WHERE w.ended_at IS NOT NULL
+                        WHERE w.ended_at IS NOT NULL$rangeClause
                 GROUP BY w.id
             )
             """.trimIndent(),
-            null
+                    rangeArgs
         ).use { cursor ->
             if (cursor.moveToFirst()) {
                 if (!cursor.isNull(0)) {
@@ -541,34 +562,57 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
         db.rawQuery(
             """
-            SELECT COUNT(w.id) AS total_workouts,
-                   COALESCE(AVG(w.duration_seconds), 0) AS avg_duration,
-                   COALESCE(MAX(w.duration_seconds), 0) AS max_duration,
-                   COALESCE(AVG(CASE WHEN we.weight > 0 THEN we.weight ELSE NULL END), NULL) AS avg_weight,
-                   COALESCE(MAX(CASE WHEN we.weight > 0 THEN we.weight ELSE NULL END), NULL) AS max_weight,
-                   COALESCE(AVG(set_counts.count), 0) AS avg_sets,
-                   COALESCE(MAX(set_counts.count), 0) AS max_sets,
-                   COALESCE(MIN(set_counts.count), 0) AS min_sets,
-                   COALESCE(AVG(move_counts.count), 0) AS avg_unique_moves,
-                   COALESCE(MIN(move_counts.count), 0) AS min_unique_moves,
-                   COALESCE(MAX(move_counts.count), 0) AS max_unique_moves
-            FROM workouts w
-            LEFT JOIN workout_entries we ON we.workout_set_id IN (
-                SELECT id FROM workout_sets WHERE workout_id = w.id
+            SELECT COUNT(*) AS total_workouts,
+                   COALESCE(AVG(duration_seconds), 0) AS avg_duration,
+                   COALESCE(MAX(duration_seconds), 0) AS max_duration,
+                   AVG(avg_weight_per_workout) AS avg_weight,
+                   MAX(max_weight_per_workout) AS max_weight,
+                   COALESCE(AVG(set_count), 0) AS avg_sets,
+                   COALESCE(MAX(set_count), 0) AS max_sets,
+                   COALESCE(MIN(set_count), 0) AS min_sets,
+                   COALESCE(AVG(move_count), 0) AS avg_unique_moves,
+                   COALESCE(MIN(move_count), 0) AS min_unique_moves,
+                   COALESCE(MAX(move_count), 0) AS max_unique_moves,
+                   COALESCE(SUM(total_volume), 0) AS total_training_volume,
+                   COALESCE(AVG(total_volume), 0) AS avg_training_volume_per_workout,
+                   MAX(ended_at) AS last_workout_at
+            FROM (
+                SELECT w.id,
+                       w.duration_seconds,
+                       w.ended_at,
+                       COALESCE(set_counts.set_count, 0) AS set_count,
+                       COALESCE(set_counts.move_count, 0) AS move_count,
+                       weight_stats.avg_weight_per_workout,
+                       weight_stats.max_weight_per_workout,
+                       COALESCE(volume_stats.total_volume, 0) AS total_volume
+                FROM workouts w
+                LEFT JOIN (
+                    SELECT ws.workout_id,
+                           COUNT(*) AS set_count,
+                           COUNT(DISTINCT ws.move_id) AS move_count
+                    FROM workout_sets ws
+                    GROUP BY ws.workout_id
+                ) set_counts ON set_counts.workout_id = w.id
+                LEFT JOIN (
+                    SELECT ws.workout_id,
+                           AVG(we.weight) AS avg_weight_per_workout,
+                           MAX(we.weight) AS max_weight_per_workout
+                    FROM workout_entries we
+                    INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    WHERE we.weight > 0
+                    GROUP BY ws.workout_id
+                ) weight_stats ON weight_stats.workout_id = w.id
+                LEFT JOIN (
+                    SELECT ws.workout_id,
+                           SUM(CASE WHEN we.weight > 0 THEN we.reps * we.weight ELSE 0 END) AS total_volume
+                    FROM workout_entries we
+                    INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    GROUP BY ws.workout_id
+                ) volume_stats ON volume_stats.workout_id = w.id
+                WHERE w.ended_at IS NOT NULL$rangeClause
             )
-            LEFT JOIN (
-                SELECT ws.workout_id, COUNT(*) as count
-                FROM workout_sets ws
-                GROUP BY ws.workout_id
-            ) set_counts ON set_counts.workout_id = w.id
-            LEFT JOIN (
-                SELECT ws.workout_id, COUNT(DISTINCT ws.move_id) as count
-                FROM workout_sets ws
-                GROUP BY ws.workout_id
-            ) move_counts ON move_counts.workout_id = w.id
-            WHERE w.ended_at IS NOT NULL
             """.trimIndent(),
-            null
+            rangeArgs
         ).use { cursor ->
             if (cursor.moveToFirst()) {
                 val totalWorkouts = cursor.getInt(0)
@@ -576,6 +620,35 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
                 val avgWeight = if (cursor.isNull(3)) null else cursor.getDouble(3)
                 val maxWeight = if (cursor.isNull(4)) null else cursor.getDouble(4)
+                val totalTrainingVolume = cursor.getDouble(11)
+                val avgTrainingVolumePerWorkout = cursor.getDouble(12)
+                val lastWorkoutAt = if (cursor.isNull(13)) null else cursor.getLong(13)
+
+                val workoutEndTimes = mutableListOf<Long>()
+                db.rawQuery(
+                    """
+                    SELECT ended_at
+                    FROM workouts
+                    WHERE ended_at IS NOT NULL$rangeClause
+                    ORDER BY ended_at ASC
+                    """.trimIndent(),
+                    rangeArgs
+                ).use { endedCursor ->
+                    while (endedCursor.moveToNext()) {
+                        workoutEndTimes += endedCursor.getLong(0)
+                    }
+                }
+
+                val daysSinceLastWorkout = lastWorkoutAt?.let {
+                    ((nowMillis - it).coerceAtLeast(0L) / dayMillis).toInt()
+                }
+                val avgDaysBetweenWorkouts = if (workoutEndTimes.size >= 2) {
+                    workoutEndTimes.zipWithNext { previous, next ->
+                        (next - previous).coerceAtLeast(0L).toDouble() / dayMillis
+                    }.average()
+                } else {
+                    null
+                }
 
                 return WorkoutStats(
                     totalWorkouts = totalWorkouts,
@@ -589,7 +662,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     avgUniqueMoves = cursor.getDouble(8),
                     minUniqueMoves = cursor.getInt(9),
                     maxUniqueMoves = cursor.getInt(10),
-                    avgComposition = avgComposition
+                    avgComposition = avgComposition,
+                    totalTrainingVolume = totalTrainingVolume,
+                    avgTrainingVolumePerWorkout = avgTrainingVolumePerWorkout,
+                    daysSinceLastWorkout = daysSinceLastWorkout,
+                    avgDaysBetweenWorkouts = avgDaysBetweenWorkouts
                 )
             }
             return null
@@ -649,5 +726,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getString(0) else null
         }
+    }
+
+    private fun dateRangeSql(dateRange: DateRange, nowMillis: Long): Pair<String, Array<String>> {
+        val startMillis = dateRange.startMillis(nowMillis) ?: return "" to emptyArray<String>()
+        return " AND w.ended_at >= ?" to arrayOf(startMillis.toString())
+    }
+
+    private fun shouldDeleteOriginalTemplate(templateId: Long?, conflictingId: Long?): Boolean {
+        return templateId != null && conflictingId != null && templateId != conflictingId
     }
 }

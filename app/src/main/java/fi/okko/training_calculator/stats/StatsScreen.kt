@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
@@ -43,6 +44,7 @@ private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
 fun StatsScreen(
     uiState: StatsUiState,
     onRefresh: () -> Unit,
+    onDateRangeChanged: (DateRange) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -56,6 +58,12 @@ fun StatsScreen(
                 Text("Refresh")
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        DateRangeSelector(
+            selectedDateRange = uiState.selectedDateRange,
+            onDateRangeChanged = onDateRangeChanged
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -83,7 +91,16 @@ fun StatsScreen(
         ) {
             if (uiState.workoutStats != null) {
                 item {
-                    WorkoutStatsCard(stats = uiState.workoutStats)
+                    WorkoutStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
+                }
+                item {
+                    ActivityStatsCard(stats = uiState.workoutStats, selectedDateRange = uiState.selectedDateRange)
+                }
+            }
+
+            if (uiState.moveStats.isNotEmpty()) {
+                item {
+                    TopVolumeMovesCard(moveStats = uiState.moveStats, selectedDateRange = uiState.selectedDateRange)
                 }
             }
 
@@ -104,21 +121,40 @@ fun StatsScreen(
 }
 
 @Composable
-private fun WorkoutStatsCard(stats: WorkoutStats) {
+private fun DateRangeSelector(
+    selectedDateRange: DateRange,
+    onDateRangeChanged: (DateRange) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DateRange.values().forEach { range ->
+            val selected = range == selectedDateRange
+            TextButton(onClick = { onDateRangeChanged(range) }) {
+                Text(
+                    range.label,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutStatsCard(stats: WorkoutStats, selectedDateRange: DateRange) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text("Overall Workout Statistics", fontWeight = FontWeight.SemiBold)
+            Text("Workout Statistics", fontWeight = FontWeight.SemiBold)
+            Text("Showing: ${selectedDateRange.label}", style = MaterialTheme.typography.bodySmall)
             Text("Total workouts: ${stats.totalWorkouts}")
             Text("Avg duration: ${formatDuration(stats.avgDurationSeconds)}")
             Text("Max duration: ${formatDuration(stats.maxDurationSeconds)}")
             Text(
-                "Avg weight per workout: ${stats.avgWeightPerWorkout?.let { String.format(Locale.US, "%.2f kg", it) } ?: "No weighted entries"}"
+                "Avg weight per workout: ${stats.avgWeightPerWorkout?.let { formatWeight(it) } ?: "No weighted entries"}"
             )
             Text(
-                "Max weight per workout: ${stats.maxWeightPerWorkout?.let { String.format(Locale.US, "%.2f kg", it) } ?: "No weighted entries"}"
+                "Max weight per workout: ${stats.maxWeightPerWorkout?.let { formatWeight(it) } ?: "No weighted entries"}"
             )
             Text(
                 "Avg sets per workout: ${String.format(Locale.US, "%.2f", stats.avgSetsPerWorkout)}"
@@ -147,6 +183,47 @@ private fun WorkoutStatsCard(stats: WorkoutStats) {
 }
 
 @Composable
+private fun ActivityStatsCard(stats: WorkoutStats, selectedDateRange: DateRange) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Activity & Volume", fontWeight = FontWeight.SemiBold)
+            Text("Range: ${selectedDateRange.label}", style = MaterialTheme.typography.bodySmall)
+            Text("Completed workouts: ${stats.totalWorkouts}")
+            Text("Average gap between workouts: ${stats.avgDaysBetweenWorkouts?.let { String.format(Locale.US, "%.1f days", it) } ?: "Not enough data"}")
+            Text("Days since last workout: ${formatDaysAgo(stats.daysSinceLastWorkout)}")
+            Text("Total training volume: ${formatVolume(stats.totalTrainingVolume)}")
+            Text("Avg training volume per workout: ${formatVolume(stats.avgTrainingVolumePerWorkout)}")
+        }
+    }
+}
+
+@Composable
+private fun TopVolumeMovesCard(moveStats: List<MoveStats>, selectedDateRange: DateRange) {
+    val topMoves = remember(moveStats) {
+        moveStats.sortedByDescending { it.totalVolume }.take(3)
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Top Moves by Volume", fontWeight = FontWeight.SemiBold)
+            Text("Range: ${selectedDateRange.label}", style = MaterialTheme.typography.bodySmall)
+            topMoves.forEachIndexed { index, stat ->
+                Text(
+                    "${index + 1}. ${stat.moveName} — ${formatVolume(stat.totalVolume)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MoveStatCard(
     stat: MoveStats,
     trendPoints: List<MoveTrendPoint>
@@ -159,11 +236,12 @@ private fun MoveStatCard(
             Text(stat.moveName, fontWeight = FontWeight.SemiBold)
             Text("Used in workouts: ${stat.usedInWorkoutsCount}")
             Text("Total reps: ${stat.totalReps}")
+            Text("Total volume: ${formatVolume(stat.totalVolume)}")
             Text(
-                "Heaviest weight: ${stat.heaviestWeight?.let { "$it kg" } ?: "No weighted entries"}"
+                "Heaviest weight: ${stat.heaviestWeight?.let { formatWeight(it) } ?: "No weighted entries"}"
             )
             Text(
-                "Max load per set (reps x weight): ${stat.maxLoadPerSet?.let { "$it" } ?: "No weighted entries"}"
+                "Max load per set (reps x weight): ${stat.maxLoadPerSet?.let { formatVolume(it) } ?: "No weighted entries"}"
             )
             if (stat.bodyweightEntryCount > 0) {
                 Text(
@@ -215,6 +293,17 @@ private fun MoveTrendChart(points: List<MoveTrendPoint>) {
             .fillMaxWidth()
             .height(180.dp)
     )
+}
+
+private fun formatWeight(value: Double): String = String.format(Locale.US, "%.2f kg", value)
+
+private fun formatVolume(value: Double): String = String.format(Locale.US, "%.1f kg", value)
+
+private fun formatDaysAgo(days: Int?): String = when (days) {
+    null -> "Unknown"
+    0 -> "Today"
+    1 -> "1 day ago"
+    else -> "$days days ago"
 }
 
 
