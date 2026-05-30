@@ -264,6 +264,7 @@ private fun TrainingTrackerApp() {
                         onExportBackup = settingsViewModel::exportBackup,
                         onImportBackup = settingsViewModel::importBackup,
                         onSmbUsernameChanged = settingsViewModel::onSmbUsernameChanged,
+                        onSmbHostChanged = settingsViewModel::onSmbHostChanged,
                         onSmbFolderNameChanged = settingsViewModel::onSmbFolderNameChanged,
                         onSmbPasswordChanged = settingsViewModel::onSmbPasswordChanged,
                         onSyncToNetwork = settingsViewModel::syncToNetwork,

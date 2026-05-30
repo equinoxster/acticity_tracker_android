@@ -8,10 +8,14 @@ import org.junit.Test
 class SmbSyncServiceTest {
 
     @Test
-    fun build_smb_url_uses_fixed_host_and_user_inputs() {
-        val url = SmbSyncService.buildSmbUrl(username = "workoutTr", folderName = "Workout_Tracker")
+    fun build_smb_url_uses_host_and_user_inputs() {
+        val url = SmbSyncService.buildSmbUrl(
+            username = "workoutTr",
+            host = "backup.local",
+            folderName = "Workout_Tracker"
+        )
 
-        assertEquals("smb://workoutTr@kotinasse.local/Workout_Tracker/", url)
+        assertEquals("smb://workoutTr@backup.local/Workout_Tracker/", url)
     }
 
     @Test
@@ -37,7 +41,7 @@ class SmbSyncServiceTest {
     @Test
     fun parse_smb_url_requires_smb_scheme() {
         assertThrows(IllegalArgumentException::class.java) {
-            SmbSyncService.parseSmbUrl("https://workoutTr@kotinasse.local/Workout_Tracker/")
+            SmbSyncService.parseSmbUrl("https://workoutTr@${SmbSyncService.DEFAULT_SMB_HOST}/Workout_Tracker/")
         }
     }
 

@@ -53,6 +53,7 @@ class SmbSyncService(
 
     fun syncBackupXml(
         username: String,
+        host: String,
         folderName: String,
         password: String
     ): NetworkSyncResult {
@@ -66,6 +67,12 @@ class SmbSyncService(
             return NetworkSyncResult.Failure(
                 reason = SyncFailureReason.OTHER,
                 message = "SMB folder name is required."
+            )
+        }
+        if (host.isBlank()) {
+            return NetworkSyncResult.Failure(
+                reason = SyncFailureReason.DNS,
+                message = "SMB host is required."
             )
         }
         if (password.isBlank()) {
@@ -83,7 +90,13 @@ class SmbSyncService(
             )
         }
 
-        val smbUrl = parseSmbUrl(buildSmbUrl(username = username.trim(), folderName = folderName.trim()))
+        val smbUrl = parseSmbUrl(
+            buildSmbUrl(
+                username = username.trim(),
+                host = host.trim(),
+                folderName = folderName.trim()
+            )
+        )
         val fileName = buildBackupFileName(syncTimestamp)
         val remoteFilePath = if (smbUrl.folderPath.isBlank()) {
             fileName
@@ -222,14 +235,15 @@ class SmbSyncService(
     }
 
     companion object {
-        const val FIXED_SMB_HOST = "kotinasse.local"
+        const val DEFAULT_SMB_HOST = "kotinasse.local"
         private const val MAX_BACKUP_FILE_COUNT = 3
         private val BACKUP_FILE_REGEX = Regex("^training_tracker_backup_\\d{8}_\\d{6}\\.xml$")
 
-        fun buildSmbUrl(username: String, folderName: String): String {
+        fun buildSmbUrl(username: String, host: String, folderName: String): String {
             val cleanUsername = username.trim()
+            val cleanHost = host.trim()
             val cleanFolderName = folderName.trim().trim('/').replace('\\', '/')
-            return "smb://$cleanUsername@$FIXED_SMB_HOST/$cleanFolderName/"
+            return "smb://$cleanUsername@$cleanHost/$cleanFolderName/"
         }
 
         fun parseSmbUrl(rawUrl: String): ParsedSmbUrl {

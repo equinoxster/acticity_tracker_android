@@ -37,6 +37,7 @@ fun SettingsScreen(
     onExportBackup: (android.net.Uri) -> Unit,
     onImportBackup: (android.net.Uri) -> Unit,
     onSmbUsernameChanged: (String) -> Unit,
+    onSmbHostChanged: (String) -> Unit,
     onSmbFolderNameChanged: (String) -> Unit,
     onSmbPasswordChanged: (String) -> Unit,
     onSyncToNetwork: () -> Unit,
@@ -105,6 +106,23 @@ fun SettingsScreen(
                 if (uiState.smbUsernameError != null) {
                     Text(
                         text = uiState.smbUsernameError,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                OutlinedTextField(
+                    value = uiState.smbHost,
+                    onValueChange = onSmbHostChanged,
+                    label = { Text("SMB host") },
+                    singleLine = true,
+                    isError = uiState.smbHostError != null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (uiState.smbHostError != null) {
+                    Text(
+                        text = uiState.smbHostError,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -255,7 +273,7 @@ fun SettingsScreen(
                 onDismissRequest = { showResetSyncConfirmation = false },
                 title = { Text("Reset sync credentials?") },
                 text = {
-                    Text("This clears the saved SMB username, folder name, and password from this device.")
+                    Text("This clears the saved SMB username, host, folder name, and password from this device.")
                 },
                 confirmButton = {
                     TextButton(

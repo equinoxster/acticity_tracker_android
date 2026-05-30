@@ -23,6 +23,8 @@ data class SettingsUiState(
     val showSyncRetry: Boolean = false,
     val smbUsername: String = "",
     val smbUsernameError: String? = null,
+    val smbHost: String = "",
+    val smbHostError: String? = null,
     val smbFolderName: String = "",
     val smbFolderNameError: String? = null,
     val smbPassword: String = "",
@@ -43,11 +45,13 @@ class SettingsViewModel(
     var uiState by mutableStateOf(
         SettingsUiState(
             smbUsername = syncSettingsStore.getSmbUsername(),
+            smbHost = syncSettingsStore.getSmbHost(),
             smbFolderName = syncSettingsStore.getSmbFolderName(),
             smbPassword = syncSettingsStore.getSmbPassword(),
             lastSuccessfulSyncAt = syncSettingsStore.getLastSuccessfulSyncAt(),
             syncTargetUrl = SmbSyncService.buildSmbUrl(
                 username = syncSettingsStore.getSmbUsername(),
+                host = syncSettingsStore.getSmbHost(),
                 folderName = syncSettingsStore.getSmbFolderName()
             ),
             hasMoves = moveRepository.getMoveCount() > 0
@@ -62,6 +66,20 @@ class SettingsViewModel(
             smbUsernameError = null,
             syncTargetUrl = SmbSyncService.buildSmbUrl(
                 username = username,
+                host = uiState.smbHost,
+                folderName = uiState.smbFolderName
+            )
+        )
+    }
+
+    fun onSmbHostChanged(host: String) {
+        syncSettingsStore.setSmbHost(host)
+        uiState = uiState.copy(
+            smbHost = host,
+            smbHostError = null,
+            syncTargetUrl = SmbSyncService.buildSmbUrl(
+                username = uiState.smbUsername,
+                host = host,
                 folderName = uiState.smbFolderName
             )
         )
@@ -74,6 +92,7 @@ class SettingsViewModel(
             smbFolderNameError = null,
             syncTargetUrl = SmbSyncService.buildSmbUrl(
                 username = uiState.smbUsername,
+                host = uiState.smbHost,
                 folderName = folderName
             )
         )
@@ -142,14 +161,20 @@ class SettingsViewModel(
         syncSettingsStore.clearSyncCredentials()
         uiState = uiState.copy(
             smbUsername = "",
+            smbHost = syncSettingsStore.getSmbHost(),
             smbFolderName = "",
             smbPassword = "",
             smbUsernameError = null,
+            smbHostError = null,
             smbFolderNameError = null,
             smbPasswordError = null,
             syncWarningMessage = null,
             showSyncRetry = false,
-            syncTargetUrl = "",
+            syncTargetUrl = SmbSyncService.buildSmbUrl(
+                username = "",
+                host = syncSettingsStore.getSmbHost(),
+                folderName = ""
+            ),
             statusMessage = "Sync credentials cleared."
         )
     }
@@ -187,15 +212,17 @@ class SettingsViewModel(
 
     private suspend fun performSync(isAutomatic: Boolean) {
         val username = uiState.smbUsername.trim()
+        val host = uiState.smbHost.trim()
         val folderName = uiState.smbFolderName.trim()
         val password = uiState.smbPassword
-        if (username.isBlank() || folderName.isBlank() || password.isBlank()) {
+        if (username.isBlank() || host.isBlank() || folderName.isBlank() || password.isBlank()) {
             uiState = uiState.copy(
                 smbUsernameError = if (username.isBlank()) "Username is required for network sync." else null,
+                smbHostError = if (host.isBlank()) "Host is required for network sync." else null,
                 smbFolderNameError = if (folderName.isBlank()) "Folder name is required for network sync." else null,
                 smbPasswordError = if (password.isBlank()) "Password is required for network sync." else null,
                 syncWarningMessage = if (isAutomatic) {
-                    "Auto-sync skipped: SMB username, folder name, or password is missing."
+                    "Auto-sync skipped: SMB username, host, folder name, or password is missing."
                 } else {
                     null
                 },
@@ -207,6 +234,7 @@ class SettingsViewModel(
         val syncResult = withContext(Dispatchers.IO) {
             smbSyncService.syncBackupXml(
                 username = username,
+                host = host,
                 folderName = folderName,
                 password = password
             )
