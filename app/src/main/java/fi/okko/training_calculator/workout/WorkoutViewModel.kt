@@ -18,6 +18,7 @@ import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
+import fi.okko.training_calculator.sync.RestApiSyncService
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,7 +108,8 @@ data class PendingHiitTemplateOverwrite(
 
 class WorkoutViewModel(
     private val moveRepository: MoveRepository,
-    private val workoutRepository: WorkoutRepository
+    private val workoutRepository: WorkoutRepository,
+    private val restApiSyncService: RestApiSyncService? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf(WorkoutUiState())
@@ -1009,6 +1011,10 @@ class WorkoutViewModel(
             withContext(Dispatchers.IO) {
                 workoutRepository.endWorkout(workoutId)
             }
+            // Upload to REST API in the background (fire-and-forget)
+            launch(Dispatchers.IO) {
+                restApiSyncService?.uploadWorkout(workoutId)
+            }
             stopTimer()
             uiState = uiState.copy(
                 activeWorkoutId = null,
@@ -1050,6 +1056,10 @@ class WorkoutViewModel(
                     endedAtMillis = endedAt,
                     phases = phases
                 )
+            }
+            // Upload to REST API in the background
+            launch(Dispatchers.IO) {
+                restApiSyncService?.uploadHiitWorkout(workoutId)
             }
             hiitPhasePlans = emptyList()
             hiitPhaseIndex = 0
@@ -1185,6 +1195,10 @@ class WorkoutViewModel(
                     endedAtMillis = endedAt,
                     phases = phases
                 )
+            }
+            // Upload to REST API in the background
+            launch(Dispatchers.IO) {
+                restApiSyncService?.uploadHiitWorkout(workoutId)
             }
             hiitPhasePlans = emptyList()
             hiitPhaseIndex = 0

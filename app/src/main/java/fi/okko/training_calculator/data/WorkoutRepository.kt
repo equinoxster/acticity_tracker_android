@@ -1261,6 +1261,307 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    // ── REST API helpers ─────────────────────────────────────────────────────────
+
+    fun getWorkoutSummaryById(workoutId: Long): WorkoutSummary? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT w.id, w.started_at, COALESCE(w.ended_at, 0), COALESCE(w.duration_seconds, 0),
+                COALESCE((SELECT COUNT(*) FROM workout_sets ws WHERE ws.workout_id = w.id), 0),
+                COALESCE((
+                    SELECT COUNT(*) FROM workout_entries we
+                    INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    WHERE ws.workout_id = w.id
+                ), 0)
+            FROM workouts w WHERE w.id = ?
+            """.trimIndent(),
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            return WorkoutSummary(
+                id = cursor.getLong(0),
+                startedAtMillis = cursor.getLong(1),
+                endedAtMillis = cursor.getLong(2),
+                durationSeconds = cursor.getLong(3),
+                moveCount = cursor.getInt(4),
+                setCount = cursor.getInt(5)
+            )
+        }
+    }
+
+    fun getHiitWorkoutSummaryById(workoutId: Long): HiitWorkoutSummary? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT h.id, h.started_at, COALESCE(h.ended_at, 0), COALESCE(h.duration_seconds, 0),
+                   COALESCE(h.warmup_seconds, 0), COALESCE(h.cooldown_seconds, 0),
+                   COALESCE(h.round_count, 0), COALESCE(h.total_activity_seconds, 0),
+                   COALESCE(h.total_rest_seconds, 0), t.name
+            FROM hiit_workouts h
+            INNER JOIN hiit_templates t ON t.id = h.template_id
+            WHERE h.id = ?
+            """.trimIndent(),
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            return HiitWorkoutSummary(
+                id = cursor.getLong(0),
+                startedAtMillis = cursor.getLong(1),
+                endedAtMillis = cursor.getLong(2),
+                durationSeconds = cursor.getLong(3),
+                warmupSeconds = cursor.getInt(4),
+                cooldownSeconds = cursor.getInt(5),
+                roundCount = cursor.getInt(6),
+                totalActivitySeconds = cursor.getInt(7),
+                totalRestSeconds = cursor.getInt(8),
+                templateName = cursor.getString(9)
+            )
+        }
+    }
+
+    fun getHiitWorkoutPhasesDetailed(workoutId: Long): List<HiitWorkoutPhaseDetail> {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT p.phase_index, p.phase_type, p.round_index, m.name, p.duration_seconds
+            FROM hiit_workout_phases p
+            LEFT JOIN moves m ON m.id = p.move_id
+            WHERE p.hiit_workout_id = ?
+            ORDER BY p.phase_index ASC
+            """.trimIndent(),
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            val phases = mutableListOf<HiitWorkoutPhaseDetail>()
+            while (cursor.moveToNext()) {
+                phases += HiitWorkoutPhaseDetail(
+                    phaseIndex = cursor.getInt(0),
+                    phaseType = try { HiitPhaseType.valueOf(cursor.getString(1)) } catch (_: Exception) { HiitPhaseType.WORK },
+                    roundIndex = if (cursor.isNull(2)) null else cursor.getInt(2),
+                    moveName = if (cursor.isNull(3)) null else cursor.getString(3),
+                    durationSeconds = cursor.getInt(4)
+                )
+            }
+            return phases
+        }
+    }
+
+    fun workoutExistsByStartedAt(startedAtMillis: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM workouts WHERE started_at = ? LIMIT 1",
+            arrayOf(startedAtMillis.toString())
+        ).use { return it.moveToFirst() }
+    }
+
+    fun hiitWorkoutExistsByStartedAt(startedAtMillis: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM hiit_workouts WHERE started_at = ? LIMIT 1",
+            arrayOf(startedAtMillis.toString())
+        ).use { return it.moveToFirst() }
+    }
+
+    fun templateExistsByName(name: String): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM workout_templates WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(name)
+        ).use { return it.moveToFirst() }
+    }
+
+    fun hiitTemplateExistsByName(name: String): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM hiit_templates WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(name)
+        ).use { return it.moveToFirst() }
+    }
+
+    /** Finds an existing HIIT template by name (case-insensitive), or creates a minimal placeholder. */
+    fun findOrCreateHiitTemplateByName(name: String): Long? {
+        if (name.isBlank()) return null
+        val db = dbHelper.writableDatabase
+        db.rawQuery(
+            "SELECT id FROM hiit_templates WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(name)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getLong(0)
+        }
+        return try {
+            db.insertOrThrow("hiit_templates", null, ContentValues().apply {
+                put("name", name)
+                put("warmup_seconds", 0)
+                put("cooldown_seconds", 0)
+                put("created_at", System.currentTimeMillis())
+            })
+        } catch (_: Exception) { null }
+    }
+
+    /** Inserts a workout with entries from remote data. Returns true on success. */
+    fun insertWorkoutFromRemote(
+        startedAt: Long,
+        endedAt: Long,
+        durationSeconds: Long,
+        entries: List<RemoteWorkoutEntry>,
+        moveIdByName: Map<String, Long>
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            val workoutId = db.insertOrThrow("workouts", null, ContentValues().apply {
+                put("started_at", startedAt)
+                put("ended_at", endedAt)
+                put("duration_seconds", durationSeconds)
+            })
+            val setIdByMoveIdx = mutableMapOf<Int, Long>()
+            entries.forEach { entry ->
+                val moveId = moveIdByName[entry.moveName.lowercase()] ?: return@forEach
+                val setId = setIdByMoveIdx.getOrPut(entry.moveIdx) {
+                    db.insertOrThrow("workout_sets", null, ContentValues().apply {
+                        put("workout_id", workoutId)
+                        put("move_id", moveId)
+                        put("move_index", entry.moveIdx)
+                    })
+                }
+                db.insertOrThrow("workout_entries", null, ContentValues().apply {
+                    put("workout_set_id", setId)
+                    put("set_no", entry.setNo)
+                    put("reps", entry.reps)
+                    put("weight", entry.weight)
+                    put("performed_at", entry.performedAt)
+                })
+            }
+            db.setTransactionSuccessful()
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Inserts a HIIT workout with phases from remote data. Returns true on success. */
+    fun insertHiitWorkoutFromRemote(
+        startedAt: Long,
+        endedAt: Long,
+        durationSeconds: Long,
+        warmupSeconds: Int,
+        cooldownSeconds: Int,
+        roundCount: Int,
+        totalActivitySeconds: Int,
+        totalRestSeconds: Int,
+        templateId: Long,
+        phases: List<RemoteHiitPhase>,
+        moveIdByName: Map<String, Long>
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            val workoutId = db.insertOrThrow("hiit_workouts", null, ContentValues().apply {
+                put("template_id", templateId)
+                put("started_at", startedAt)
+                put("ended_at", endedAt)
+                put("duration_seconds", durationSeconds)
+                put("warmup_seconds", warmupSeconds)
+                put("cooldown_seconds", cooldownSeconds)
+                put("round_count", roundCount)
+                put("total_activity_seconds", totalActivitySeconds)
+                put("total_rest_seconds", totalRestSeconds)
+            })
+            phases.forEach { phase ->
+                val moveId = phase.moveName?.let { moveIdByName[it.lowercase()] }
+                db.insertOrThrow("hiit_workout_phases", null, ContentValues().apply {
+                    put("hiit_workout_id", workoutId)
+                    put("phase_index", phase.phaseIndex)
+                    put("phase_type", phase.phaseType)
+                    if (phase.roundIndex != null) put("round_index", phase.roundIndex)
+                    if (moveId != null) put("move_id", moveId)
+                    put("duration_seconds", phase.durationSeconds)
+                })
+            }
+            db.setTransactionSuccessful()
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Inserts a workout template from remote data if the name doesn't already exist. Returns true on success. */
+    fun insertWorkoutTemplateFromRemote(
+        name: String,
+        createdAt: Long,
+        entries: List<RemoteTemplateEntry>,
+        moveIdByName: Map<String, Long>
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            val templateId = db.insertOrThrow("workout_templates", null, ContentValues().apply {
+                put("name", name)
+                put("created_at", createdAt)
+            })
+            entries.forEach { entry ->
+                val moveId = moveIdByName[entry.moveName.lowercase()] ?: return@forEach
+                db.insertOrThrow("workout_template_entries", null, ContentValues().apply {
+                    put("template_id", templateId)
+                    put("move_index", entry.moveIdx)
+                    put("set_no", entry.setNo)
+                    put("move_id", moveId)
+                    put("reps", entry.reps)
+                    put("weight", entry.weight)
+                })
+            }
+            db.setTransactionSuccessful()
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Inserts a HIIT template from remote data. Returns new templateId or null on failure. */
+    fun insertHiitTemplateFromRemote(
+        name: String,
+        warmupSeconds: Int,
+        cooldownSeconds: Int,
+        createdAt: Long,
+        rounds: List<RemoteHiitRound>,
+        moveIdByName: Map<String, Long>
+    ): Long? {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        return try {
+            val templateId = db.insertOrThrow("hiit_templates", null, ContentValues().apply {
+                put("name", name)
+                put("warmup_seconds", warmupSeconds)
+                put("cooldown_seconds", cooldownSeconds)
+                put("created_at", createdAt)
+            })
+            rounds.forEach { round ->
+                val moveId = moveIdByName[round.moveName.lowercase()] ?: return@forEach
+                db.insertOrThrow("hiit_template_rounds", null, ContentValues().apply {
+                    put("template_id", templateId)
+                    put("round_index", round.roundIndex)
+                    put("move_id", moveId)
+                    put("activity_seconds", round.activitySeconds)
+                    put("rest_seconds", round.restSeconds)
+                })
+            }
+            db.setTransactionSuccessful()
+            templateId
+        } catch (_: Exception) {
+            null
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // ── end REST API helpers ─────────────────────────────────────────────────────
+
     private fun dateRangeSql(dateRange: DateRange, nowMillis: Long): Pair<String, Array<String>> {
         val startMillis = dateRange.startMillis(nowMillis) ?: return "" to emptyArray<String>()
         return " AND w.ended_at >= ?" to arrayOf(startMillis.toString())

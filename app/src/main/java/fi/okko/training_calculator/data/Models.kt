@@ -161,6 +161,14 @@ data class HiitWorkoutStats(
     val avgDaysBetweenWorkouts: Double?
 )
 
+data class HiitWorkoutPhaseDetail(
+    val phaseIndex: Int,
+    val phaseType: HiitPhaseType,
+    val roundIndex: Int?,
+    val moveName: String?,
+    val durationSeconds: Int
+)
+
 data class HiitWorkoutMoveTrendPoint(
     val moveId: Long,
     val performedAtMillis: Long,

@@ -84,6 +84,115 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   - Last successful network sync time is shown in local device time
   - Sync failures are warning-only (no retry queue), with specific hints for auth, access denied, DNS, timeout, and unreachable host
   - Remote backup retention keeps 3 newest timestamped XML backups and deletes older ones
+  - **NEW: REST API sync settings**
+    - User-configurable REST API base URL and API key
+    - User-configurable workout upload suffix path (for example `/workouts`)
+    - Automatic REST upload after each completed standard and HIIT workout
+    - Pull/merge endpoint that imports only missing local data (moves, workouts, HIIT workouts, templates)
+    - Upload-all command that pushes the full local dataset to server (`moves`, templates, workouts, HIIT data)
+    - Push all moves to REST endpoint (`POST <baseUrl>/moves`)
+
+## REST API Sync Contract
+
+- Authentication header: `X-Api-Key: <api key>`
+- Base URL is set in Settings.
+- Upload URL for workouts is built as: `baseUrl + workoutPostPathSuffix`
+
+### Endpoints used by the app
+
+- `POST <baseUrl><workoutPostPathSuffix>`
+  - Uploads one completed workout (`type: standard`) or one completed HIIT workout (`type: hiit`)
+- `GET <baseUrl>/sync`
+  - Returns a JSON object that may contain:
+    - `moves`
+    - `workout_templates`
+    - `hiit_templates`
+    - `workouts`
+    - `hiit_workouts`
+- `POST <baseUrl>/sync`
+  - Uploads full local dataset in one request with keys:
+    - `moves`
+    - `workout_templates`
+    - `hiit_templates`
+    - `workouts`
+    - `hiit_workouts`
+- `POST <baseUrl>/moves`
+  - Uploads all moves
+
+### Pull JSON shape (accepted by app)
+
+```json
+{
+  "moves": [
+    {
+      "name": "Push Up",
+      "movement_height": "UPPER",
+      "movement_group": "PUSH",
+      "weight_note": "Bodyweight",
+      "is_enabled": true
+    }
+  ],
+  "workout_templates": [
+    {
+      "name": "A Day",
+      "created_at": 1717000000000,
+      "entries": [
+        { "move_name": "Push Up", "move_idx": 1, "set_no": 1, "reps": 12, "weight": 0.0 }
+      ]
+    }
+  ],
+  "hiit_templates": [
+    {
+      "name": "Morning HIIT",
+      "warmup_seconds": 30,
+      "cooldown_seconds": 60,
+      "created_at": 1717000000000,
+      "rounds": [
+        { "round_index": 1, "move_name": "Push Up", "activity_seconds": 30, "rest_seconds": 15 }
+      ]
+    }
+  ],
+  "workouts": [
+    {
+      "started_at": 1717000000000,
+      "ended_at": 1717000300000,
+      "duration_seconds": 300,
+      "entries": [
+        {
+          "move_name": "Push Up",
+          "move_idx": 1,
+          "set_no": 1,
+          "reps": 12,
+          "weight": 0.0,
+          "performed_at": 1717000050000
+        }
+      ]
+    }
+  ],
+  "hiit_workouts": [
+    {
+      "started_at": 1717001000000,
+      "ended_at": 1717001300000,
+      "duration_seconds": 300,
+      "warmup_seconds": 30,
+      "cooldown_seconds": 60,
+      "round_count": 1,
+      "total_activity_seconds": 30,
+      "total_rest_seconds": 15,
+      "template_name": "Morning HIIT",
+      "phases": [
+        {
+          "phase_index": 1,
+          "phase_type": "WORK",
+          "round_index": 1,
+          "move_name": "Push Up",
+          "duration_seconds": 30
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## UI Architecture
 

@@ -55,6 +55,45 @@ class SyncSettingsStore(context: Context) {
         prefs.edit().putLong(KEY_LAST_SUCCESSFUL_SYNC_AT, timestampMillis).apply()
     }
 
+    // ── REST API settings ─────────────────────────────────────────────────────
+
+    fun getRestApiUrl(): String = prefs.getString(KEY_REST_API_URL, "") ?: ""
+
+    fun setRestApiUrl(url: String) {
+        prefs.edit().putString(KEY_REST_API_URL, url).apply()
+    }
+
+    fun getRestApiKey(): String = prefs.getString(KEY_REST_API_KEY, "") ?: ""
+
+    fun setRestApiKey(key: String) {
+        prefs.edit().putString(KEY_REST_API_KEY, key).apply()
+    }
+
+    fun getRestWorkoutPostPath(): String =
+        prefs.getString(KEY_REST_WORKOUT_POST_PATH, DEFAULT_REST_WORKOUT_POST_PATH)
+            ?: DEFAULT_REST_WORKOUT_POST_PATH
+
+    fun setRestWorkoutPostPath(path: String) {
+        prefs.edit().putString(KEY_REST_WORKOUT_POST_PATH, path).apply()
+    }
+
+    fun getLastSuccessfulRestSyncAt(): Long? {
+        if (!prefs.contains(KEY_LAST_SUCCESSFUL_REST_SYNC_AT)) return null
+        return prefs.getLong(KEY_LAST_SUCCESSFUL_REST_SYNC_AT, 0L)
+    }
+
+    fun setLastSuccessfulRestSyncAt(timestampMillis: Long) {
+        prefs.edit().putLong(KEY_LAST_SUCCESSFUL_REST_SYNC_AT, timestampMillis).apply()
+    }
+
+    fun clearRestApiCredentials() {
+        prefs.edit()
+            .remove(KEY_REST_API_URL)
+            .remove(KEY_REST_API_KEY)
+            .remove(KEY_REST_WORKOUT_POST_PATH)
+            .apply()
+    }
+
     private fun createPreferences(context: Context): SharedPreferences {
         return runCatching {
             val masterKey = MasterKey.Builder(context)
@@ -82,6 +121,12 @@ class SyncSettingsStore(context: Context) {
         private const val KEY_SMB_FOLDER_NAME = "smb_folder_name"
         private const val KEY_SMB_PASSWORD = "smb_password"
         private const val KEY_LAST_SUCCESSFUL_SYNC_AT = "last_successful_sync_at"
+        // REST API
+        private const val KEY_REST_API_URL = "rest_api_url"
+        private const val KEY_REST_API_KEY = "rest_api_key"
+        private const val KEY_REST_WORKOUT_POST_PATH = "rest_workout_post_path"
+        private const val KEY_LAST_SUCCESSFUL_REST_SYNC_AT = "last_successful_rest_sync_at"
+        const val DEFAULT_REST_WORKOUT_POST_PATH = "/workouts"
     }
 }
 

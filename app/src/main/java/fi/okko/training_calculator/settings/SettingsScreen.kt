@@ -50,6 +50,14 @@ fun SettingsScreen(
     onDeleteLocalData: () -> Unit,
     onRetrySync: () -> Unit,
     onInsertDefaultMoves: () -> Unit,
+    // REST API
+    onRestApiUrlChanged: (String) -> Unit,
+    onRestApiKeyChanged: (String) -> Unit,
+    onRestWorkoutPostPathChanged: (String) -> Unit,
+    onSyncDataFromRestApi: () -> Unit,
+    onSyncAllDataToRestApi: () -> Unit,
+    onPushAllMovesToRestApi: () -> Unit,
+    onResetRestApiCredentials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -211,6 +219,70 @@ fun SettingsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("REST API Sync", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "After each workout the result is uploaded automatically. " +
+                        "Use the sync button to pull missing data from the server.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                OutlinedTextField(
+                    value = uiState.restApiUrl,
+                    onValueChange = onRestApiUrlChanged,
+                    label = { Text("API base URL (e.g. https://api.example.com)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = uiState.restApiKey,
+                    onValueChange = onRestApiKeyChanged,
+                    label = { Text("API key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = uiState.restWorkoutPostPath,
+                    onValueChange = onRestWorkoutPostPathChanged,
+                    label = { Text("Workout upload path suffix (e.g. /workouts)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val restSyncAt = uiState.lastSuccessfulRestSyncAt
+                if (restSyncAt != null) {
+                    Text("Last REST sync: ${DateFormat.getDateTimeInstance().format(Date(restSyncAt))}")
+                }
+
+                Button(onClick = onSyncDataFromRestApi, enabled = !uiState.isBusy) {
+                    Text("Pull Data from Server")
+                }
+
+                Button(onClick = onSyncAllDataToRestApi, enabled = !uiState.isBusy) {
+                    Text("Upload All Data to Server")
+                }
+
+                Button(onClick = onPushAllMovesToRestApi, enabled = !uiState.isBusy) {
+                    Text("Push All Moves to Server")
+                }
+
+                Button(
+                    onClick = onResetRestApiCredentials,
+                    enabled = !uiState.isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                ) {
+                    Text("Clear REST API Credentials")
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Default Moves", style = MaterialTheme.typography.titleSmall)
 
                 Button(
@@ -362,6 +434,7 @@ fun SettingsScreen(
                 }
             )
         }
+
     }
 }
 

@@ -10,6 +10,7 @@ import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.settings.SettingsViewModel
 import fi.okko.training_calculator.stats.StatsViewModel
+import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.workout.WorkoutViewModel
@@ -20,13 +21,15 @@ class AppViewModelFactory(
     private val backupService: XmlBackupService,
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
-    private val settingsDataService: SettingsDataService
+    private val settingsDataService: SettingsDataService,
+    private val restApiSyncService: RestApiSyncService
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(MovesViewModel::class.java) -> MovesViewModel(moveRepository) as T
-            modelClass.isAssignableFrom(WorkoutViewModel::class.java) -> WorkoutViewModel(moveRepository, workoutRepository) as T
+            modelClass.isAssignableFrom(WorkoutViewModel::class.java) ->
+                WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
@@ -35,7 +38,8 @@ class AppViewModelFactory(
                     backupService = backupService,
                     smbSyncService = smbSyncService,
                     syncSettingsStore = syncSettingsStore,
-                    settingsDataService = settingsDataService
+                    settingsDataService = settingsDataService,
+                    restApiSyncService = restApiSyncService
                 ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

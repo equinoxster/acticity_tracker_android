@@ -8,6 +8,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.sync.NetworkSyncResult
+import fi.okko.training_calculator.sync.RestApiResult
+import fi.okko.training_calculator.sync.RestApiSyncService
+import fi.okko.training_calculator.sync.RestUploadResult
+import fi.okko.training_calculator.sync.RestSyncResult
 import fi.okko.training_calculator.sync.SmbBackupImportItem
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.SyncFailureReason
@@ -36,7 +40,12 @@ data class SettingsUiState(
     val selectedSmbImportOption: SmbImportOption? = null,
     val lastSuccessfulSyncAt: Long? = null,
     val syncTargetUrl: String = "",
-    val hasMoves: Boolean = false
+    val hasMoves: Boolean = false,
+    // REST API
+    val restApiUrl: String = "",
+    val restApiKey: String = "",
+    val restWorkoutPostPath: String = "",
+    val lastSuccessfulRestSyncAt: Long? = null,
 )
 
 data class SmbImportOption(
@@ -49,7 +58,8 @@ class SettingsViewModel(
     private val backupService: XmlBackupService,
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
-    private val settingsDataService: SettingsDataService
+    private val settingsDataService: SettingsDataService,
+    private val restApiSyncService: RestApiSyncService
 ) : ViewModel() {
 
     var uiState by mutableStateOf(
@@ -64,7 +74,11 @@ class SettingsViewModel(
                 host = syncSettingsStore.getSmbHost(),
                 folderName = syncSettingsStore.getSmbFolderName()
             ),
-            hasMoves = moveRepository.getMoveCount() > 0
+            hasMoves = moveRepository.getMoveCount() > 0,
+            restApiUrl = syncSettingsStore.getRestApiUrl(),
+            restApiKey = syncSettingsStore.getRestApiKey(),
+            restWorkoutPostPath = syncSettingsStore.getRestWorkoutPostPath(),
+            lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt()
         )
     )
         private set
@@ -304,6 +318,93 @@ class SettingsViewModel(
             }
         }
     }
+
+    // ── REST API ─────────────────────────────────────────────────────────────
+
+    fun onRestApiUrlChanged(url: String) {
+        syncSettingsStore.setRestApiUrl(url)
+        uiState = uiState.copy(restApiUrl = url)
+    }
+
+    fun onRestApiKeyChanged(key: String) {
+        syncSettingsStore.setRestApiKey(key)
+        uiState = uiState.copy(restApiKey = key)
+    }
+
+    fun onRestWorkoutPostPathChanged(path: String) {
+        syncSettingsStore.setRestWorkoutPostPath(path)
+        uiState = uiState.copy(restWorkoutPostPath = path)
+    }
+
+    fun syncDataFromRestApi() {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { restApiSyncService.pullAndImportData() }
+            when (result) {
+                is RestSyncResult.Success -> {
+                    val s = result.stats
+                    syncSettingsStore.setLastSuccessfulRestSyncAt(System.currentTimeMillis())
+                    uiState = uiState.copy(
+                        lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt(),
+                        statusMessage = "REST sync done. " +
+                            "Moves: +${s.importedMoves}, Workouts: +${s.importedWorkouts}, " +
+                            "HIIT: +${s.importedHiitWorkouts}, Templates: +${s.importedTemplates}, " +
+                            "HIIT Templates: +${s.importedHiitTemplates}.",
+                        dataReloadVersion = uiState.dataReloadVersion + 1
+                    )
+                }
+                RestSyncResult.NotConfigured -> uiState = uiState.copy(
+                    statusMessage = "REST API URL and key must be configured before syncing."
+                )
+                is RestSyncResult.Failure -> uiState = uiState.copy(
+                    statusMessage = "REST sync failed: ${result.message}"
+                )
+            }
+        }
+    }
+
+    fun syncAllDataToRestApi() {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { restApiSyncService.pushAllDataToServer() }
+            uiState = uiState.copy(
+                statusMessage = when (result) {
+                    RestUploadResult.NotConfigured -> "REST API URL and key must be configured before upload."
+                    is RestUploadResult.Failure -> "REST upload failed: ${result.message}"
+                    is RestUploadResult.Success -> {
+                        val s = result.stats
+                        "REST upload done. " +
+                            "Moves: ${s.uploadedMoves}, Workouts: ${s.uploadedWorkouts}, " +
+                            "HIIT: ${s.uploadedHiitWorkouts}, Templates: ${s.uploadedTemplates}, " +
+                            "HIIT Templates: ${s.uploadedHiitTemplates}."
+                    }
+                }
+            )
+        }
+    }
+
+    fun pushAllMovesToRestApi() {
+        runBusyTask {
+            val result = withContext(Dispatchers.IO) { restApiSyncService.pushMoves(moveIds = null) }
+            uiState = uiState.copy(
+                statusMessage = when (result) {
+                    RestApiResult.Success -> "All moves pushed to REST API successfully."
+                    RestApiResult.NotConfigured -> "REST API URL and key must be configured."
+                    is RestApiResult.Failure -> "Push moves failed: ${result.message}"
+                }
+            )
+        }
+    }
+
+    fun resetRestApiCredentials() {
+        syncSettingsStore.clearRestApiCredentials()
+        uiState = uiState.copy(
+            restApiUrl = "",
+            restApiKey = "",
+            restWorkoutPostPath = SyncSettingsStore.DEFAULT_REST_WORKOUT_POST_PATH,
+            statusMessage = "REST API credentials cleared."
+        )
+    }
+
+    // ── end REST API ─────────────────────────────────────────────────────────
 
     fun insertDefaultMoves() {
         runBusyTask {

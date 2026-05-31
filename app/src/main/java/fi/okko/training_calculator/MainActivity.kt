@@ -48,6 +48,7 @@ import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.settings.SettingsViewModel
 import fi.okko.training_calculator.stats.StatsScreen
 import fi.okko.training_calculator.stats.StatsViewModel
+import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.ui.theme.Training_calculatorTheme
@@ -82,13 +83,15 @@ private fun TrainingTrackerApp() {
         val smbSyncService = SmbSyncService(backupService)
         val syncSettingsStore = SyncSettingsStore(appContext)
         val settingsDataService = SettingsDataService(appContext)
+        val restApiSyncService = RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository)
         AppViewModelFactory(
             moveRepository = moveRepository,
             workoutRepository = workoutRepository,
             backupService = backupService,
             smbSyncService = smbSyncService,
             syncSettingsStore = syncSettingsStore,
-            settingsDataService = settingsDataService
+            settingsDataService = settingsDataService,
+            restApiSyncService = restApiSyncService
         )
     }
 
@@ -311,6 +314,14 @@ private fun TrainingTrackerApp() {
                         onDeleteLocalData = settingsViewModel::deleteLocalData,
                         onRetrySync = settingsViewModel::retrySync,
                         onInsertDefaultMoves = settingsViewModel::insertDefaultMoves,
+                        // REST API
+                        onRestApiUrlChanged = settingsViewModel::onRestApiUrlChanged,
+                        onRestApiKeyChanged = settingsViewModel::onRestApiKeyChanged,
+                        onRestWorkoutPostPathChanged = settingsViewModel::onRestWorkoutPostPathChanged,
+                        onSyncDataFromRestApi = settingsViewModel::syncDataFromRestApi,
+                        onSyncAllDataToRestApi = settingsViewModel::syncAllDataToRestApi,
+                        onPushAllMovesToRestApi = settingsViewModel::pushAllMovesToRestApi,
+                        onResetRestApiCredentials = settingsViewModel::resetRestApiCredentials,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

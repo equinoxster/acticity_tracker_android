@@ -111,6 +111,46 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         return if (deleted > 0) MoveDeleteResult.Deleted else MoveDeleteResult.NotFound
     }
 
+    fun getMoveIdByName(name: String): Long? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT id FROM moves WHERE name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(name)
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    /**
+     * Inserts a move if no move with the same name (case-insensitive) already exists.
+     * Returns the id of the newly inserted move, or null if it already existed.
+     */
+    fun addMoveIfNotExists(
+        name: String,
+        movementHeight: String = "LOWER",
+        movementGroup: String = "LEGS",
+        weightNote: String = "",
+        isEnabled: Boolean = true
+    ): Long? {
+        val normalized = name.trim()
+        if (normalized.isEmpty()) return null
+        val existing = getMoveIdByName(normalized)
+        if (existing != null) return null
+        val db = dbHelper.writableDatabase
+        return try {
+            val values = ContentValues().apply {
+                put("name", normalized)
+                put("is_enabled", if (isEnabled) 1 else 0)
+                put("movement_height", movementHeight)
+                put("movement_group", movementGroup)
+                put("weight_note", weightNote.trim())
+            }
+            db.insertOrThrow("moves", null, values)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getMoveCount(): Int {
         val db = dbHelper.readableDatabase
         db.rawQuery("SELECT COUNT(*) FROM moves", null).use { cursor ->
