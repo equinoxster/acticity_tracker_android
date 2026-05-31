@@ -5,6 +5,7 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import kotlin.math.floor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,7 @@ fun WorkoutScreen(
     onStartHiitWorkoutFromTemplate: (Long) -> Unit = {},
     onAddSet: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
+    onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -96,6 +98,7 @@ fun WorkoutScreen(
                 onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
                 onAddSet = onAddSet,
                 onEndWorkout = onEndWorkout,
+                onDiscardWorkout = onDiscardWorkout,
                 onAddExtraSet = onAddExtraSet
             )
         } else {
@@ -103,7 +106,8 @@ fun WorkoutScreen(
                 uiState = uiState,
                 onSelectHiitTemplate = onSelectHiitTemplate,
                 onStartHiitWorkoutFromTemplate = onStartHiitWorkoutFromTemplate,
-                onEndWorkout = onEndWorkout
+                onEndWorkout = onEndWorkout,
+                onDiscardWorkout = onDiscardWorkout
             )
         }
     }
@@ -141,9 +145,10 @@ private fun StandardWorkoutContent(
     onStartWorkoutFromTemplate: (Long) -> Unit,
     onAddSet: () -> Unit,
     onEndWorkout: () -> Unit,
+    onDiscardWorkout: () -> Unit,
     onAddExtraSet: () -> Unit
 ) {
-    var showEndWorkoutConfirmation by remember { mutableStateOf(false) }
+    var showSaveWorkoutDialog by remember { mutableStateOf(false) }
 
     if (uiState.activeWorkoutId == null) {
         Text("No active workout", style = MaterialTheme.typography.titleMedium)
@@ -232,9 +237,11 @@ private fun StandardWorkoutContent(
                 } else {
                     "bodyweight"
                 }
+                val avgSetsText = floor(hint.avgSets).toInt()
+                val avgRepsText = floor(hint.avgRepsPerSet).toInt()
                 Text(
-                    "%.1f sets · %.1f reps/set · %s".format(
-                        hint.avgSets, hint.avgRepsPerSet, weightText
+                    "%d sets · %d reps/set · %s".format(
+                        avgSetsText, avgRepsText, weightText
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -273,21 +280,26 @@ private fun StandardWorkoutContent(
         Button(onClick = onAddSet) {
             Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
         }
-        Button(onClick = { showEndWorkoutConfirmation = true }) {
+        Button(onClick = { showSaveWorkoutDialog = true }) {
             Text("End workout")
         }
     }
 
-    if (showEndWorkoutConfirmation) {
-        ConfirmEndWorkoutDialog(
-            title = "End workout?",
-            message = "This will finish the current workout session.",
-            confirmButtonLabel = "End workout",
-            onConfirm = {
-                showEndWorkoutConfirmation = false
+    if (showSaveWorkoutDialog) {
+        SaveDiscardWorkoutDialog(
+            title = "Save workout?",
+            message = "Would you like to save this workout?",
+            saveButtonLabel = "Save",
+            discardButtonLabel = "Discard",
+            onSave = {
+                showSaveWorkoutDialog = false
                 onEndWorkout()
             },
-            onDismiss = { showEndWorkoutConfirmation = false }
+            onDiscard = {
+                showSaveWorkoutDialog = false
+                onDiscardWorkout()
+            },
+            onDismiss = { showSaveWorkoutDialog = false }
         )
     }
 
@@ -329,7 +341,8 @@ private fun HiitWorkoutContent(
     uiState: WorkoutUiState,
     onSelectHiitTemplate: (Long) -> Unit,
     onStartHiitWorkoutFromTemplate: (Long) -> Unit,
-    onEndWorkout: () -> Unit
+    onEndWorkout: () -> Unit,
+    onDiscardWorkout: () -> Unit
 ) {
     if (uiState.activeHiitWorkoutId == null) {
         Text("No active HIIT workout", style = MaterialTheme.typography.titleMedium)
@@ -355,15 +368,16 @@ private fun HiitWorkoutContent(
         return
     }
 
-    HiitSessionCard(uiState = uiState, onEndWorkout = onEndWorkout)
+    HiitSessionCard(uiState = uiState, onEndWorkout = onEndWorkout, onDiscardWorkout = onDiscardWorkout)
 }
 
 @Composable
 private fun HiitSessionCard(
     uiState: WorkoutUiState,
-    onEndWorkout: () -> Unit
+    onEndWorkout: () -> Unit,
+    onDiscardWorkout: () -> Unit
 ) {
-    var showEndWorkoutConfirmation by remember { mutableStateOf(false) }
+    var showSaveWorkoutDialog by remember { mutableStateOf(false) }
 
     val currentPhase = uiState.hiitCurrentPhaseType?.name ?: "HIIT"
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -379,33 +393,40 @@ private fun HiitSessionCard(
                 Text(it, color = MaterialTheme.colorScheme.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showEndWorkoutConfirmation = true }) {
+                Button(onClick = { showSaveWorkoutDialog = true }) {
                     Text("End HIIT workout")
                 }
             }
         }
     }
 
-    if (showEndWorkoutConfirmation) {
-        ConfirmEndWorkoutDialog(
-            title = "End HIIT workout?",
-            message = "This will finish the current HIIT session.",
-            confirmButtonLabel = "End HIIT workout",
-            onConfirm = {
-                showEndWorkoutConfirmation = false
+    if (showSaveWorkoutDialog) {
+        SaveDiscardWorkoutDialog(
+            title = "Save HIIT workout?",
+            message = "Would you like to save this HIIT workout?",
+            saveButtonLabel = "Save",
+            discardButtonLabel = "Discard",
+            onSave = {
+                showSaveWorkoutDialog = false
                 onEndWorkout()
             },
-            onDismiss = { showEndWorkoutConfirmation = false }
+            onDiscard = {
+                showSaveWorkoutDialog = false
+                onDiscardWorkout()
+            },
+            onDismiss = { showSaveWorkoutDialog = false }
         )
     }
 }
 
 @Composable
-private fun ConfirmEndWorkoutDialog(
+private fun SaveDiscardWorkoutDialog(
     title: String,
     message: String,
-    confirmButtonLabel: String,
-    onConfirm: () -> Unit,
+    saveButtonLabel: String,
+    discardButtonLabel: String,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -413,13 +434,13 @@ private fun ConfirmEndWorkoutDialog(
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(confirmButtonLabel)
+            TextButton(onClick = onSave) {
+                Text(saveButtonLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+            TextButton(onClick = onDiscard) {
+                Text(discardButtonLabel)
             }
         }
     )

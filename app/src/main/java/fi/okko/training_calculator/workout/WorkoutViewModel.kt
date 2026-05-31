@@ -1040,6 +1040,40 @@ class WorkoutViewModel(
         }
      }
 
+    fun discardWorkout() {
+        if (uiState.activeHiitWorkoutId != null) {
+            discardHiitWorkout()
+            return
+        }
+        val workoutId = uiState.activeWorkoutId ?: return
+        viewModelScope.launch {
+            stopTimer()
+            withContext(Dispatchers.IO) {
+                workoutRepository.deleteWorkout(workoutId)
+            }
+            uiState = uiState.copy(
+                activeWorkoutId = null,
+                workoutStartMillis = null,
+                selectedMoveId = null,
+                repsInput = "",
+                weightInput = "",
+                inlineError = null,
+                entries = emptyList(),
+                templateNameInput = "",
+                isTemplateEditorOpen = false,
+                editingTemplateId = null,
+                templateDraftEntries = emptyList(),
+                pendingTemplateOverwrite = null,
+                copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
+                remainingTemplateEntries = emptyList(),
+                moveOverloadHint = null
+            )
+            refreshMoves()
+            refreshTemplates()
+        }
+    }
+
     private fun endHiitWorkout() {
         val workoutId = uiState.activeHiitWorkoutId ?: return
         val templateId = uiState.activeHiitTemplateId ?: return
@@ -1076,6 +1110,33 @@ class WorkoutViewModel(
                 hiitTotalRemainingSeconds = 0,
                 hiitSessionMessage = "HIIT workout completed.",
                 completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                selectedWorkoutMode = WorkoutMode.HIIT
+            )
+            refreshHiitTemplates()
+        }
+    }
+
+    private fun discardHiitWorkout() {
+        val workoutId = uiState.activeHiitWorkoutId ?: return
+        viewModelScope.launch {
+            stopTimer()
+            withContext(Dispatchers.IO) {
+                workoutRepository.deleteHiitWorkout(workoutId)
+            }
+            hiitPhasePlans = emptyList()
+            hiitPhaseIndex = 0
+            uiState = uiState.copy(
+                activeHiitWorkoutId = null,
+                activeHiitTemplateId = null,
+                activeHiitWorkoutStartMillis = null,
+                activeHiitTemplateName = "",
+                hiitCurrentPhaseType = null,
+                hiitCurrentMoveName = null,
+                hiitNextMoveName = null,
+                hiitCurrentRoundIndex = null,
+                hiitPhaseRemainingSeconds = 0,
+                hiitTotalRemainingSeconds = 0,
+                hiitSessionMessage = "HIIT workout discarded.",
                 selectedWorkoutMode = WorkoutMode.HIIT
             )
             refreshHiitTemplates()

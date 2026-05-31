@@ -177,6 +177,7 @@ private fun TrainingTrackerApp() {
                         onStartHiitWorkoutFromTemplate = workoutViewModel::startHiitWorkoutFromTemplate,
                         onAddSet = workoutViewModel::addSetEntry,
                         onEndWorkout = workoutViewModel::endWorkout,
+                        onDiscardWorkout = workoutViewModel::discardWorkout,
                         onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
                         modifier = Modifier.fillMaxSize()
                     )
