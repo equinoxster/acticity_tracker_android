@@ -196,12 +196,12 @@ private fun StandardWorkoutContent(
     if (uiState.isCopyModeActive) {
         val planned = uiState.remainingTemplateEntries.firstOrNull()
         Text(
-            "Copy mode active: complete planned move sets in order. Moves are locked until the copied workout is done.",
+            "Copy mode active.",
             style = MaterialTheme.typography.bodySmall
         )
         if (planned != null) {
             Text(
-                "Next planned: Move #${planned.moveIdx} / Set #${planned.setNo} - ${planned.moveName}",
+                "Current: Move #${planned.moveIdx} / Set #${planned.setNo} - ${planned.moveName}",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -278,7 +278,7 @@ private fun StandardWorkoutContent(
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onAddSet) {
-            Text(if (uiState.isCopyModeActive) "Log planned set (current move)" else "Add set")
+            Text(if (uiState.isCopyModeActive) "Log current set" else "Add set")
         }
         Button(onClick = { showSaveWorkoutDialog = true }) {
             Text("End workout")
