@@ -78,6 +78,8 @@ fun WorkoutScreen(
         }
     }
 
+    val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null
+
     val activeMode = when {
         uiState.activeHiitWorkoutId != null -> WorkoutMode.HIIT
         uiState.activeWorkoutId != null -> WorkoutMode.STANDARD
@@ -85,8 +87,11 @@ fun WorkoutScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        WorkoutModeToggle(selectedMode = activeMode, onWorkoutModeChanged = onWorkoutModeChanged)
-        Spacer(modifier = Modifier.height(8.dp))
+        // Only show the toggle buttons if NO workout is active
+        if (!isWorkoutActive) {
+            WorkoutModeToggle(selectedMode = activeMode, onWorkoutModeChanged = onWorkoutModeChanged)
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         if (activeMode == WorkoutMode.STANDARD) {
             StandardWorkoutContent(
@@ -112,7 +117,6 @@ fun WorkoutScreen(
         }
     }
 }
-
 
 @Composable
 private fun WorkoutModeToggle(
