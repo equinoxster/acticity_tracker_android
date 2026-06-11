@@ -368,10 +368,7 @@ private fun TemplateEditor(
             singleLine = true
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onAddTemplateDraftEntry) {
-            Text("Add set")
-        }
+
 
         Spacer(modifier = Modifier.height(8.dp))
         var moveIdx = 0
@@ -429,6 +426,11 @@ private fun TemplateEditor(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(onClick = onAddTemplateDraftEntry) {
+            Text("Add set")
         }
 
         if (uiState.inlineError != null) {
