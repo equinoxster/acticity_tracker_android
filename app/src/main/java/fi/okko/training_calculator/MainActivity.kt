@@ -278,6 +278,12 @@ private fun TrainingTrackerApp() {
                     onConfirmSaveTemplate = historyViewModel::confirmSaveWorkoutAsTemplate,
                     onCancelDelete = historyViewModel::cancelDelete,
                     onConfirmDelete = historyViewModel::confirmDelete,
+                    onRequestEdit = historyViewModel::requestEdit,
+                    onEditEntryRepsChanged = historyViewModel::onEditEntryRepsChanged,
+                    onEditEntryWeightChanged = historyViewModel::onEditEntryWeightChanged,
+                    onEditEntryToggleDelete = historyViewModel::onEditEntryToggleDelete,
+                    onCancelEdit = historyViewModel::cancelEdit,
+                    onConfirmEdit = historyViewModel::confirmEdit,
                     modifier = Modifier.fillMaxSize()
                 )
             }

@@ -12,9 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -29,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
@@ -82,6 +90,12 @@ fun HistoryScreen(
     onConfirmSaveTemplate: () -> Unit,
     onCancelDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
+    onRequestEdit: (Long) -> Unit = {},
+    onEditEntryRepsChanged: (Long, String) -> Unit = { _, _ -> },
+    onEditEntryWeightChanged: (Long, String) -> Unit = { _, _ -> },
+    onEditEntryToggleDelete: (Long) -> Unit = {},
+    onCancelEdit: () -> Unit = {},
+    onConfirmEdit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -161,6 +175,9 @@ fun HistoryScreen(
                                         TextButton(onClick = { onCopyWorkout(workout.id) }) {
                                             Text("Copy workout")
                                         }
+                                        TextButton(onClick = { onRequestEdit(workout.id) }) {
+                                            Text("Edit")
+                                        }
                                         TextButton(onClick = { onRequestSaveTemplate(workout.id) }) {
                                             Text("Save as template")
                                         }
@@ -217,6 +234,18 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    if (uiState.editWorkoutId != null) {
+        EditWorkoutDialog(
+            entries = uiState.editEntries,
+            editStatus = uiState.editStatus,
+            onRepsChanged = onEditEntryRepsChanged,
+            onWeightChanged = onEditEntryWeightChanged,
+            onToggleDelete = onEditEntryToggleDelete,
+            onCancel = onCancelEdit,
+            onConfirm = onConfirmEdit
+        )
     }
 
     val deleteTarget = uiState.deleteConfirmation
@@ -277,6 +306,116 @@ fun HistoryScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EditWorkoutDialog(
+    entries: List<EditableWorkoutEntry>,
+    editStatus: String?,
+    onRepsChanged: (Long, String) -> Unit,
+    onWeightChanged: (Long, String) -> Unit,
+    onToggleDelete: (Long) -> Unit,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Edit workout") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (entries.isEmpty()) {
+                    Text("Loading sets...")
+                }
+                entries.forEach { entry ->
+                    EditWorkoutEntryRow(
+                        entry = entry,
+                        onRepsChanged = onRepsChanged,
+                        onWeightChanged = onWeightChanged,
+                        onToggleDelete = onToggleDelete
+                    )
+                }
+                if (editStatus != null) {
+                    Text(editStatus, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditWorkoutEntryRow(
+    entry: EditableWorkoutEntry,
+    onRepsChanged: (Long, String) -> Unit,
+    onWeightChanged: (Long, String) -> Unit,
+    onToggleDelete: (Long) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "${entry.moveName} — set #${entry.setNo}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = if (entry.markedForDeletion) TextDecoration.LineThrough else null,
+            color = if (entry.markedForDeletion) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = entry.repsInput,
+                onValueChange = { onRepsChanged(entry.entryId, it) },
+                label = { Text("Reps") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                enabled = !entry.markedForDeletion,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            OutlinedTextField(
+                value = entry.weightInput,
+                onValueChange = { onWeightChanged(entry.entryId, it) },
+                label = { Text("Weight (kg)") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                enabled = !entry.markedForDeletion,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+            IconButton(onClick = { onToggleDelete(entry.entryId) }) {
+                if (entry.markedForDeletion) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Restore set"
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Remove set",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
     }
 }
 

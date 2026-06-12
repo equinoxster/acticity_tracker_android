@@ -165,7 +165,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
@@ -177,6 +177,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             val entries = mutableListOf<WorkoutEntryItem>()
             while (cursor.moveToNext()) {
                 entries += WorkoutEntryItem(
+                    entryId = cursor.getLong(8),
                     moveIdx = cursor.getInt(0),
                     setNo = cursor.getInt(1),
                     moveId = cursor.getLong(2),
@@ -188,6 +189,38 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
             return entries
+        }
+    }
+
+    fun updateWorkoutEntry(entryId: Long, reps: Int, weight: Double): Boolean {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("reps", reps)
+            put("weight", weight)
+        }
+        return db.update("workout_entries", values, "id = ?", arrayOf(entryId.toString())) > 0
+    }
+
+    fun deleteWorkoutEntry(entryId: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val deleted = db.delete("workout_entries", "id = ?", arrayOf(entryId.toString())) > 0
+            if (deleted) {
+                // Remove workout_sets rows whose entries are all gone so move counts stay accurate
+                db.execSQL(
+                    """
+                    DELETE FROM workout_sets
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM workout_entries we WHERE we.workout_set_id = workout_sets.id
+                    )
+                    """.trimIndent()
+                )
+                db.setTransactionSuccessful()
+            }
+            return deleted
+        } finally {
+            db.endTransaction()
         }
     }
 

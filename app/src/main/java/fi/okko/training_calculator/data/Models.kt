@@ -64,6 +64,7 @@ data class WorkoutSummary(
 )
 
 data class WorkoutEntryItem(
+    val entryId: Long = 0,
     val moveIdx: Int,
     val setNo: Int,
     val moveId: Long,

@@ -49,6 +49,16 @@ sealed interface HistoryItem {
     }
 }
 
+data class EditableWorkoutEntry(
+    val entryId: Long,
+    val moveIdx: Int,
+    val setNo: Int,
+    val moveName: String,
+    val repsInput: String,
+    val weightInput: String,
+    val markedForDeletion: Boolean = false
+)
+
 data class HistoryUiState(
     val historyItems: List<HistoryItem> = emptyList(),
     val details: Map<Long, List<WorkoutEntryItem>> = emptyMap(),
@@ -62,7 +72,10 @@ data class HistoryUiState(
     val saveTemplateWorkoutId: Long? = null,
     val saveTemplateNameInput: String = "",
     val saveTemplateStatus: String? = null,
-    val templateSavedVersion: Int = 0
+    val templateSavedVersion: Int = 0,
+    val editWorkoutId: Long? = null,
+    val editEntries: List<EditableWorkoutEntry> = emptyList(),
+    val editStatus: String? = null
 )
 
 class HistoryViewModel(
@@ -188,6 +201,113 @@ class HistoryViewModel(
             uiState = uiState.copy(
                 details = uiState.details + (workoutId to details)
             )
+        }
+    }
+
+    fun requestEdit(workoutId: Long) {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                repository.getWorkoutEntries(workoutId)
+            }
+            uiState = uiState.copy(
+                editWorkoutId = workoutId,
+                editEntries = entries.map { entry ->
+                    EditableWorkoutEntry(
+                        entryId = entry.entryId,
+                        moveIdx = entry.moveIdx,
+                        setNo = entry.setNo,
+                        moveName = entry.moveName,
+                        repsInput = entry.reps.toString(),
+                        weightInput = entry.weight.toString()
+                    )
+                },
+                editStatus = null
+            )
+        }
+    }
+
+    fun onEditEntryRepsChanged(entryId: Long, value: String) {
+        uiState = uiState.copy(
+            editEntries = uiState.editEntries.map {
+                if (it.entryId == entryId) it.copy(repsInput = value) else it
+            },
+            editStatus = null
+        )
+    }
+
+    fun onEditEntryWeightChanged(entryId: Long, value: String) {
+        uiState = uiState.copy(
+            editEntries = uiState.editEntries.map {
+                if (it.entryId == entryId) it.copy(weightInput = value) else it
+            },
+            editStatus = null
+        )
+    }
+
+    fun onEditEntryToggleDelete(entryId: Long) {
+        uiState = uiState.copy(
+            editEntries = uiState.editEntries.map {
+                if (it.entryId == entryId) it.copy(markedForDeletion = !it.markedForDeletion) else it
+            },
+            editStatus = null
+        )
+    }
+
+    fun cancelEdit() {
+        uiState = uiState.copy(editWorkoutId = null, editEntries = emptyList(), editStatus = null)
+    }
+
+    fun confirmEdit() {
+        val workoutId = uiState.editWorkoutId ?: return
+        val drafts = uiState.editEntries
+
+        if (drafts.all { it.markedForDeletion }) {
+            uiState = uiState.copy(
+                editStatus = "Cannot remove every set. Delete the whole workout instead."
+            )
+            return
+        }
+
+        val kept = drafts.filterNot { it.markedForDeletion }
+        for (draft in kept) {
+            val reps = draft.repsInput.toIntOrNull()
+            val weight = draft.weightInput.toDoubleOrNull()
+            if (reps == null || reps <= 0) {
+                uiState = uiState.copy(
+                    editStatus = "${draft.moveName} set #${draft.setNo}: reps must be a positive number."
+                )
+                return
+            }
+            if (weight == null || weight < 0) {
+                uiState = uiState.copy(
+                    editStatus = "${draft.moveName} set #${draft.setNo}: weight must be zero or a positive number."
+                )
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            val refreshedDetails = withContext(Dispatchers.IO) {
+                drafts.forEach { draft ->
+                    if (draft.markedForDeletion) {
+                        repository.deleteWorkoutEntry(draft.entryId)
+                    } else {
+                        repository.updateWorkoutEntry(
+                            entryId = draft.entryId,
+                            reps = draft.repsInput.toIntOrNull() ?: return@forEach,
+                            weight = draft.weightInput.toDoubleOrNull() ?: return@forEach
+                        )
+                    }
+                }
+                repository.getWorkoutEntries(workoutId)
+            }
+            uiState = uiState.copy(
+                editWorkoutId = null,
+                editEntries = emptyList(),
+                editStatus = null,
+                details = uiState.details + (workoutId to refreshedDetails)
+            )
+            refreshHistory()
         }
     }
 
