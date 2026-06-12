@@ -201,6 +201,7 @@ private fun TrainingTrackerApp() {
                     },
                     onCloseTemplateEditor = workoutViewModel::closeTemplateEditor,
                     onAddTemplateDraftEntry = workoutViewModel::addTemplateDraftEntry,
+                    onDuplicateTemplateDraftEntry = workoutViewModel::duplicateTemplateDraftEntry,
                     onRemoveTemplateDraftEntry = workoutViewModel::removeTemplateDraftEntry,
                     onMoveTemplateDraftEntryUp = workoutViewModel::moveTemplateDraftEntryUp,
                     onMoveTemplateDraftEntryDown = workoutViewModel::moveTemplateDraftEntryDown,

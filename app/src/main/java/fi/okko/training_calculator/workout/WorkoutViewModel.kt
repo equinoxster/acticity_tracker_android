@@ -455,9 +455,27 @@ class WorkoutViewModel(
             uiState = uiState.copy(inlineError = "Finish the active workout before editing templates.")
             return
         }
-        val defaultMoveId = uiState.activeMoves.firstOrNull()?.id
+        // Continue with the move of the latest entry so consecutive sets default to the same move
+        val defaultMoveId = uiState.templateDraftEntries.lastOrNull()?.moveId
+            ?: uiState.activeMoves.firstOrNull()?.id
         uiState = uiState.copy(
             templateDraftEntries = uiState.templateDraftEntries + newDraftEntry(defaultMoveId),
+            inlineError = null,
+            pendingTemplateOverwrite = null
+        )
+    }
+
+    fun duplicateTemplateDraftEntry(rowId: Long) {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before editing templates.")
+            return
+        }
+        val index = uiState.templateDraftEntries.indexOfFirst { it.rowId == rowId }
+        if (index == -1) return
+        val entries = uiState.templateDraftEntries.toMutableList()
+        entries.add(index + 1, entries[index].copy(rowId = nextDraftRowId()))
+        uiState = uiState.copy(
+            templateDraftEntries = entries,
             inlineError = null,
             pendingTemplateOverwrite = null
         )
