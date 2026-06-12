@@ -4,31 +4,34 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.Image
-import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
@@ -137,267 +140,280 @@ private fun TrainingTrackerApp() {
         }
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            AppTopBar(
+                currentRoute = currentRoute,
+                onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
+            )
+        },
+        bottomBar = {
+            AppBottomBar(navController = navController, currentRoute = currentRoute)
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Route.WORKOUT,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
         ) {
-            NavigationBar(
-                navController = navController,
-                currentRoute = currentRoute,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            NavHost(
-                navController = navController,
-                startDestination = Route.WORKOUT,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 16.dp)
-            ) {
-                composable(Route.WORKOUT) {
-                    LaunchedEffect(Unit) {
-                        workoutViewModel.refreshMoves()
-                        workoutViewModel.refreshTemplates()
-                        workoutViewModel.refreshEntries()
-                    }
-                    WorkoutScreen(
-                        uiState = workoutViewModel.uiState,
-                        onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
-                        onSelectMove = workoutViewModel::onSelectMove,
-                        onRepsChanged = workoutViewModel::onRepsChanged,
-                        onWeightChanged = workoutViewModel::onWeightChanged,
-                        onStartWorkout = workoutViewModel::startWorkout,
-                        onStartWorkoutFromTemplate = workoutViewModel::startWorkoutFromTemplate,
-                        onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
-                        onStartHiitWorkoutFromTemplate = workoutViewModel::startHiitWorkoutFromTemplate,
-                        onAddSet = workoutViewModel::addSetEntry,
-                        onEndWorkout = workoutViewModel::endWorkout,
-                        onDiscardWorkout = workoutViewModel::discardWorkout,
-                        onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            composable(Route.WORKOUT) {
+                LaunchedEffect(Unit) {
+                    workoutViewModel.refreshMoves()
+                    workoutViewModel.refreshTemplates()
+                    workoutViewModel.refreshEntries()
                 }
+                WorkoutScreen(
+                    uiState = workoutViewModel.uiState,
+                    onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
+                    onSelectMove = workoutViewModel::onSelectMove,
+                    onRepsChanged = workoutViewModel::onRepsChanged,
+                    onWeightChanged = workoutViewModel::onWeightChanged,
+                    onStartWorkout = workoutViewModel::startWorkout,
+                    onStartWorkoutFromTemplate = workoutViewModel::startWorkoutFromTemplate,
+                    onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
+                    onStartHiitWorkoutFromTemplate = workoutViewModel::startHiitWorkoutFromTemplate,
+                    onAddSet = workoutViewModel::addSetEntry,
+                    onEndWorkout = workoutViewModel::endWorkout,
+                    onDiscardWorkout = workoutViewModel::discardWorkout,
+                    onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-                composable(Route.TEMPLATES) {
-                    LaunchedEffect(Unit) {
-                        workoutViewModel.refreshMoves()
-                        workoutViewModel.refreshTemplates()
-                    }
-                    TemplateManagementScreen(
-                        uiState = workoutViewModel.uiState,
-                        onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
-                        onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
-                        onSelectTemplate = workoutViewModel::onSelectTemplate,
-                        onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
-                        onOpenTemplateEditorCreate = workoutViewModel::openTemplateEditorForCreate,
-                        onOpenTemplateEditorEdit = {
-                            workoutViewModel.uiState.selectedTemplateId?.let(workoutViewModel::openTemplateEditorForEdit)
-                        },
-                        onCloseTemplateEditor = workoutViewModel::closeTemplateEditor,
-                        onAddTemplateDraftEntry = workoutViewModel::addTemplateDraftEntry,
-                        onRemoveTemplateDraftEntry = workoutViewModel::removeTemplateDraftEntry,
-                        onMoveTemplateDraftEntryUp = workoutViewModel::moveTemplateDraftEntryUp,
-                        onMoveTemplateDraftEntryDown = workoutViewModel::moveTemplateDraftEntryDown,
-                        onTemplateDraftMoveChanged = workoutViewModel::onTemplateDraftMoveChanged,
-                        onTemplateDraftRepsChanged = workoutViewModel::onTemplateDraftRepsChanged,
-                        onTemplateDraftWeightChanged = workoutViewModel::onTemplateDraftWeightChanged,
-                        onSaveTemplateFromEditor = workoutViewModel::saveTemplateFromEditor,
-                        onConfirmTemplateOverwrite = { workoutViewModel.saveTemplateFromEditor(overwriteOnConflict = true) },
-                        onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,
-                        onHiitTemplateNameChanged = workoutViewModel::onHiitTemplateNameChanged,
-                        onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
-                        onDeleteSelectedHiitTemplate = workoutViewModel::deleteSelectedHiitTemplate,
-                        onOpenHiitTemplateEditorCreate = workoutViewModel::openHiitTemplateEditorForCreate,
-                        onOpenHiitTemplateEditorEdit = {
-                            workoutViewModel.uiState.selectedHiitTemplateId?.let(workoutViewModel::openHiitTemplateEditorForEdit)
-                        },
-                        onCloseHiitTemplateEditor = workoutViewModel::closeHiitTemplateEditor,
-                        onAddHiitTemplateDraftRound = workoutViewModel::addHiitTemplateDraftRound,
-                        onCopyPreviousHiitTemplateRound = workoutViewModel::copyPreviousHiitTemplateRound,
-                        onRemoveHiitTemplateDraftRound = workoutViewModel::removeHiitTemplateDraftRound,
-                        onHiitTemplateDraftMoveChanged = workoutViewModel::onHiitTemplateDraftMoveChanged,
-                        onHiitTemplateDraftActivityChanged = workoutViewModel::onHiitTemplateDraftActivityChanged,
-                        onHiitTemplateDraftRestChanged = workoutViewModel::onHiitTemplateDraftRestChanged,
-                        onHiitWarmupSecondsChanged = workoutViewModel::onHiitWarmupSecondsChanged,
-                        onHiitCooldownSecondsChanged = workoutViewModel::onHiitCooldownSecondsChanged,
-                        onHiitEndRounds = workoutViewModel::onHiitEndRounds,
-                        onSaveHiitTemplateFromEditor = workoutViewModel::saveHiitTemplateFromEditor,
-                        onConfirmHiitTemplateOverwrite = { workoutViewModel.saveHiitTemplateFromEditor(overwriteOnConflict = true) },
-                        onDismissHiitTemplateOverwrite = workoutViewModel::dismissHiitTemplateOverwritePrompt,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            composable(Route.TEMPLATES) {
+                LaunchedEffect(Unit) {
+                    workoutViewModel.refreshMoves()
+                    workoutViewModel.refreshTemplates()
                 }
+                TemplateManagementScreen(
+                    uiState = workoutViewModel.uiState,
+                    onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
+                    onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
+                    onSelectTemplate = workoutViewModel::onSelectTemplate,
+                    onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
+                    onOpenTemplateEditorCreate = workoutViewModel::openTemplateEditorForCreate,
+                    onOpenTemplateEditorEdit = {
+                        workoutViewModel.uiState.selectedTemplateId?.let(workoutViewModel::openTemplateEditorForEdit)
+                    },
+                    onCloseTemplateEditor = workoutViewModel::closeTemplateEditor,
+                    onAddTemplateDraftEntry = workoutViewModel::addTemplateDraftEntry,
+                    onRemoveTemplateDraftEntry = workoutViewModel::removeTemplateDraftEntry,
+                    onMoveTemplateDraftEntryUp = workoutViewModel::moveTemplateDraftEntryUp,
+                    onMoveTemplateDraftEntryDown = workoutViewModel::moveTemplateDraftEntryDown,
+                    onTemplateDraftMoveChanged = workoutViewModel::onTemplateDraftMoveChanged,
+                    onTemplateDraftRepsChanged = workoutViewModel::onTemplateDraftRepsChanged,
+                    onTemplateDraftWeightChanged = workoutViewModel::onTemplateDraftWeightChanged,
+                    onSaveTemplateFromEditor = workoutViewModel::saveTemplateFromEditor,
+                    onConfirmTemplateOverwrite = { workoutViewModel.saveTemplateFromEditor(overwriteOnConflict = true) },
+                    onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,
+                    onHiitTemplateNameChanged = workoutViewModel::onHiitTemplateNameChanged,
+                    onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
+                    onDeleteSelectedHiitTemplate = workoutViewModel::deleteSelectedHiitTemplate,
+                    onOpenHiitTemplateEditorCreate = workoutViewModel::openHiitTemplateEditorForCreate,
+                    onOpenHiitTemplateEditorEdit = {
+                        workoutViewModel.uiState.selectedHiitTemplateId?.let(workoutViewModel::openHiitTemplateEditorForEdit)
+                    },
+                    onCloseHiitTemplateEditor = workoutViewModel::closeHiitTemplateEditor,
+                    onAddHiitTemplateDraftRound = workoutViewModel::addHiitTemplateDraftRound,
+                    onCopyPreviousHiitTemplateRound = workoutViewModel::copyPreviousHiitTemplateRound,
+                    onRemoveHiitTemplateDraftRound = workoutViewModel::removeHiitTemplateDraftRound,
+                    onHiitTemplateDraftMoveChanged = workoutViewModel::onHiitTemplateDraftMoveChanged,
+                    onHiitTemplateDraftActivityChanged = workoutViewModel::onHiitTemplateDraftActivityChanged,
+                    onHiitTemplateDraftRestChanged = workoutViewModel::onHiitTemplateDraftRestChanged,
+                    onHiitWarmupSecondsChanged = workoutViewModel::onHiitWarmupSecondsChanged,
+                    onHiitCooldownSecondsChanged = workoutViewModel::onHiitCooldownSecondsChanged,
+                    onHiitEndRounds = workoutViewModel::onHiitEndRounds,
+                    onSaveHiitTemplateFromEditor = workoutViewModel::saveHiitTemplateFromEditor,
+                    onConfirmHiitTemplateOverwrite = { workoutViewModel.saveHiitTemplateFromEditor(overwriteOnConflict = true) },
+                    onDismissHiitTemplateOverwrite = workoutViewModel::dismissHiitTemplateOverwritePrompt,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-                composable(Route.MOVES) {
-                    LaunchedEffect(Unit) {
-                        movesViewModel.refreshMoves()
-                    }
-                    MoveManagementScreen(
-                        uiState = movesViewModel.uiState,
-                        onInputNameChange = movesViewModel::onInputNameChange,
-                        onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
-                        onHeightChange = movesViewModel::onHeightChange,
-                        onGroupChange = movesViewModel::onGroupChange,
-                        onShowCreateEditor = movesViewModel::showCreateEditor,
-                        onToggleShowDisabled = movesViewModel::toggleShowDisabled,
-                        onEdit = movesViewModel::startEditing,
-                        onSave = movesViewModel::saveMove,
-                        onCancelEdit = movesViewModel::cancelEditing,
-                        onDelete = movesViewModel::requestDelete,
-                        onDisableEnable = movesViewModel::toggleMoveEnabled,
-                        onDismissUsedMoveDialog = movesViewModel::dismissUsedMoveDialog,
-                        onConfirmDisableUsedMove = movesViewModel::confirmDisableUsedMove,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            composable(Route.MOVES) {
+                LaunchedEffect(Unit) {
+                    movesViewModel.refreshMoves()
                 }
+                MoveManagementScreen(
+                    uiState = movesViewModel.uiState,
+                    onInputNameChange = movesViewModel::onInputNameChange,
+                    onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
+                    onHeightChange = movesViewModel::onHeightChange,
+                    onGroupChange = movesViewModel::onGroupChange,
+                    onShowCreateEditor = movesViewModel::showCreateEditor,
+                    onToggleShowDisabled = movesViewModel::toggleShowDisabled,
+                    onEdit = movesViewModel::startEditing,
+                    onSave = movesViewModel::saveMove,
+                    onCancelEdit = movesViewModel::cancelEditing,
+                    onDelete = movesViewModel::requestDelete,
+                    onDisableEnable = movesViewModel::toggleMoveEnabled,
+                    onDismissUsedMoveDialog = movesViewModel::dismissUsedMoveDialog,
+                    onConfirmDisableUsedMove = movesViewModel::confirmDisableUsedMove,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-                composable(Route.HISTORY) {
-                    LaunchedEffect(Unit) {
-                        historyViewModel.refreshHistory()
-                    }
-                    HistoryScreen(
-                        uiState = historyViewModel.uiState,
-                        onPreviousMonth = historyViewModel::showPreviousMonth,
-                        onNextMonth = historyViewModel::showNextMonth,
-                        onToggleExpand = historyViewModel::toggleExpand,
-                        onRefresh = historyViewModel::refreshHistory,
-                        onRequestDelete = historyViewModel::requestDelete,
-                        onCopyWorkout = { workoutId ->
-                            workoutViewModel.startWorkoutFromHistory(workoutId)
-                            navController.navigate(Route.WORKOUT)
-                        },
-                        onRequestSaveTemplate = historyViewModel::requestSaveWorkoutAsTemplate,
-                        onTemplateNameChanged = historyViewModel::onSaveTemplateNameChanged,
-                        onCancelSaveTemplate = historyViewModel::cancelSaveWorkoutAsTemplate,
-                        onConfirmSaveTemplate = historyViewModel::confirmSaveWorkoutAsTemplate,
-                        onCancelDelete = historyViewModel::cancelDelete,
-                        onConfirmDelete = historyViewModel::confirmDelete,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            composable(Route.HISTORY) {
+                LaunchedEffect(Unit) {
+                    historyViewModel.refreshHistory()
                 }
+                HistoryScreen(
+                    uiState = historyViewModel.uiState,
+                    onPreviousMonth = historyViewModel::showPreviousMonth,
+                    onNextMonth = historyViewModel::showNextMonth,
+                    onToggleExpand = historyViewModel::toggleExpand,
+                    onRefresh = historyViewModel::refreshHistory,
+                    onRequestDelete = historyViewModel::requestDelete,
+                    onCopyWorkout = { workoutId ->
+                        workoutViewModel.startWorkoutFromHistory(workoutId)
+                        navController.navigate(Route.WORKOUT)
+                    },
+                    onRequestSaveTemplate = historyViewModel::requestSaveWorkoutAsTemplate,
+                    onTemplateNameChanged = historyViewModel::onSaveTemplateNameChanged,
+                    onCancelSaveTemplate = historyViewModel::cancelSaveWorkoutAsTemplate,
+                    onConfirmSaveTemplate = historyViewModel::confirmSaveWorkoutAsTemplate,
+                    onCancelDelete = historyViewModel::cancelDelete,
+                    onConfirmDelete = historyViewModel::confirmDelete,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-                composable(Route.STATS) {
-                    LaunchedEffect(Unit) {
-                        statsViewModel.refreshStats()
-                    }
-                    StatsScreen(
-                        uiState = statsViewModel.uiState,
-                        onRefresh = statsViewModel::refreshStats,
-                        onDateRangeChanged = statsViewModel::onDateRangeChanged,
-                        onTabSelected = statsViewModel::onTabSelected,
-                        onMoveSelected = statsViewModel::onMoveSelected,
-                        onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            composable(Route.STATS) {
+                LaunchedEffect(Unit) {
+                    statsViewModel.refreshStats()
                 }
+                StatsScreen(
+                    uiState = statsViewModel.uiState,
+                    onRefresh = statsViewModel::refreshStats,
+                    onDateRangeChanged = statsViewModel::onDateRangeChanged,
+                    onTabSelected = statsViewModel::onTabSelected,
+                    onMoveSelected = statsViewModel::onMoveSelected,
+                    onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-                composable(Route.SETTINGS) {
-                    SettingsScreen(
-                        uiState = settingsViewModel.uiState,
-                        onExportBackup = settingsViewModel::exportBackup,
-                        onImportBackup = settingsViewModel::importBackup,
-                        onSmbUsernameChanged = settingsViewModel::onSmbUsernameChanged,
-                        onSmbHostChanged = settingsViewModel::onSmbHostChanged,
-                        onSmbFolderNameChanged = settingsViewModel::onSmbFolderNameChanged,
-                        onSmbPasswordChanged = settingsViewModel::onSmbPasswordChanged,
-                        onSyncToNetwork = settingsViewModel::syncToNetwork,
-                        onImportDataFromSmbSync = settingsViewModel::importDataFromSmbSync,
-                        onSelectSmbImportOption = settingsViewModel::selectSmbImportOption,
-                        onDismissSmbImportPicker = settingsViewModel::dismissSmbImportPicker,
-                        onConfirmSmbImport = settingsViewModel::confirmSmbImport,
-                        onDismissSmbImportConfirmation = settingsViewModel::dismissSmbImportConfirmation,
-                        onResetSyncCredentials = settingsViewModel::resetSyncCredentials,
-                        onDeleteLocalData = settingsViewModel::deleteLocalData,
-                        onRetrySync = settingsViewModel::retrySync,
-                        onInsertDefaultMoves = settingsViewModel::insertDefaultMoves,
-                        // REST API
-                        onRestApiUrlChanged = settingsViewModel::onRestApiUrlChanged,
-                        onRestApiKeyChanged = settingsViewModel::onRestApiKeyChanged,
-                        onRestWorkoutPostPathChanged = settingsViewModel::onRestWorkoutPostPathChanged,
-                        onSyncDataFromRestApi = settingsViewModel::syncDataFromRestApi,
-                        onSyncAllDataToRestApi = settingsViewModel::syncAllDataToRestApi,
-                        onPushAllMovesToRestApi = settingsViewModel::pushAllMovesToRestApi,
-                        onResetRestApiCredentials = settingsViewModel::resetRestApiCredentials,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            composable(Route.SETTINGS) {
+                SettingsScreen(
+                    uiState = settingsViewModel.uiState,
+                    onExportBackup = settingsViewModel::exportBackup,
+                    onImportBackup = settingsViewModel::importBackup,
+                    onSmbUsernameChanged = settingsViewModel::onSmbUsernameChanged,
+                    onSmbHostChanged = settingsViewModel::onSmbHostChanged,
+                    onSmbFolderNameChanged = settingsViewModel::onSmbFolderNameChanged,
+                    onSmbPasswordChanged = settingsViewModel::onSmbPasswordChanged,
+                    onSyncToNetwork = settingsViewModel::syncToNetwork,
+                    onImportDataFromSmbSync = settingsViewModel::importDataFromSmbSync,
+                    onSelectSmbImportOption = settingsViewModel::selectSmbImportOption,
+                    onDismissSmbImportPicker = settingsViewModel::dismissSmbImportPicker,
+                    onConfirmSmbImport = settingsViewModel::confirmSmbImport,
+                    onDismissSmbImportConfirmation = settingsViewModel::dismissSmbImportConfirmation,
+                    onResetSyncCredentials = settingsViewModel::resetSyncCredentials,
+                    onDeleteLocalData = settingsViewModel::deleteLocalData,
+                    onRetrySync = settingsViewModel::retrySync,
+                    onInsertDefaultMoves = settingsViewModel::insertDefaultMoves,
+                    // REST API
+                    onRestApiUrlChanged = settingsViewModel::onRestApiUrlChanged,
+                    onRestApiKeyChanged = settingsViewModel::onRestApiKeyChanged,
+                    onRestWorkoutPostPathChanged = settingsViewModel::onRestWorkoutPostPathChanged,
+                    onSyncDataFromRestApi = settingsViewModel::syncDataFromRestApi,
+                    onSyncAllDataToRestApi = settingsViewModel::syncAllDataToRestApi,
+                    onPushAllMovesToRestApi = settingsViewModel::pushAllMovesToRestApi,
+                    onResetRestApiCredentials = settingsViewModel::resetRestApiCredentials,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
 }
 
-@Composable
-private fun NavigationBar(
-    navController: NavHostController,
-    currentRoute: String?,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        NavigationButton(
-            label = "Workout",
-            selected = currentRoute == Route.WORKOUT,
-            onClick = { navController.navigate(Route.WORKOUT) }
-        )
-        NavigationButton(
-            label = "Templates",
-            selected = currentRoute == Route.TEMPLATES,
-            onClick = { navController.navigate(Route.TEMPLATES) }
-        )
-        NavigationButton(
-            label = "Moves",
-            selected = currentRoute == Route.MOVES,
-            onClick = { navController.navigate(Route.MOVES) }
-        )
-        NavigationButton(
-            label = "History",
-            selected = currentRoute == Route.HISTORY,
-            onClick = { navController.navigate(Route.HISTORY) }
-        )
-        NavigationButton(
-            label = "Stats",
-            selected = currentRoute == Route.STATS,
-            onClick = { navController.navigate(Route.STATS) }
-        )
-        NavigationButton(
-            label = "Settings",
-            imageResId = R.drawable.settings,
-            selected = currentRoute == Route.SETTINGS,
-            onClick = { navController.navigate(Route.SETTINGS) }
-        )
+private data class TopLevelDestination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val bottomBarDestinations = listOf(
+    TopLevelDestination(Route.WORKOUT, "Workout", Icons.Filled.FitnessCenter),
+    TopLevelDestination(Route.TEMPLATES, "Templates", Icons.AutoMirrored.Filled.ListAlt),
+    TopLevelDestination(Route.MOVES, "Moves", Icons.Filled.DirectionsRun),
+    TopLevelDestination(Route.HISTORY, "History", Icons.Filled.History),
+    TopLevelDestination(Route.STATS, "Stats", Icons.Filled.BarChart)
+)
+
+private val routeTitles = mapOf(
+    Route.WORKOUT to "Workout",
+    Route.TEMPLATES to "Templates",
+    Route.MOVES to "Moves",
+    Route.HISTORY to "History",
+    Route.STATS to "Stats",
+    Route.SETTINGS to "Settings"
+)
+
+private fun NavHostController.navigateTopLevel(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NavigationButton(
-    label: String,
-    imageResId: Int? = null,
-    selected: Boolean = false,
-    onClick: () -> Unit
+private fun AppTopBar(
+    currentRoute: String?,
+    onSettingsClick: () -> Unit
 ) {
-    TextButton(onClick = onClick) {
-        if (imageResId == null) {
+    CenterAlignedTopAppBar(
+        title = {
             Text(
-                text = label,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                text = routeTitles[currentRoute] ?: "Training Tracker",
+                fontWeight = FontWeight.SemiBold
             )
-        } else {
-            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Image(
-                    painter = painterResource(id = imageResId),
-                    contentDescription = label,
-                    modifier = Modifier.size(20.dp)
+        },
+        actions = {
+            IconButton(onClick = onSettingsClick) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = "Settings",
+                    tint = if (currentRoute == Route.SETTINGS) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
+        },
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    )
+}
+
+@Composable
+private fun AppBottomBar(
+    navController: NavHostController,
+    currentRoute: String?
+) {
+    NavigationBar {
+        bottomBarDestinations.forEach { destination ->
+            NavigationBarItem(
+                selected = currentRoute == destination.route,
+                onClick = { navController.navigateTopLevel(destination.route) },
+                icon = {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label
+                    )
+                },
+                label = { Text(destination.label) }
+            )
         }
     }
 }
