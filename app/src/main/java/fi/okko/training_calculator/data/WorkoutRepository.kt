@@ -375,6 +375,13 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
                         WHERE ws.move_id = m.id
                     ), 0) AS total_volume
+                   ,(
+                        SELECT MAX(we.weight * (1.0 + we.reps / 30.0))
+                        FROM workout_entries we
+                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id AND we.weight > 0
+                    ) AS best_e1rm
             FROM moves m
             WHERE EXISTS(
                SELECT 1
@@ -400,7 +407,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     heaviestWeight = heaviestWeight,
                     maxLoadPerSet = maxLoad,
                     bodyweightEntryCount = cursor.getInt(8),
-                    totalVolume = cursor.getDouble(9)
+                    totalVolume = cursor.getDouble(9),
+                    bestEstimatedOneRepMax = if (cursor.isNull(10)) null else cursor.getDouble(10)
                 )
             }
             return stats
@@ -1048,13 +1056,18 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE(MAX(move_count), 0) AS max_unique_moves,
                    COALESCE(SUM(total_volume), 0) AS total_training_volume,
                    COALESCE(AVG(total_volume), 0) AS avg_training_volume_per_workout,
-                   MAX(ended_at) AS last_workout_at
+                   MAX(ended_at) AS last_workout_at,
+                   COALESCE(SUM(duration_seconds), 0) AS total_duration,
+                   COALESCE(SUM(move_set_count), 0) AS total_sets,
+                   COALESCE(SUM(total_reps), 0) AS total_reps,
+                   MIN(ended_at) AS first_workout_at
             FROM (
                 SELECT w.id,
                        w.duration_seconds,
                        w.ended_at,
                        COALESCE(set_counts.workout_move_count, 0) AS workout_move_count,
                        COALESCE(entry_counts.move_set_count, 0) AS move_set_count,
+                       COALESCE(entry_counts.total_reps, 0) AS total_reps,
                        COALESCE(set_counts.move_count, 0) AS move_count,
                        weight_stats.avg_weight_per_workout,
                        weight_stats.max_weight_per_workout,
@@ -1069,7 +1082,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 ) set_counts ON set_counts.workout_id = w.id
                 LEFT JOIN (
                     SELECT ws.workout_id,
-                           COUNT(*) AS move_set_count
+                           COUNT(*) AS move_set_count,
+                           SUM(we.reps) AS total_reps
                     FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                     GROUP BY ws.workout_id
@@ -1104,6 +1118,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 val totalTrainingVolume = cursor.getDouble(14)
                 val avgTrainingVolumePerWorkout = cursor.getDouble(15)
                 val lastWorkoutAt = if (cursor.isNull(16)) null else cursor.getLong(16)
+                val totalDurationSeconds = cursor.getLong(17)
+                val totalSets = cursor.getInt(18)
+                val totalReps = cursor.getInt(19)
+                val firstWorkoutAt = if (cursor.isNull(20)) null else cursor.getLong(20)
 
                 val workoutEndTimes = mutableListOf<Long>()
                 db.rawQuery(
@@ -1150,7 +1168,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     totalTrainingVolume = totalTrainingVolume,
                     avgTrainingVolumePerWorkout = avgTrainingVolumePerWorkout,
                     daysSinceLastWorkout = daysSinceLastWorkout,
-                    avgDaysBetweenWorkouts = avgDaysBetweenWorkouts
+                    avgDaysBetweenWorkouts = avgDaysBetweenWorkouts,
+                    totalDurationSeconds = totalDurationSeconds,
+                    totalSets = totalSets,
+                    totalReps = totalReps,
+                    workoutsPerWeek = firstWorkoutAt?.let {
+                        val spanDays = (nowMillis - it).coerceAtLeast(dayMillis).toDouble() / dayMillis
+                        totalWorkouts * 7.0 / spanDays
+                    }
                 )
             }
             return null

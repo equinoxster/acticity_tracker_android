@@ -197,7 +197,8 @@ data class MoveStats(
     val heaviestWeight: Double?,
     val maxLoadPerSet: Double?,
     val bodyweightEntryCount: Int,
-    val totalVolume: Double
+    val totalVolume: Double,
+    val bestEstimatedOneRepMax: Double? = null
 )
 
 data class MoveTrendPoint(
@@ -252,6 +253,10 @@ data class WorkoutStats(
     val totalTrainingVolume: Double,
     val avgTrainingVolumePerWorkout: Double,
     val daysSinceLastWorkout: Int?,
-    val avgDaysBetweenWorkouts: Double?
+    val avgDaysBetweenWorkouts: Double?,
+    val totalDurationSeconds: Long = 0,
+    val totalSets: Int = 0,
+    val totalReps: Int = 0,
+    val workoutsPerWeek: Double? = null
 )
 
