@@ -1,6 +1,8 @@
 package fi.okko.training_calculator.history
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveComposition
+import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
@@ -187,17 +194,7 @@ fun HistoryScreen(
                                     }
 
                                     if (expanded) {
-                                        val workoutDetails = uiState.details[workout.id].orEmpty()
-                                        if (workoutDetails.isEmpty()) {
-                                            Text("Loading details...")
-                                        } else {
-                                            workoutDetails.forEach { detail ->
-                                                Text("Move #${detail.moveIdx} / Set #${detail.setNo}: ${detail.moveName} - ${detail.reps} reps @ ${detail.weight} kg")
-                                                if (detail.moveWeightNote.isNotBlank()) {
-                                                    Text(detail.moveWeightNote, style = MaterialTheme.typography.bodySmall)
-                                                }
-                                            }
-                                        }
+                                        WorkoutDetailsSection(entries = uiState.details[workout.id])
                                     }
                                 }
                             }
@@ -306,6 +303,98 @@ fun HistoryScreen(
                 }
             }
         )
+    }
+}
+
+private fun formatSetWeight(weight: Double): String {
+    if (weight == 0.0) return "bodyweight"
+    val text = if (weight % 1.0 == 0.0) {
+        String.format(Locale.US, "%.0f", weight)
+    } else {
+        String.format(Locale.US, "%.1f", weight)
+    }
+    return "$text kg"
+}
+
+@Composable
+private fun WorkoutDetailsSection(entries: List<WorkoutEntryItem>?) {
+    Spacer(modifier = Modifier.height(8.dp))
+
+    if (entries.isNullOrEmpty()) {
+        Text(
+            "Loading details...",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        entries
+            .groupBy { it.moveIdx }
+            .toSortedMap()
+            .forEach { (moveIdx, sets) ->
+                val first = sets.first()
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "$moveIdx",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Column {
+                            Text(
+                                first.moveName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (first.moveWeightNote.isNotBlank()) {
+                                Text(
+                                    first.moveWeightNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    sets.forEach { set ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 32.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Set ${set.setNo}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "${set.reps} × ${formatSetWeight(set.weight)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
     }
 }
 
