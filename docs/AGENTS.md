@@ -8,6 +8,7 @@ Durable project documentation — design rationale and architecture that outlive
 
 - `DESIGN.md` — the design document: what the app does and how it is structured.
 - `backup-server-design.md` — approved design for the separate Go + PostgreSQL backup server that implements the app's REST sync contract.
+- `backup-server-implementation-plan.md` — TDD, task-by-task build plan for the backup server (derived from the design).
 
 ## Local Contracts
 
