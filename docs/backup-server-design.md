@@ -70,16 +70,20 @@ The app inspects only the **HTTP status code** for the three POSTs; it parses th
 **Move** (in the `/moves` array and inside `/sync`):
 ```json
 { "name": "Push Up", "movement_height": "UPPER", "movement_group": "PUSH",
-  "weight_note": "Bodyweight", "is_enabled": true }
+  "weight_note": "Bodyweight", "is_enabled": true, "laterality": "BILATERAL" }
 ```
+`laterality` is `"BILATERAL"` (default) or `"UNILATERAL"`; omitted → `BILATERAL`.
 
 **`POST /workouts` — standard:**
 ```json
 { "type": "standard", "started_at": 1717000000000, "ended_at": 1717000300000,
   "duration_seconds": 300,
   "entries": [ { "move_name": "Push Up", "move_idx": 1, "set_no": 1,
-                 "reps": 12, "weight": 0.0, "performed_at": 1717000050000 } ] }
+                 "reps": 12, "weight": 0.0, "performed_at": 1717000050000,
+                 "side": "BOTH" } ] }
 ```
+Entry `side` is `"BOTH"` (default), `"LEFT"`, or `"RIGHT"`; a unilateral move's left and
+right entries share `set_no` to form one set. Omitted → `BOTH`.
 
 **`POST /workouts` — hiit:**
 ```json
@@ -157,6 +161,7 @@ backup-server/
       postgres.go               # pgx implementation: upserts + dataset read
       postgres_test.go          # integration tests (testcontainers-go)
   migrations/0001_init.sql
+  migrations/0002_laterality.sql
   Dockerfile
   docker-compose.yml
   Makefile
@@ -195,6 +200,7 @@ CREATE TABLE moves (
     movement_group   text        NOT NULL DEFAULT 'LEGS',
     weight_note      text        NOT NULL DEFAULT '',
     is_enabled       boolean     NOT NULL DEFAULT true,
+    laterality       text        NOT NULL DEFAULT 'BILATERAL',  -- added in migrations/0002_laterality.sql
     updated_at       timestamptz NOT NULL DEFAULT now()
 );
 
@@ -218,7 +224,7 @@ CREATE TABLE workouts (
     started_at       bigint      PRIMARY KEY,
     ended_at         bigint,
     duration_seconds bigint      NOT NULL DEFAULT 0,
-    entries          jsonb       NOT NULL DEFAULT '[]'::jsonb, -- [{move_name,move_idx,set_no,reps,weight,performed_at}]
+    entries          jsonb       NOT NULL DEFAULT '[]'::jsonb, -- [{move_name,move_idx,set_no,reps,weight,performed_at,side}]
     updated_at       timestamptz NOT NULL DEFAULT now()
 );
 

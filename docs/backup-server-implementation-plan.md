@@ -12,6 +12,31 @@
 
 ---
 
+## Update — 2026-06-15: move laterality & entry side
+
+Added after initial build, to carry the app's unilateral/bilateral feature
+(see `docs/superpowers/specs/2026-06-15-unilateral-bilateral-moves-design.md`). The
+task snippets below predate this change; the delta against them is:
+
+- **`internal/model/model.go`** — `Move` gains `Laterality string \`json:"laterality"\``;
+  `WorkoutEntry` gains `Side string \`json:"side"\``.
+- **New migration `internal/store/migrations/0002_laterality.sql`** —
+  `ALTER TABLE moves ADD COLUMN laterality text NOT NULL DEFAULT 'BILATERAL';`
+  (Down: `DROP COLUMN laterality`). No entries migration: `workouts.entries` is JSONB,
+  so `side` round-trips without a schema change.
+- **`internal/store/postgres.go`** — `upsertMoves` includes `laterality` in the column
+  list, `VALUES` (`$6`), and `ON CONFLICT … DO UPDATE SET laterality = EXCLUDED.laterality`,
+  defaulting an empty value to `BILATERAL`; the moves `SELECT`/`Scan` in `LoadDataset`
+  includes `laterality`.
+- **Contract** — `laterality` (`"BILATERAL"` default | `"UNILATERAL"`) on the move object;
+  `side` (`"BOTH"` default | `"LEFT"` | `"RIGHT"`) on each workout entry. Both default
+  when omitted, so older clients interoperate. A unilateral move's left and right entries
+  share `set_no` to form one set.
+- **Tests** — `model_test.go`, `httpapi/contract_test.go`, `store/postgres_test.go` assert
+  the two fields round-trip (including the omitted-→-default case).
+
+---
+
 ## Conventions & assumptions
 
 - **Project root:** a new standalone directory **`training-calculator-backup/`** (sibling of the Android repo), with its **own git repository** and Go module `training-calculator-backup`. All file paths in tasks are relative to this root. If you prefer a different module path or location, set it once in Task 1 and the imports follow.
