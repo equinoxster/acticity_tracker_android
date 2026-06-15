@@ -64,7 +64,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         workoutId: Long,
         moveId: Long,
         reps: Int,
-        weight: Double
+        weight: Double,
+        side: MoveSide = MoveSide.BOTH
     ) {
         val db = dbHelper.writableDatabase
         val performedAt = System.currentTimeMillis()
@@ -74,7 +75,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         } else {
             createNewWorkoutMove(db, workoutId, moveId)
         }
-        val setNo = getNextSetNo(db, setId)
+        val setNo = nextSetNoForSide(db, setId, side)
 
         val values = ContentValues().apply {
             put("workout_set_id", setId)
@@ -82,6 +83,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             put("reps", reps)
             put("weight", weight)
             put("performed_at", performedAt)
+            put("side", side.name)
         }
         db.insertOrThrow("workout_entries", null, values)
     }
@@ -165,7 +167,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id, COALESCE(we.side, 'BOTH')
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
@@ -185,7 +187,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     moveWeightNote = cursor.getString(4),
                     reps = cursor.getInt(5),
                     weight = cursor.getDouble(6),
-                    performedAtMillis = cursor.getLong(7)
+                    performedAtMillis = cursor.getLong(7),
+                    side = try { MoveSide.valueOf(cursor.getString(9)) } catch (_: Exception) { MoveSide.BOTH }
                 )
             }
             return entries
@@ -239,7 +242,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE(w.duration_seconds, 0),
                    COALESCE((SELECT COUNT(*) FROM workout_sets ws WHERE ws.workout_id = w.id), 0),
                    COALESCE((
-                     SELECT COUNT(*)
+                     SELECT COUNT(DISTINCT we.workout_set_id || '-' || we.set_no)
                      FROM workout_entries we
                      INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                      WHERE ws.workout_id = w.id
@@ -334,7 +337,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         WHERE ws.move_id = m.id
                    ), 0) AS workout_use_count,
                    COALESCE((
-                       SELECT COUNT(*)
+                       SELECT COUNT(DISTINCT ws.id || '-' || we.set_no)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
@@ -412,6 +415,78 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
             return stats
+        }
+    }
+
+    /**
+     * Per-side aggregates for unilateral moves with logged history in range, plus an
+     * imbalance read. Imbalance is judged on best estimated 1RM when both sides have
+     * weighted entries, otherwise on total reps (covers bodyweight moves). Requires at
+     * least one set on each side, else strongerSide/imbalancePercent are null.
+     */
+    fun getMoveAsymmetry(dateRange: DateRange = DateRange.ALL_TIME): List<MoveAsymmetry> {
+        val db = dbHelper.readableDatabase
+        val nowMillis = System.currentTimeMillis()
+        val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
+        data class Agg(val sets: Int, val reps: Int, val heaviest: Double?, val e1rm: Double?, val volume: Double)
+        val byMove = LinkedHashMap<Long, Pair<String, MutableMap<MoveSide, Agg>>>()
+        db.rawQuery(
+            """
+            SELECT m.id, m.name, we.side,
+                   COUNT(DISTINCT ws.id || '-' || we.set_no) AS sets,
+                   COALESCE(SUM(we.reps), 0) AS reps,
+                   MAX(CASE WHEN we.weight > 0 THEN we.weight END) AS heaviest,
+                   MAX(CASE WHEN we.weight > 0 THEN we.weight * (1.0 + we.reps / 30.0) END) AS e1rm,
+                   COALESCE(SUM(CASE WHEN we.weight > 0 THEN we.reps * we.weight ELSE 0 END), 0) AS volume
+            FROM moves m
+            INNER JOIN workout_sets ws ON ws.move_id = m.id
+            INNER JOIN workout_entries we ON we.workout_set_id = ws.id
+            INNER JOIN workouts w ON w.id = ws.workout_id
+            WHERE m.laterality = 'UNILATERAL' AND we.side IN ('LEFT','RIGHT')
+              AND w.ended_at IS NOT NULL$rangeClause
+            GROUP BY m.id, we.side
+            ORDER BY m.name COLLATE NOCASE ASC
+            """.trimIndent(),
+            rangeArgs
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val name = c.getString(1)
+                val side = try { MoveSide.valueOf(c.getString(2)) } catch (_: Exception) { MoveSide.BOTH }
+                if (side == MoveSide.BOTH) continue
+                val agg = Agg(
+                    sets = c.getInt(3),
+                    reps = c.getInt(4),
+                    heaviest = if (c.isNull(5)) null else c.getDouble(5),
+                    e1rm = if (c.isNull(6)) null else c.getDouble(6),
+                    volume = c.getDouble(7)
+                )
+                byMove.getOrPut(id) { name to mutableMapOf() }.second[side] = agg
+            }
+        }
+        fun sideStats(side: MoveSide, a: Agg?): MoveSideStats =
+            MoveSideStats(side, a?.sets ?: 0, a?.reps ?: 0, a?.heaviest, a?.e1rm, a?.volume ?: 0.0)
+
+        return byMove.map { (id, pair) ->
+            val (name, sides) = pair
+            val left = sideStats(MoveSide.LEFT, sides[MoveSide.LEFT])
+            val right = sideStats(MoveSide.RIGHT, sides[MoveSide.RIGHT])
+            val bothPresent = left.totalSets > 0 && right.totalSets > 0
+            val useWeight = (left.bestEstimatedOneRepMax != null) && (right.bestEstimatedOneRepMax != null)
+            val lv = if (useWeight) left.bestEstimatedOneRepMax!! else left.totalReps.toDouble()
+            val rv = if (useWeight) right.bestEstimatedOneRepMax!! else right.totalReps.toDouble()
+            val stronger: MoveSide?
+            val pct: Double?
+            if (!bothPresent || lv <= 0.0 || rv <= 0.0) {
+                stronger = null; pct = null
+            } else if (lv == rv) {
+                stronger = null; pct = 0.0
+            } else {
+                val hi = maxOf(lv, rv); val lo = minOf(lv, rv)
+                stronger = if (lv > rv) MoveSide.LEFT else MoveSide.RIGHT
+                pct = (hi - lo) / lo * 100.0
+            }
+            MoveAsymmetry(id, name, left, right, stronger, pct)
         }
     }
 
@@ -1082,7 +1157,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 ) set_counts ON set_counts.workout_id = w.id
                 LEFT JOIN (
                     SELECT ws.workout_id,
-                           COUNT(*) AS move_set_count,
+                           COUNT(DISTINCT ws.id || '-' || we.set_no) AS move_set_count,
                            SUM(we.reps) AS total_reps
                     FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
@@ -1273,6 +1348,44 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(workoutSetId.toString())
         ).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 1
+        }
+    }
+
+    /**
+     * A RIGHT effort joins the current set when the latest entry in the group is a lone
+     * LEFT (its set_no has no RIGHT yet); otherwise (BOTH/LEFT, or no open LEFT) it
+     * starts a new set. This pairs the auto-alternating L,R flow into single sets while
+     * letting single-side / out-of-order logging degrade into separate sets.
+     */
+    private fun nextSetNoForSide(db: SQLiteDatabase, workoutSetId: Long, side: MoveSide): Int {
+        if (side == MoveSide.RIGHT) {
+            db.rawQuery(
+                """
+                SELECT set_no, side
+                FROM workout_entries
+                WHERE workout_set_id = ?
+                ORDER BY set_no DESC, id DESC
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(workoutSetId.toString())
+            ).use { cursor ->
+                if (cursor.moveToFirst() && cursor.getString(1) == MoveSide.LEFT.name) {
+                    val latestSetNo = cursor.getInt(0)
+                    if (!hasSideInSet(db, workoutSetId, latestSetNo, MoveSide.RIGHT)) {
+                        return latestSetNo
+                    }
+                }
+            }
+        }
+        return getNextSetNo(db, workoutSetId)
+    }
+
+    private fun hasSideInSet(db: SQLiteDatabase, workoutSetId: Long, setNo: Int, side: MoveSide): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM workout_entries WHERE workout_set_id = ? AND set_no = ? AND side = ?)",
+            arrayOf(workoutSetId.toString(), setNo.toString(), side.name)
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
         }
     }
 
