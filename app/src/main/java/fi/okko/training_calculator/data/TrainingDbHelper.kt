@@ -23,6 +23,10 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 6) {
             db.execSQL("ALTER TABLE moves ADD COLUMN weight_note TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE moves ADD COLUMN laterality TEXT NOT NULL DEFAULT 'BILATERAL'")
+            db.execSQL("ALTER TABLE workout_entries ADD COLUMN side TEXT NOT NULL DEFAULT 'BOTH'")
+        }
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -34,7 +38,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 is_enabled INTEGER NOT NULL DEFAULT 1,
                 movement_height TEXT NOT NULL DEFAULT 'LOWER',
                 movement_group TEXT NOT NULL DEFAULT 'LEGS',
-                weight_note TEXT NOT NULL DEFAULT ''
+                weight_note TEXT NOT NULL DEFAULT '',
+                laterality TEXT NOT NULL DEFAULT 'BILATERAL'
             )
             """.trimIndent()
         )
@@ -72,6 +77,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 reps INTEGER NOT NULL,
                 weight REAL NOT NULL,
                 performed_at INTEGER NOT NULL,
+                side TEXT NOT NULL DEFAULT 'BOTH',
                 FOREIGN KEY(workout_set_id) REFERENCES workout_sets(id) ON DELETE CASCADE
             )
             """.trimIndent()
@@ -179,7 +185,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 6
+        private const val DB_VERSION = 7
     }
 }
 

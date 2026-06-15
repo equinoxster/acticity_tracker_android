@@ -8,6 +8,10 @@ enum class MovementGroup {
     LEGS, PUSH, PULL
 }
 
+enum class Laterality { BILATERAL, UNILATERAL }
+
+enum class MoveSide { BOTH, LEFT, RIGHT }
+
 enum class WorkoutMode {
     STANDARD,
     HIIT
@@ -50,7 +54,8 @@ data class MoveItem(
     val isUsed: Boolean,
     val weightNote: String = "",
     val movementHeight: MovementHeight = MovementHeight.LOWER,
-    val movementGroup: MovementGroup = MovementGroup.LEGS
+    val movementGroup: MovementGroup = MovementGroup.LEGS,
+    val laterality: Laterality = Laterality.BILATERAL
 )
 
 data class WorkoutSummary(
@@ -72,7 +77,8 @@ data class WorkoutEntryItem(
     val moveWeightNote: String = "",
     val reps: Int,
     val weight: Double,
-    val performedAtMillis: Long
+    val performedAtMillis: Long,
+    val side: MoveSide = MoveSide.BOTH
 )
 
 data class WorkoutTemplateEntry(
@@ -199,6 +205,24 @@ data class MoveStats(
     val bodyweightEntryCount: Int,
     val totalVolume: Double,
     val bestEstimatedOneRepMax: Double? = null
+)
+
+data class MoveSideStats(
+    val side: MoveSide,
+    val totalSets: Int,
+    val totalReps: Int,
+    val heaviestWeight: Double?,
+    val bestEstimatedOneRepMax: Double?,
+    val totalVolume: Double
+)
+
+data class MoveAsymmetry(
+    val moveId: Long,
+    val moveName: String,
+    val left: MoveSideStats,
+    val right: MoveSideStats,
+    val strongerSide: MoveSide?,
+    val imbalancePercent: Double?
 )
 
 data class MoveTrendPoint(
