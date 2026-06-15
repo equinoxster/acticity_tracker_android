@@ -1601,6 +1601,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     put("reps", entry.reps)
                     put("weight", entry.weight)
                     put("performed_at", entry.performedAt)
+                    put("side", entry.side)
                 })
             }
             db.setTransactionSuccessful()

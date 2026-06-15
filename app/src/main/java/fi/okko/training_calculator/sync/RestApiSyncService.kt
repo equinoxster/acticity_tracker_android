@@ -92,6 +92,7 @@ class RestApiSyncService(
                         put("reps", e.reps)
                         put("weight", e.weight)
                         put("performed_at", e.performedAtMillis)
+                        put("side", e.side.name)
                     })
                 }
             })
@@ -157,6 +158,7 @@ class RestApiSyncService(
                     put("movement_group", m.movementGroup.name)
                     put("weight_note", m.weightNote)
                     put("is_enabled", m.isEnabled)
+                    put("laterality", m.laterality.name)
                 })
             }
         }
@@ -205,6 +207,7 @@ class RestApiSyncService(
                             put("movement_group", move.movementGroup.name)
                             put("weight_note", move.weightNote)
                             put("is_enabled", move.isEnabled)
+                            put("laterality", move.laterality.name)
                         })
                     }
                 })
@@ -342,7 +345,8 @@ class RestApiSyncService(
                 movementHeight = m.optString("movement_height", "LOWER"),
                 movementGroup = m.optString("movement_group", "LEGS"),
                 weightNote = m.optString("weight_note", ""),
-                isEnabled = m.optBoolean("is_enabled", true)
+                isEnabled = m.optBoolean("is_enabled", true),
+                laterality = m.optString("laterality", "BILATERAL")
             )
             if (newId != null) importedMoves++
         }
@@ -430,7 +434,8 @@ class RestApiSyncService(
                     setNo = e.optInt("set_no", 1),
                     reps = e.optInt("reps", 0),
                     weight = e.optDouble("weight", 0.0),
-                    performedAt = e.optLong("performed_at", startedAt)
+                    performedAt = e.optLong("performed_at", startedAt),
+                    side = e.optString("side", "BOTH")
                 )
             }
             entries.forEach { entry ->

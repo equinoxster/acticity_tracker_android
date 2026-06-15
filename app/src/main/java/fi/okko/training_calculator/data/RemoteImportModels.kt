@@ -6,7 +6,8 @@ data class RemoteWorkoutEntry(
     val setNo: Int,
     val reps: Int,
     val weight: Double,
-    val performedAt: Long
+    val performedAt: Long,
+    val side: String = "BOTH"
 )
 
 data class RemoteHiitPhase(

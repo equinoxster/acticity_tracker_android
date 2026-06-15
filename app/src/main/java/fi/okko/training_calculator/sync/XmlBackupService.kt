@@ -183,6 +183,7 @@ class XmlBackupService(context: Context) {
                 converted.put("movement_height", values.getAsString("movement_height") ?: "LOWER")
                 converted.put("movement_group", values.getAsString("movement_group") ?: "LEGS")
                 converted.put("weight_note", values.getAsString("weight_note") ?: "")
+                converted.put("laterality", values.getAsString("laterality") ?: "BILATERAL")
             }
 
             "workouts" -> {
@@ -206,6 +207,7 @@ class XmlBackupService(context: Context) {
                 converted.put("reps", values.getAsString("reps")?.toIntOrNull() ?: 0)
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)
                 converted.put("performed_at", values.getAsString("performed_at")?.toLongOrNull() ?: 0L)
+                converted.put("side", values.getAsString("side") ?: "BOTH")
             }
 
             "workout_templates" -> {

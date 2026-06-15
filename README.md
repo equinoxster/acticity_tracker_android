@@ -129,7 +129,8 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
       "movement_height": "UPPER",
       "movement_group": "PUSH",
       "weight_note": "Bodyweight",
-      "is_enabled": true
+      "is_enabled": true,
+      "laterality": "BILATERAL"
     }
   ],
   "workout_templates": [
@@ -164,7 +165,8 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
           "set_no": 1,
           "reps": 12,
           "weight": 0.0,
-          "performed_at": 1717000050000
+          "performed_at": 1717000050000,
+          "side": "BOTH"
         }
       ]
     }
@@ -193,6 +195,12 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
   ]
 }
 ```
+
+Field notes:
+
+- `laterality` on a move is `"BILATERAL"` (both limbs at once, the default) or `"UNILATERAL"` (one limb at a time). Omitted → `BILATERAL`.
+- `side` on a workout entry is `"BOTH"` (default, bilateral), `"LEFT"`, or `"RIGHT"`. For a unilateral move a left and a right entry share `set_no`, forming one set. Omitted → `BOTH`.
+- Both fields are additive and default-applied, so older clients/servers that omit them interoperate.
 
 ## UI Architecture
 
