@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.ui.common.formatDuration
 
@@ -69,6 +70,7 @@ fun WorkoutScreen(
     modifier: Modifier = Modifier,
     onWorkoutModeChanged: (WorkoutMode) -> Unit = {},
     onSelectMove: (Long) -> Unit = {},
+    onSelectSide: (MoveSide) -> Unit = {},
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
     onStartWorkout: () -> Unit = {},
@@ -119,6 +121,7 @@ fun WorkoutScreen(
             StandardWorkoutContent(
                 uiState = uiState,
                 onSelectMove = onSelectMove,
+                onSelectSide = onSelectSide,
                 onRepsChanged = onRepsChanged,
                 onWeightChanged = onWeightChanged,
                 onStartWorkout = onStartWorkout,
@@ -191,6 +194,7 @@ private fun EmptyStateHeader(title: String, subtitle: String) {
 private fun StandardWorkoutContent(
     uiState: WorkoutUiState,
     onSelectMove: (Long) -> Unit,
+    onSelectSide: (MoveSide) -> Unit,
     onRepsChanged: (String) -> Unit,
     onWeightChanged: (String) -> Unit,
     onStartWorkout: () -> Unit,
@@ -363,6 +367,20 @@ private fun StandardWorkoutContent(
 
     Spacer(modifier = Modifier.height(12.dp))
 
+    if (uiState.isSelectedMoveUnilateral && !uiState.isCopyModeActive) {
+        val sides = listOf(MoveSide.LEFT to "Left", MoveSide.RIGHT to "Right")
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            sides.forEachIndexed { index, (s, label) ->
+                SegmentedButton(
+                    selected = uiState.selectedSide == s,
+                    onClick = { onSelectSide(s) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sides.size)
+                ) { Text(label) }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = uiState.repsInput,
@@ -396,7 +414,13 @@ private fun StandardWorkoutContent(
         Button(onClick = onAddSet, modifier = Modifier.weight(1f)) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Spacer(modifier = Modifier.size(4.dp))
-            Text(if (uiState.isCopyModeActive) "Log set" else "Add set")
+            Text(
+                when {
+                    uiState.isCopyModeActive -> "Log set"
+                    uiState.isSelectedMoveUnilateral -> "Log ${uiState.selectedSide.name}"
+                    else -> "Add set"
+                }
+            )
         }
         OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.weight(1f)) {
             Icon(Icons.Filled.Flag, contentDescription = null)
@@ -431,8 +455,9 @@ private fun StandardWorkoutContent(
     }
 
     Spacer(modifier = Modifier.height(16.dp))
+    val loggedSetCount = uiState.entries.map { it.moveIdx to it.setNo }.distinct().size
     Text(
-        "Logged sets (${uiState.entries.size})",
+        "Logged sets ($loggedSetCount)",
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -449,7 +474,8 @@ private fun StandardWorkoutContent(
                 moveName = entry.moveName,
                 moveWeightNote = entry.moveWeightNote,
                 reps = entry.reps,
-                weight = entry.weight
+                weight = entry.weight,
+                side = entry.side
             )
         }
     }
@@ -462,7 +488,8 @@ private fun LoggedSetCard(
     moveName: String,
     moveWeightNote: String,
     reps: Int,
-    weight: Double
+    weight: Double,
+    side: MoveSide
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -501,7 +528,10 @@ private fun LoggedSetCard(
                 )
             }
             Text(
-                "$reps × $weight kg",
+                buildString {
+                    if (side != MoveSide.BOTH) append("${side.name.first()} ")
+                    append("$reps × $weight kg")
+                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary

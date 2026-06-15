@@ -170,6 +170,7 @@ private fun TrainingTrackerApp() {
                     uiState = workoutViewModel.uiState,
                     onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
                     onSelectMove = workoutViewModel::onSelectMove,
+                    onSelectSide = workoutViewModel::onSelectSide,
                     onRepsChanged = workoutViewModel::onRepsChanged,
                     onWeightChanged = workoutViewModel::onWeightChanged,
                     onStartWorkout = workoutViewModel::startWorkout,
@@ -245,6 +246,7 @@ private fun TrainingTrackerApp() {
                     onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
                     onHeightChange = movesViewModel::onHeightChange,
                     onGroupChange = movesViewModel::onGroupChange,
+                    onLateralityChange = movesViewModel::onLateralityChange,
                     onShowCreateEditor = movesViewModel::showCreateEditor,
                     onToggleShowDisabled = movesViewModel::toggleShowDisabled,
                     onEdit = movesViewModel::startEditing,
@@ -254,6 +256,8 @@ private fun TrainingTrackerApp() {
                     onDisableEnable = movesViewModel::toggleMoveEnabled,
                     onDismissUsedMoveDialog = movesViewModel::dismissUsedMoveDialog,
                     onConfirmDisableUsedMove = movesViewModel::confirmDisableUsedMove,
+                    onConfirmLateralitySwitch = movesViewModel::confirmLateralitySwitch,
+                    onDismissLateralitySwitch = movesViewModel::dismissLateralitySwitch,
                     modifier = Modifier.fillMaxSize()
                 )
             }

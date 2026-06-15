@@ -7,7 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.LastEntryInfo
+import fi.okko.training_calculator.data.Laterality
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.HiitTemplate
 import fi.okko.training_calculator.data.HiitTemplateRound
@@ -31,6 +33,7 @@ data class WorkoutUiState(
     val activeWorkoutId: Long? = null,
     val workoutStartMillis: Long? = null,
     val selectedMoveId: Long? = null,
+    val selectedSide: MoveSide = MoveSide.LEFT,
     val repsInput: String = "",
     val weightInput: String = "",
     val inlineError: String? = null,
@@ -74,6 +77,8 @@ data class WorkoutUiState(
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
+    val isSelectedMoveUnilateral: Boolean
+        get() = moves.firstOrNull { it.id == selectedMoveId }?.laterality == Laterality.UNILATERAL
     val isCopyModeActive: Boolean
         get() = (copiedFromWorkoutId != null || copiedFromTemplateId != null) && remainingTemplateEntries.isNotEmpty()
     val isHiitActive: Boolean
@@ -193,9 +198,13 @@ class WorkoutViewModel(
         uiState = uiState.copy(weightInput = value, inlineError = null)
     }
 
+    fun onSelectSide(side: MoveSide) {
+        uiState = uiState.copy(selectedSide = side)
+    }
+
     fun onSelectMove(moveId: Long) {
         if (uiState.isCopyModeActive) return
-        uiState = uiState.copy(selectedMoveId = moveId, inlineError = null)
+        uiState = uiState.copy(selectedMoveId = moveId, selectedSide = MoveSide.LEFT, inlineError = null)
         val workoutId = uiState.activeWorkoutId ?: return
         viewModelScope.launch {
             val lastEntry: LastEntryInfo? = withContext(Dispatchers.IO) {
@@ -979,40 +988,63 @@ class WorkoutViewModel(
             }
         }
 
+        val unilateral = uiState.moves.firstOrNull { it.id == moveId }?.laterality == Laterality.UNILATERAL
+        val side = if (unilateral) uiState.selectedSide else MoveSide.BOTH
+
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 workoutRepository.addWorkoutEntry(
                     workoutId = workoutId,
                     moveId = moveId,
                     reps = reps,
-                    weight = weight
+                    weight = weight,
+                    side = side
                 )
+            }
+            val nextSide = when {
+                !unilateral -> MoveSide.LEFT
+                side == MoveSide.LEFT -> MoveSide.RIGHT
+                else -> MoveSide.LEFT
             }
             uiState = uiState.copy(
                 repsInput = "",
-                inlineError = null
+                inlineError = null,
+                selectedSide = nextSide
             )
             if (uiState.isCopyModeActive) {
-                val remaining = uiState.remainingTemplateEntries.drop(1)
-                if (remaining.isEmpty()) {
+                // A unilateral planned set is consumed only after its RIGHT side is logged.
+                val advance = !unilateral || side == MoveSide.RIGHT
+                if (!advance) {
+                    val planned = uiState.remainingTemplateEntries.first()
                     uiState = uiState.copy(
-                        copiedFromWorkoutId = null,
-                        copiedFromTemplateId = null,
-                        remainingTemplateEntries = emptyList(),
-                        selectedMoveId = null,
-                        repsInput = "",
-                        weightInput = "",
-                        inlineError = "Planned move sets completed. You can now add more moves normally."
-                    )
-                } else {
-                    val next = remaining.first()
-                    uiState = uiState.copy(
-                        remainingTemplateEntries = remaining,
-                        selectedMoveId = next.moveId,
-                        repsInput = next.reps.toString(),
-                        weightInput = next.weight.toString(),
+                        repsInput = planned.reps.toString(),
+                        weightInput = planned.weight.toString(),
                         inlineError = null
                     )
+                } else {
+                    val remaining = uiState.remainingTemplateEntries.drop(1)
+                    if (remaining.isEmpty()) {
+                        uiState = uiState.copy(
+                            copiedFromWorkoutId = null,
+                            copiedFromTemplateId = null,
+                            remainingTemplateEntries = emptyList(),
+                            selectedMoveId = null,
+                            repsInput = "",
+                            weightInput = "",
+                            selectedSide = MoveSide.LEFT,
+                            inlineError = "Planned move sets completed. You can now add more moves normally."
+                        )
+                    } else {
+                        val next = remaining.first()
+                        uiState = uiState.copy(
+                            remainingTemplateEntries = remaining,
+                            selectedMoveId = next.moveId,
+                            repsInput = next.reps.toString(),
+                            weightInput = next.weight.toString(),
+                            selectedSide = MoveSide.LEFT,
+                            inlineError = null
+                        )
+                    }
                 }
             }
             refreshEntries()

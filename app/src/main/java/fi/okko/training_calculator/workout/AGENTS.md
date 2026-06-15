@@ -1,0 +1,25 @@
+# Workout
+
+## Purpose
+
+Active workout logging plus workout templates and HIIT (template authoring and live timed sessions). Backs both the **Workout** and **Templates** tabs.
+
+## Ownership
+
+- `WorkoutViewModel.kt` — the app's largest ViewModel (~1.4k lines); owns three concerns: standard logging, workout templates, and HIIT (templates + live workout).
+- `WorkoutScreen.kt` — the Workout tab UI.
+- `TemplateManagementScreen.kt` — the Templates tab UI (both standard and HIIT template editors).
+- `WorkoutSetPlanner.kt` — tiny pure helper (`shouldReusePreviousSet`).
+
+## Local Contracts
+
+- One `WorkoutViewModel` instance is shared by the Workout and Templates tabs; all its callbacks are wired in `MainActivity`. Screens are stateless.
+- `WorkoutMode.STANDARD` vs `HIIT` toggles in-screen. HIIT workouts start only from a saved HIIT template; standard workouts start empty, from a template, or as a copy of a history workout.
+- Copy-from-history mode prefills and locks moves while reps/weight stay editable; `addExtraSetInCopyMode()` inserts extra sets mid-workout. Weight auto-fills from the previous entry for the same move (`WorkoutSetPlanner.shouldReusePreviousSet`).
+- Completing a workout bumps `completedWorkoutVersion` / `completedHiitWorkoutVersion` (consumed by `MainActivity` to refresh History/Moves/Stats) and triggers REST auto-upload via `RestApiSyncService` (injected here).
+- Template save/HIIT-template save handle name conflicts via `TemplateUpsertResult` / `HiitTemplateUpsertResult`, surfacing an overwrite prompt (`PendingTemplateOverwrite` / `PendingHiitTemplateOverwrite`).
+- Persistence and stats stay in `data/WorkoutRepository`; this package holds UI state and orchestration only.
+
+## Verification
+
+`WorkoutCopyFlowInstrumentedTest`, `WorkoutScreenCopyModeUiTest` in `app/src/androidTest` (`./gradlew connectedAndroidTest`).
