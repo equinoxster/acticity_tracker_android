@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveComposition
+import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
@@ -382,7 +383,7 @@ private fun WorkoutDetailsSection(entries: List<WorkoutEntryItem>?) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                "Set ${set.setNo}",
+                                "Set ${set.setNo}" + if (set.side != MoveSide.BOTH) " ${set.side.name.first()}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -457,7 +458,7 @@ private fun EditWorkoutEntryRow(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "${entry.moveName} — set #${entry.setNo}",
+            "${entry.moveName} — set #${entry.setNo}" + if (entry.side != MoveSide.BOTH) " (${entry.side.name.first()})" else "",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             textDecoration = if (entry.markedForDeletion) TextDecoration.LineThrough else null,

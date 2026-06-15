@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitWorkoutSummary
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
+import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
@@ -56,6 +57,7 @@ data class EditableWorkoutEntry(
     val moveName: String,
     val repsInput: String,
     val weightInput: String,
+    val side: MoveSide = MoveSide.BOTH,
     val markedForDeletion: Boolean = false
 )
 
@@ -218,7 +220,8 @@ class HistoryViewModel(
                         setNo = entry.setNo,
                         moveName = entry.moveName,
                         repsInput = entry.reps.toString(),
-                        weightInput = entry.weight.toString()
+                        weightInput = entry.weight.toString(),
+                        side = entry.side
                     )
                 },
                 editStatus = null
