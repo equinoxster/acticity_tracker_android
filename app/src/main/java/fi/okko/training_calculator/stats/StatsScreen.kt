@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.HiitMoveStats
 import fi.okko.training_calculator.data.HiitWorkoutStats
+import fi.okko.training_calculator.data.MoveAsymmetry
 import fi.okko.training_calculator.data.MoveComposition
+import fi.okko.training_calculator.data.MoveSideStats
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
@@ -466,6 +468,60 @@ private fun MovesTabContent(
                 )
             }
         }
+
+        if (uiState.asymmetries.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Left / Right balance",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    uiState.asymmetries.forEach { AsymmetryCard(it) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AsymmetryCard(a: MoveAsymmetry) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(a.moveName, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                AsymmetrySideColumn("Left", a.left)
+                AsymmetrySideColumn("Right", a.right)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            val summary = when {
+                a.imbalancePercent == null -> "Not enough data"
+                a.strongerSide == null -> "Balanced"
+                else -> "${a.strongerSide.name.lowercase().replaceFirstChar { it.uppercase() }} ${"%.0f".format(a.imbalancePercent)}% stronger"
+            }
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AsymmetrySideColumn(label: String, s: MoveSideStats) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text("${s.totalSets} sets · ${s.totalReps} reps")
+        Text(
+            s.heaviestWeight?.let { "best ${formatWeight(it)} kg" } ?: "bodyweight",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

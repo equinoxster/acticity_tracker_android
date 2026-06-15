@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.HiitMoveStats
 import fi.okko.training_calculator.data.HiitWorkoutStats
+import fi.okko.training_calculator.data.MoveAsymmetry
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutRepository
@@ -27,6 +28,7 @@ enum class StatsTab {
 data class StatsUiState(
     val workoutStats: WorkoutStats? = null,
     val moveStats: List<MoveStats> = emptyList(),
+    val asymmetries: List<MoveAsymmetry> = emptyList(),
     val trendPointsByMove: Map<Long, List<MoveTrendPoint>> = emptyMap(),
     val hiitStats: HiitWorkoutStats? = null,
     val hiitMoveStats: List<HiitMoveStats> = emptyList(),
@@ -59,10 +61,11 @@ class StatsViewModel(
             val data = withContext(Dispatchers.IO) {
                 val workoutStats = repository.getWorkoutStats(selectedRange)
                 val moveStats = repository.getMoveStats(selectedRange)
+                val asymmetries = repository.getMoveAsymmetry(selectedRange)
                 val trendPointsByMove = repository.getMoveTrendPoints(selectedRange).groupBy { it.moveId }
                 val hiitStats = repository.getHiitWorkoutStats(selectedRange)
                 val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
-                StatsBundle(workoutStats, moveStats, trendPointsByMove, hiitStats, hiitMoveStats)
+                StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
             }
 
             val resolvedMove = resolveSelectedMove(
@@ -76,6 +79,7 @@ class StatsViewModel(
             uiState = uiState.copy(
                 workoutStats = data.workoutStats,
                 moveStats = data.moveStats,
+                asymmetries = data.asymmetries,
                 trendPointsByMove = data.trendPointsByMove,
                 hiitStats = data.hiitStats,
                 hiitMoveStats = data.hiitMoveStats,
@@ -158,6 +162,7 @@ class StatsViewModel(
     private data class StatsBundle(
         val workoutStats: WorkoutStats?,
         val moveStats: List<MoveStats>,
+        val asymmetries: List<MoveAsymmetry>,
         val trendPointsByMove: Map<Long, List<MoveTrendPoint>>,
         val hiitStats: HiitWorkoutStats?,
         val hiitMoveStats: List<HiitMoveStats>
