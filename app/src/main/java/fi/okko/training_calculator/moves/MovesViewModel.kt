@@ -11,6 +11,7 @@ import fi.okko.training_calculator.data.MoveSaveResult
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MovementGroup
+import fi.okko.training_calculator.data.Laterality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,7 +26,9 @@ data class MovesUiState(
     val moves: List<MoveItem> = emptyList(),
     val isEditorVisible: Boolean = false,
     val selectedHeight: MovementHeight = MovementHeight.LOWER,
-    val selectedGroup: MovementGroup = MovementGroup.LEGS
+    val selectedGroup: MovementGroup = MovementGroup.LEGS,
+    val selectedLaterality: Laterality = Laterality.BILATERAL,
+    val confirmLateralitySwitch: Boolean = false
 ) {
     val isEditing: Boolean get() = editingMoveId != null
     val visibleMoves: List<MoveItem>
@@ -72,6 +75,10 @@ class MovesViewModel(
         uiState = uiState.copy(selectedGroup = group)
     }
 
+    fun onLateralityChange(laterality: Laterality) {
+        uiState = uiState.copy(selectedLaterality = laterality)
+    }
+
     fun toggleShowDisabled() {
         uiState = uiState.copy(showDisabled = !uiState.showDisabled)
     }
@@ -84,6 +91,7 @@ class MovesViewModel(
             isEditorVisible = true,
             selectedHeight = move.movementHeight,
             selectedGroup = move.movementGroup,
+            selectedLaterality = move.laterality,
             inlineError = null
         )
     }
@@ -96,6 +104,7 @@ class MovesViewModel(
             isEditorVisible = true,
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
+            selectedLaterality = Laterality.BILATERAL,
             inlineError = null
         )
     }
@@ -108,16 +117,39 @@ class MovesViewModel(
             isEditorVisible = false,
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
+            selectedLaterality = Laterality.BILATERAL,
             inlineError = null
         )
     }
 
     fun saveMove() {
+        val editing = uiState.moves.firstOrNull { it.id == uiState.editingMoveId }
+        val needsConfirm = editing != null && editing.isUsed &&
+            editing.laterality == Laterality.BILATERAL &&
+            uiState.selectedLaterality == Laterality.UNILATERAL
+        if (needsConfirm) {
+            uiState = uiState.copy(confirmLateralitySwitch = true)
+            return
+        }
+        doSaveMove()
+    }
+
+    fun confirmLateralitySwitch() {
+        uiState = uiState.copy(confirmLateralitySwitch = false)
+        doSaveMove()
+    }
+
+    fun dismissLateralitySwitch() {
+        uiState = uiState.copy(confirmLateralitySwitch = false)
+    }
+
+    private fun doSaveMove() {
         val editingId = uiState.editingMoveId
         val inputName = uiState.inputName
         val inputWeightNote = uiState.inputWeightNote.trim()
         val height = uiState.selectedHeight
         val group = uiState.selectedGroup
+        val laterality = uiState.selectedLaterality
         if (inputWeightNote.length > MAX_WEIGHT_NOTE_LENGTH) {
             uiState = uiState.copy(inlineError = "Weight note must be 200 characters or fewer.")
             return
@@ -125,9 +157,9 @@ class MovesViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
-                    repository.addMove(inputName, height, group, inputWeightNote)
+                    repository.addMove(inputName, height, group, inputWeightNote, laterality)
                 } else {
-                    repository.updateMove(editingId, inputName, height, group, inputWeightNote)
+                    repository.updateMove(editingId, inputName, height, group, inputWeightNote, laterality)
                 }
             }
 
@@ -139,6 +171,7 @@ class MovesViewModel(
                     isEditorVisible = false,
                     selectedHeight = MovementHeight.LOWER,
                     selectedGroup = MovementGroup.LEGS,
+                    selectedLaterality = Laterality.BILATERAL,
                     inlineError = null
                 )
 
@@ -169,6 +202,7 @@ class MovesViewModel(
                             isEditorVisible = false,
                             selectedHeight = MovementHeight.LOWER,
                             selectedGroup = MovementGroup.LEGS,
+                            selectedLaterality = Laterality.BILATERAL,
                             inlineError = null
                         )
                     }

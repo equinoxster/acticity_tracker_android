@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MovementGroup
+import fi.okko.training_calculator.data.Laterality
 
 @Composable
 fun MoveManagementScreen(
@@ -37,6 +38,7 @@ fun MoveManagementScreen(
     onInputWeightNoteChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
+    onLateralityChange: (Laterality) -> Unit,
     onShowCreateEditor: () -> Unit,
     onToggleShowDisabled: () -> Unit,
     onEdit: (MoveItem) -> Unit,
@@ -46,6 +48,8 @@ fun MoveManagementScreen(
     onDisableEnable: (MoveItem) -> Unit,
     onDismissUsedMoveDialog: () -> Unit,
     onConfirmDisableUsedMove: () -> Unit,
+    onConfirmLateralitySwitch: () -> Unit,
+    onDismissLateralitySwitch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -148,6 +152,28 @@ fun MoveManagementScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text("Sides?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedLaterality == Laterality.BILATERAL,
+                        onClick = { onLateralityChange(Laterality.BILATERAL) }
+                    )
+                    Text("Both at once")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedLaterality == Laterality.UNILATERAL,
+                        onClick = { onLateralityChange(Laterality.UNILATERAL) }
+                    )
+                    Text("One side at a time")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onSave) {
                     Text(if (uiState.isEditing) "Save" else "Create")
@@ -200,6 +226,26 @@ fun MoveManagementScreen(
             }
         )
     }
+
+    if (uiState.confirmLateralitySwitch) {
+        AlertDialog(
+            onDismissRequest = onDismissLateralitySwitch,
+            title = { Text("Switch to one side at a time?") },
+            text = {
+                Text("Past sets for this move will be updated so both the left and right side recorded the same reps and weight. This cannot be automatically undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmLateralitySwitch) {
+                    Text("Update history")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissLateralitySwitch) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -222,6 +268,9 @@ private fun MoveRow(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${move.movementHeight.name}", style = MaterialTheme.typography.bodySmall)
                 Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)
+                if (move.laterality == Laterality.UNILATERAL) {
+                    Text("One side at a time", style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (!move.isEnabled) {
                 Text("Disabled", style = MaterialTheme.typography.bodySmall)

@@ -14,6 +14,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     EXISTS(SELECT 1 FROM workout_sets ws WHERE ws.move_id = m.id) as is_used,
                     COALESCE(m.movement_height, 'LOWER') as movement_height,
                     COALESCE(m.movement_group, 'LEGS') as movement_group,
+                    COALESCE(m.laterality, 'BILATERAL') as laterality,
                     COALESCE(m.weight_note, '') as weight_note
                 FROM moves m
                 """.trimIndent()
@@ -29,7 +30,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             while (cursor.moveToNext()) {
                 val heightStr = cursor.getString(4)
                 val groupStr = cursor.getString(5)
-                val weightNote = cursor.getString(6)
+                val lateralityStr = cursor.getString(6)
+                val weightNote = cursor.getString(7)
                 items += MoveItem(
                     id = cursor.getLong(0),
                     name = cursor.getString(1),
@@ -37,7 +39,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     isUsed = cursor.getInt(3) == 1,
                     weightNote = weightNote,
                     movementHeight = try { MovementHeight.valueOf(heightStr) } catch (_: Exception) { MovementHeight.LOWER },
-                    movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS }
+                    movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS },
+                    laterality = try { Laterality.valueOf(lateralityStr) } catch (_: Exception) { Laterality.BILATERAL }
                 )
             }
             return items
@@ -48,7 +51,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         name: String,
         movementHeight: MovementHeight = MovementHeight.LOWER,
         movementGroup: MovementGroup = MovementGroup.LEGS,
-        weightNote: String = ""
+        weightNote: String = "",
+        laterality: Laterality = Laterality.BILATERAL
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
@@ -61,6 +65,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
                 put("weight_note", normalizedWeightNote)
+                put("laterality", laterality.name)
             }
             db.insertOrThrow("moves", null, values)
             MoveSaveResult.Saved
@@ -74,23 +79,85 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         name: String,
         movementHeight: MovementHeight = MovementHeight.LOWER,
         movementGroup: MovementGroup = MovementGroup.LEGS,
-        weightNote: String = ""
+        weightNote: String = "",
+        laterality: Laterality = Laterality.BILATERAL
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
         val normalizedWeightNote = weightNote.trim()
         val db = dbHelper.writableDatabase
+        val previous = currentLaterality(db, moveId)
         return try {
+            db.beginTransaction()
             val values = ContentValues().apply {
                 put("name", normalized)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
                 put("weight_note", normalizedWeightNote)
+                put("laterality", laterality.name)
             }
             db.update("moves", values, "id = ?", arrayOf(moveId.toString()))
+            if (previous == Laterality.BILATERAL && laterality == Laterality.UNILATERAL) {
+                splitBothEntriesIntoSides(db, moveId)
+            }
+            db.setTransactionSuccessful()
             MoveSaveResult.Saved
         } catch (_: Exception) {
             MoveSaveResult.DuplicateName
+        } finally {
+            if (db.inTransaction()) db.endTransaction()
+        }
+    }
+
+    private fun currentLaterality(db: SQLiteDatabase, moveId: Long): Laterality {
+        db.rawQuery(
+            "SELECT COALESCE(laterality, 'BILATERAL') FROM moves WHERE id = ?",
+            arrayOf(moveId.toString())
+        ).use { c ->
+            return if (c.moveToFirst()) {
+                try { Laterality.valueOf(c.getString(0)) } catch (_: Exception) { Laterality.BILATERAL }
+            } else {
+                Laterality.BILATERAL
+            }
+        }
+    }
+
+    /**
+     * For every BOTH entry of this move, relabel it LEFT and insert a matching RIGHT
+     * sibling (same set_no/reps/weight/performed_at). L and R share set_no so the set
+     * count is unchanged; volume/reps for this move's history now reflect both sides.
+     */
+    private fun splitBothEntriesIntoSides(db: SQLiteDatabase, moveId: Long) {
+        data class Row(val id: Long, val setId: Long, val setNo: Int, val reps: Int, val weight: Double, val performedAt: Long)
+        val rows = mutableListOf<Row>()
+        db.rawQuery(
+            """
+            SELECT we.id, we.workout_set_id, we.set_no, we.reps, we.weight, we.performed_at
+            FROM workout_entries we
+            INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+            WHERE ws.move_id = ? AND we.side = 'BOTH'
+            """.trimIndent(),
+            arrayOf(moveId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows += Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getInt(3), c.getDouble(4), c.getLong(5))
+            }
+        }
+        rows.forEach { r ->
+            db.update(
+                "workout_entries",
+                ContentValues().apply { put("side", MoveSide.LEFT.name) },
+                "id = ?",
+                arrayOf(r.id.toString())
+            )
+            db.insertOrThrow("workout_entries", null, ContentValues().apply {
+                put("workout_set_id", r.setId)
+                put("set_no", r.setNo)
+                put("reps", r.reps)
+                put("weight", r.weight)
+                put("performed_at", r.performedAt)
+                put("side", MoveSide.RIGHT.name)
+            })
         }
     }
 
@@ -130,7 +197,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementHeight: String = "LOWER",
         movementGroup: String = "LEGS",
         weightNote: String = "",
-        isEnabled: Boolean = true
+        isEnabled: Boolean = true,
+        laterality: String = "BILATERAL"
     ): Long? {
         val normalized = name.trim()
         if (normalized.isEmpty()) return null
@@ -144,6 +212,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("movement_height", movementHeight)
                 put("movement_group", movementGroup)
                 put("weight_note", weightNote.trim())
+                put("laterality", laterality)
             }
             db.insertOrThrow("moves", null, values)
         } catch (_: Exception) {
