@@ -190,16 +190,23 @@ private fun TrainingTrackerApp() {
         }
     }
 
+    // Hide the top/bottom chrome during an active workout (standard, copy, or HIIT) for a focus mode.
+    val workoutActive = workoutViewModel.uiState.isAnyWorkoutActive
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            AppTopBar(
-                currentRoute = currentRoute,
-                onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
-            )
+            if (!workoutActive) {
+                AppTopBar(
+                    currentRoute = currentRoute,
+                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
+                )
+            }
         },
         bottomBar = {
-            AppBottomBar(navController = navController, currentRoute = currentRoute)
+            if (!workoutActive) {
+                AppBottomBar(navController = navController, currentRoute = currentRoute)
+            }
         }
     ) { innerPadding ->
         NavHost(

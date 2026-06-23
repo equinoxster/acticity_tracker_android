@@ -272,31 +272,54 @@ private fun StandardWorkoutContent(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         )
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
+        if (uiState.isCopyModeActive) {
+            // Compact timer in copy mode to leave more room for the planned-set flow.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    "ACTIVE WORKOUT",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    formatDuration(elapsedSeconds),
-                    style = MaterialTheme.typography.headlineMedium,
+                    "ACTIVE · ${formatDuration(elapsedSeconds)}",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+                Icon(
+                    imageVector = Icons.Filled.Timer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
-            Icon(
-                imageVector = Icons.Filled.Timer,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "ACTIVE WORKOUT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        formatDuration(elapsedSeconds),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.Timer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
     }
 
@@ -323,18 +346,28 @@ private fun StandardWorkoutContent(
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
+                val next = uiState.remainingTemplateEntries.getOrNull(1)
+                if (next != null) {
+                    Text(
+                        "Next: Move #${next.moveIdx} / Set #${next.setNo} — ${next.moveName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
             }
         }
     }
 
-    Spacer(modifier = Modifier.height(12.dp))
+    if (!uiState.isCopyModeActive) {
+        Spacer(modifier = Modifier.height(12.dp))
 
-    MovePicker(
-        moves = uiState.activeMoves,
-        selectedMoveId = uiState.selectedMoveId,
-        onSelectMove = onSelectMove,
-        enabled = !uiState.isCopyModeActive
-    )
+        MovePicker(
+            moves = uiState.activeMoves,
+            selectedMoveId = uiState.selectedMoveId,
+            onSelectMove = onSelectMove,
+            enabled = true
+        )
+    }
 
     // Progressive overload hint
     val hint = uiState.moveOverloadHint
@@ -372,7 +405,7 @@ private fun StandardWorkoutContent(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    if (uiState.isSelectedMoveUnilateral && !uiState.isCopyModeActive) {
+    if (uiState.isSelectedMoveUnilateral) {
         val sides = listOf(MoveSide.LEFT to "Left", MoveSide.RIGHT to "Right")
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             sides.forEachIndexed { index, (s, label) ->

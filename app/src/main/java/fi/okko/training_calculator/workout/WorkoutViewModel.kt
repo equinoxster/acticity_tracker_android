@@ -82,7 +82,7 @@ data class WorkoutUiState(
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
     val isSelectedMoveUnilateral: Boolean
-        get() = moves.firstOrNull { it.id == selectedMoveId }?.laterality == Laterality.UNILATERAL
+        get() = activeLoggingMove?.laterality == Laterality.UNILATERAL
     val isSelectedMoveTimeTracked: Boolean
         get() = activeLoggingMove?.trackingMode == TrackingMode.TIME
 
