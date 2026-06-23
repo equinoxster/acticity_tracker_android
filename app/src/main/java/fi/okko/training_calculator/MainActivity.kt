@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
@@ -38,6 +39,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.RegimeRepository
+import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.data.TrainingDbHelper
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryScreen
@@ -45,6 +48,9 @@ import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.navigation.Route
+import fi.okko.training_calculator.regime.RegimeCreateScreen
+import fi.okko.training_calculator.regime.RegimeScreen
+import fi.okko.training_calculator.regime.RegimeViewModel
 import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SettingsScreen
 import fi.okko.training_calculator.settings.SyncSettingsStore
@@ -80,7 +86,10 @@ private fun TrainingTrackerApp() {
     val workoutRepository = remember {
         WorkoutRepository(TrainingDbHelper(context.applicationContext))
     }
-    val factory = remember(moveRepository, workoutRepository) {
+    val regimeRepository = remember {
+        RegimeRepository(TrainingDbHelper(context.applicationContext))
+    }
+    val factory = remember(moveRepository, workoutRepository, regimeRepository) {
         val appContext = context.applicationContext
         val backupService = XmlBackupService(appContext)
         val smbSyncService = SmbSyncService(backupService)
@@ -90,6 +99,7 @@ private fun TrainingTrackerApp() {
         AppViewModelFactory(
             moveRepository = moveRepository,
             workoutRepository = workoutRepository,
+            regimeRepository = regimeRepository,
             backupService = backupService,
             smbSyncService = smbSyncService,
             syncSettingsStore = syncSettingsStore,
@@ -107,11 +117,15 @@ private fun TrainingTrackerApp() {
     val historyViewModel: HistoryViewModel = viewModel(factory = factory)
     val statsViewModel: StatsViewModel = viewModel(factory = factory)
     val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
+    val regimeViewModel: RegimeViewModel = viewModel(factory = factory)
 
     LaunchedEffect(workoutViewModel.uiState.completedWorkoutVersion) {
         if (workoutViewModel.uiState.completedWorkoutVersion > 0) {
             historyViewModel.refreshHistory()
             movesViewModel.refreshMoves()
+            workoutViewModel.uiState.lastCompletedWorkoutId?.let {
+                regimeViewModel.onWorkoutCompleted(it, System.currentTimeMillis())
+            }
         }
     }
 
@@ -119,7 +133,33 @@ private fun TrainingTrackerApp() {
         if (workoutViewModel.uiState.completedHiitWorkoutVersion > 0) {
             statsViewModel.refreshStats()
             historyViewModel.refreshHistory()
+            workoutViewModel.uiState.lastCompletedHiitWorkoutId?.let {
+                regimeViewModel.onHiitWorkoutCompleted(it, System.currentTimeMillis())
+            }
         }
+    }
+
+    // When the regime launches today's workout, start it in the WorkoutViewModel and jump to the tab.
+    LaunchedEffect(regimeViewModel.uiState.launchWorkoutVersion) {
+        if (regimeViewModel.uiState.launchWorkoutVersion > 0) {
+            val s = regimeViewModel.uiState
+            val templateId = s.launchTemplateId
+            when {
+                s.launchKind == RegimeSlotKind.HIIT && templateId != null ->
+                    workoutViewModel.startHiitWorkoutFromTemplate(templateId)
+                templateId != null -> workoutViewModel.startWorkoutFromTemplate(templateId)
+                else -> workoutViewModel.startWorkout()
+            }
+            navController.navigate(Route.WORKOUT)
+        }
+    }
+
+    // Record the freshly-started workout id so completion can be matched to the regime slot.
+    LaunchedEffect(workoutViewModel.uiState.activeWorkoutId) {
+        workoutViewModel.uiState.activeWorkoutId?.let { regimeViewModel.recordInProgressWorkoutId(it) }
+    }
+    LaunchedEffect(workoutViewModel.uiState.activeHiitWorkoutId) {
+        workoutViewModel.uiState.activeHiitWorkoutId?.let { regimeViewModel.recordInProgressHiitWorkoutId(it) }
     }
 
     LaunchedEffect(historyViewModel.uiState.templateSavedVersion) {
@@ -137,6 +177,7 @@ private fun TrainingTrackerApp() {
             statsViewModel.refreshStats()
             workoutViewModel.refreshTemplates()
             workoutViewModel.refreshHiitTemplates()
+            regimeViewModel.refresh()
         }
     }
 
@@ -154,12 +195,60 @@ private fun TrainingTrackerApp() {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Route.WORKOUT,
+            startDestination = Route.REGIME,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp)
         ) {
+            composable(Route.REGIME) {
+                LaunchedEffect(Unit) {
+                    regimeViewModel.refresh()
+                }
+                if (regimeViewModel.uiState.isEditorOpen) {
+                    RegimeCreateScreen(
+                        uiState = regimeViewModel.uiState,
+                        onNameChanged = regimeViewModel::onEditorNameChanged,
+                        onTotalLoopsChanged = regimeViewModel::onEditorTotalLoopsChanged,
+                        onLoopGapChanged = regimeViewModel::onEditorLoopGapChanged,
+                        onAddSlot = regimeViewModel::addEditorSlot,
+                        onRemoveSlot = regimeViewModel::removeEditorSlot,
+                        onMoveSlotUp = regimeViewModel::moveEditorSlotUp,
+                        onMoveSlotDown = regimeViewModel::moveEditorSlotDown,
+                        onSlotKindChanged = regimeViewModel::onEditorSlotKindChanged,
+                        onSlotTemplateChanged = regimeViewModel::onEditorSlotTemplateChanged,
+                        onSlotGapChanged = regimeViewModel::onEditorSlotGapChanged,
+                        onSave = { regimeViewModel.saveEditor() },
+                        onCancel = regimeViewModel::closeEditor,
+                        onConfirmOverwrite = { regimeViewModel.saveEditor(overwrite = true) },
+                        onDismissOverwrite = regimeViewModel::dismissOverwrite,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    RegimeScreen(
+                        uiState = regimeViewModel.uiState,
+                        onOpenStartPicker = regimeViewModel::openStartPicker,
+                        onStartPickerTemplateChanged = regimeViewModel::onStartPickerTemplateChanged,
+                        onStartPickerDateChanged = regimeViewModel::onStartPickerDateChanged,
+                        onConfirmStartRegime = regimeViewModel::confirmStartRegime,
+                        onDismissStartPicker = regimeViewModel::dismissStartPicker,
+                        onOpenEditorCreate = regimeViewModel::openEditorForCreate,
+                        onEditRegime = regimeViewModel::openEditorForEdit,
+                        onDeleteRegime = regimeViewModel::deleteRegimeTemplate,
+                        onStartScheduled = regimeViewModel::startScheduled,
+                        onOpenSubstitutePicker = regimeViewModel::openSubstitutePicker,
+                        onDismissSubstitutePicker = regimeViewModel::dismissSubstitutePicker,
+                        onStartSubstitute = regimeViewModel::startSubstitute,
+                        onStartUnguided = regimeViewModel::startUnguided,
+                        onRequestEndRegime = regimeViewModel::requestEndRegime,
+                        onConfirmEndRegime = regimeViewModel::confirmEndRegime,
+                        onDismissEndRegime = regimeViewModel::dismissEndRegime,
+                        onClearMessage = regimeViewModel::clearMessage,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
             composable(Route.WORKOUT) {
                 LaunchedEffect(Unit) {
                     workoutViewModel.refreshMoves()
@@ -353,6 +442,7 @@ private data class TopLevelDestination(
 )
 
 private val bottomBarDestinations = listOf(
+    TopLevelDestination(Route.REGIME, "Regime", Icons.Filled.CalendarMonth),
     TopLevelDestination(Route.WORKOUT, "Workout", Icons.Filled.FitnessCenter),
     TopLevelDestination(Route.TEMPLATES, "Templates", Icons.AutoMirrored.Filled.ListAlt),
     TopLevelDestination(Route.MOVES, "Moves", Icons.Filled.DirectionsRun),
@@ -361,6 +451,7 @@ private val bottomBarDestinations = listOf(
 )
 
 private val routeTitles = mapOf(
+    Route.REGIME to "Regime",
     Route.WORKOUT to "Workout",
     Route.TEMPLATES to "Templates",
     Route.MOVES to "Moves",
