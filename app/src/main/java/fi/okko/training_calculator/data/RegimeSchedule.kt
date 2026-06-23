@@ -1,0 +1,105 @@
+package fi.okko.training_calculator.data
+
+import java.util.Calendar
+import java.util.TimeZone
+
+/**
+ * Pure, side-effect-free scheduling math for an active regime.
+ *
+ * The regime uses adaptive/relative scheduling: only the next slot has a firm due date,
+ * computed from the actual completion date of the previous slot. Missing a day simply
+ * delays the rest of the chain.
+ *
+ * Kept free of Android dependencies so it can be unit-tested on the JVM.
+ */
+object RegimeSchedule {
+    const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
+
+    sealed interface Advance {
+        data class Next(val loop: Int, val slotIndex: Int, val dueAtMillis: Long) : Advance
+        data object Completed : Advance
+    }
+
+    data class ProjectedPosition(val loop: Int, val slotIndex: Int, val dueAtMillis: Long)
+
+    /** Start-of-day (in [tz]) millis for the given instant. */
+    fun startOfDay(millis: Long, tz: TimeZone = TimeZone.getDefault()): Long {
+        val cal = Calendar.getInstance(tz)
+        cal.timeInMillis = millis
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    /** Add [days] calendar days to a start-of-day millis (DST-safe via [Calendar]). */
+    fun addDays(dayStartMillis: Long, days: Int, tz: TimeZone = TimeZone.getDefault()): Long {
+        val cal = Calendar.getInstance(tz)
+        cal.timeInMillis = dayStartMillis
+        cal.add(Calendar.DAY_OF_MONTH, days)
+        return cal.timeInMillis
+    }
+
+    /**
+     * Compute the next position after completing the current slot on [completionDayMillis].
+     *
+     * [slotGapDays] is indexed by slot index: `slotGapDays[i]` is the number of days from the
+     * previous slot's completion until slot `i` becomes due. Index 0 is unused (the first slot
+     * of loop 1 is the start date; subsequent loops use [loopGapDays]).
+     */
+    fun advance(
+        currentLoop: Int,
+        currentSlotIndex: Int,
+        slotGapDays: List<Int>,
+        totalLoops: Int,
+        loopGapDays: Int,
+        completionDayMillis: Long,
+        tz: TimeZone = TimeZone.getDefault()
+    ): Advance {
+        val slotCount = slotGapDays.size
+        val completionStart = startOfDay(completionDayMillis, tz)
+        return when {
+            currentSlotIndex < slotCount - 1 -> {
+                val nextIndex = currentSlotIndex + 1
+                Advance.Next(currentLoop, nextIndex, addDays(completionStart, slotGapDays[nextIndex], tz))
+            }
+            currentLoop < totalLoops ->
+                Advance.Next(currentLoop + 1, 0, addDays(completionStart, loopGapDays, tz))
+            else -> Advance.Completed
+        }
+    }
+
+    /**
+     * Project the current slot plus every remaining slot forward, assuming each future slot is
+     * completed exactly on its due date. The first element is the current slot; the rest are
+     * upcoming. Used to render the (estimated) future of the timeline.
+     */
+    fun project(
+        currentLoop: Int,
+        currentSlotIndex: Int,
+        currentDueAtMillis: Long,
+        slotGapDays: List<Int>,
+        totalLoops: Int,
+        loopGapDays: Int,
+        tz: TimeZone = TimeZone.getDefault()
+    ): List<ProjectedPosition> {
+        val out = mutableListOf<ProjectedPosition>()
+        var loop = currentLoop
+        var idx = currentSlotIndex
+        var due = startOfDay(currentDueAtMillis, tz)
+        out.add(ProjectedPosition(loop, idx, due))
+        while (true) {
+            when (val next = advance(loop, idx, slotGapDays, totalLoops, loopGapDays, due, tz)) {
+                is Advance.Next -> {
+                    loop = next.loop
+                    idx = next.slotIndex
+                    due = next.dueAtMillis
+                    out.add(ProjectedPosition(loop, idx, due))
+                }
+                Advance.Completed -> break
+            }
+        }
+        return out
+    }
+}
