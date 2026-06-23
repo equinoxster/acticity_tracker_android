@@ -111,8 +111,8 @@ fun MoveManagementScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text("Upper or Lower?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Upper, Lower, or Core?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(
                         selected = uiState.selectedHeight == MovementHeight.UPPER,
@@ -127,32 +127,41 @@ fun MoveManagementScreen(
                     )
                     Text("Lower")
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedHeight == MovementHeight.CORE,
+                        onClick = { onHeightChange(MovementHeight.CORE) }
+                    )
+                    Text("Core")
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (uiState.selectedHeight != MovementHeight.CORE) {
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedGroup == MovementGroup.LEGS,
-                        onClick = { onGroupChange(MovementGroup.LEGS) }
-                    )
-                    Text("Legs")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedGroup == MovementGroup.PUSH,
-                        onClick = { onGroupChange(MovementGroup.PUSH) }
-                    )
-                    Text("Push")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedGroup == MovementGroup.PULL,
-                        onClick = { onGroupChange(MovementGroup.PULL) }
-                    )
-                    Text("Pull")
+                Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = uiState.selectedGroup == MovementGroup.LEGS,
+                            onClick = { onGroupChange(MovementGroup.LEGS) }
+                        )
+                        Text("Legs")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = uiState.selectedGroup == MovementGroup.PUSH,
+                            onClick = { onGroupChange(MovementGroup.PUSH) }
+                        )
+                        Text("Push")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = uiState.selectedGroup == MovementGroup.PULL,
+                            onClick = { onGroupChange(MovementGroup.PULL) }
+                        )
+                        Text("Pull")
+                    }
                 }
             }
 
@@ -300,7 +309,9 @@ private fun MoveRow(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${move.movementHeight.name}", style = MaterialTheme.typography.bodySmall)
-                Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)
+                if (move.movementHeight != MovementHeight.CORE) {
+                    Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)
+                }
                 if (move.laterality == Laterality.UNILATERAL) {
                     Text("One side at a time", style = MaterialTheme.typography.bodySmall)
                 }

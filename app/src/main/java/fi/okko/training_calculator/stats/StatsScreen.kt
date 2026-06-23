@@ -371,6 +371,7 @@ private fun CompositionCard(composition: MoveComposition) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PercentBar("Upper", composition.upperPercentage, MaterialTheme.colorScheme.primary)
             PercentBar("Lower", composition.lowerPercentage, MaterialTheme.colorScheme.tertiary)
+            PercentBar("Core", composition.corePercentage, MaterialTheme.colorScheme.secondary)
             Spacer(modifier = Modifier.height(4.dp))
             PercentBar("Legs", composition.legsPercentage, MaterialTheme.colorScheme.secondary)
             PercentBar("Push", composition.pushPercentage, MaterialTheme.colorScheme.primary)

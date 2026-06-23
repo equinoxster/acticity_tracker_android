@@ -11,13 +11,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     private fun calculateWorkoutComposition(db: SQLiteDatabase, workoutId: Long): MoveComposition? {
         db.rawQuery(
             """
-            SELECT 
+            SELECT
                 COUNT(DISTINCT CASE WHEN m.movement_height = 'UPPER' THEN ws.move_id ELSE NULL END) as upper_count,
                 COUNT(DISTINCT CASE WHEN m.movement_height = 'LOWER' THEN ws.move_id ELSE NULL END) as lower_count,
-                COUNT(DISTINCT CASE WHEN m.movement_group = 'LEGS' THEN ws.move_id ELSE NULL END) as legs_count,
-                COUNT(DISTINCT CASE WHEN m.movement_group = 'PUSH' THEN ws.move_id ELSE NULL END) as push_count,
-                COUNT(DISTINCT CASE WHEN m.movement_group = 'PULL' THEN ws.move_id ELSE NULL END) as pull_count,
-                COUNT(DISTINCT ws.move_id) as total_moves
+                COUNT(DISTINCT CASE WHEN m.movement_group = 'LEGS' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as legs_count,
+                COUNT(DISTINCT CASE WHEN m.movement_group = 'PUSH' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as push_count,
+                COUNT(DISTINCT CASE WHEN m.movement_group = 'PULL' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as pull_count,
+                COUNT(DISTINCT ws.move_id) as total_moves,
+                COUNT(DISTINCT CASE WHEN m.movement_height = 'CORE' THEN ws.move_id ELSE NULL END) as core_count
             FROM workout_sets ws
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ?
@@ -31,6 +32,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 return MoveComposition(
                     upperPercentage = (cursor.getInt(0).toDouble() / totalMoves) * 100,
                     lowerPercentage = (cursor.getInt(1).toDouble() / totalMoves) * 100,
+                    corePercentage = (cursor.getInt(6).toDouble() / totalMoves) * 100,
                     legsPercentage = (cursor.getInt(2).toDouble() / totalMoves) * 100,
                     pushPercentage = (cursor.getInt(3).toDouble() / totalMoves) * 100,
                     pullPercentage = (cursor.getInt(4).toDouble() / totalMoves) * 100
@@ -1104,20 +1106,22 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         var avgComposition: MoveComposition? = null
         db.rawQuery(
             """
-            SELECT 
+            SELECT
                 AVG(CAST(upper_count AS REAL) / total_moves * 100) as avg_upper,
                 AVG(CAST(lower_count AS REAL) / total_moves * 100) as avg_lower,
                 AVG(CAST(legs_count AS REAL) / total_moves * 100) as avg_legs,
                 AVG(CAST(push_count AS REAL) / total_moves * 100) as avg_push,
-                AVG(CAST(pull_count AS REAL) / total_moves * 100) as avg_pull
+                AVG(CAST(pull_count AS REAL) / total_moves * 100) as avg_pull,
+                AVG(CAST(core_count AS REAL) / total_moves * 100) as avg_core
             FROM (
-                SELECT 
+                SELECT
                     w.id,
                     COUNT(DISTINCT CASE WHEN m.movement_height = 'UPPER' THEN ws.move_id ELSE NULL END) as upper_count,
                     COUNT(DISTINCT CASE WHEN m.movement_height = 'LOWER' THEN ws.move_id ELSE NULL END) as lower_count,
-                    COUNT(DISTINCT CASE WHEN m.movement_group = 'LEGS' THEN ws.move_id ELSE NULL END) as legs_count,
-                    COUNT(DISTINCT CASE WHEN m.movement_group = 'PUSH' THEN ws.move_id ELSE NULL END) as push_count,
-                    COUNT(DISTINCT CASE WHEN m.movement_group = 'PULL' THEN ws.move_id ELSE NULL END) as pull_count,
+                    COUNT(DISTINCT CASE WHEN m.movement_group = 'LEGS' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as legs_count,
+                    COUNT(DISTINCT CASE WHEN m.movement_group = 'PUSH' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as push_count,
+                    COUNT(DISTINCT CASE WHEN m.movement_group = 'PULL' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as pull_count,
+                    COUNT(DISTINCT CASE WHEN m.movement_height = 'CORE' THEN ws.move_id ELSE NULL END) as core_count,
                     COUNT(DISTINCT ws.move_id) as total_moves
                 FROM workouts w
                 INNER JOIN workout_sets ws ON ws.workout_id = w.id
@@ -1133,6 +1137,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     avgComposition = MoveComposition(
                         upperPercentage = cursor.getDouble(0),
                         lowerPercentage = cursor.getDouble(1),
+                        corePercentage = cursor.getDouble(5),
                         legsPercentage = cursor.getDouble(2),
                         pushPercentage = cursor.getDouble(3),
                         pullPercentage = cursor.getDouble(4)
