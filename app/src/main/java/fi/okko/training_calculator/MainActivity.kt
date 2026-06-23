@@ -210,6 +210,7 @@ private fun TrainingTrackerApp() {
                     onTemplateDraftMoveChanged = workoutViewModel::onTemplateDraftMoveChanged,
                     onTemplateDraftRepsChanged = workoutViewModel::onTemplateDraftRepsChanged,
                     onTemplateDraftWeightChanged = workoutViewModel::onTemplateDraftWeightChanged,
+                    onTemplateDraftDurationChanged = workoutViewModel::onTemplateDraftDurationChanged,
                     onSaveTemplateFromEditor = workoutViewModel::saveTemplateFromEditor,
                     onConfirmTemplateOverwrite = { workoutViewModel.saveTemplateFromEditor(overwriteOnConflict = true) },
                     onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,

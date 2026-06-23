@@ -530,7 +530,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.duration_seconds
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
@@ -548,7 +548,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     moveId = cursor.getLong(2),
                     moveName = cursor.getString(3),
                     reps = cursor.getInt(4),
-                    weight = cursor.getDouble(5)
+                    weight = cursor.getDouble(5),
+                    durationSeconds = cursor.getInt(6)
                 )
             }
             return templateEntries
@@ -581,7 +582,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT wte.move_index, wte.set_no, wte.move_id, m.name, wte.reps, wte.weight
+            SELECT wte.move_index, wte.set_no, wte.move_id, m.name, wte.reps, wte.weight, wte.duration_seconds
             FROM workout_template_entries wte
             INNER JOIN moves m ON m.id = wte.move_id
             WHERE wte.template_id = ?
@@ -597,7 +598,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     moveId = cursor.getLong(2),
                     moveName = cursor.getString(3),
                     reps = cursor.getInt(4),
-                    weight = cursor.getDouble(5)
+                    weight = cursor.getDouble(5),
+                    durationSeconds = cursor.getInt(6)
                 )
             }
             return entries
@@ -961,6 +963,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         put("move_id", entry.moveId)
                         put("reps", entry.reps)
                         put("weight", entry.weight)
+                        put("duration_seconds", entry.durationSeconds)
                     }
                 )
             }
@@ -1040,6 +1043,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         put("move_id", entry.moveId)
                         put("reps", entry.reps)
                         put("weight", entry.weight)
+                        put("duration_seconds", entry.durationSeconds)
                     }
                 )
             }

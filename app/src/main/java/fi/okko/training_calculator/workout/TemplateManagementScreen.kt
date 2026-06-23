@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.data.WorkoutTemplate
 
@@ -68,6 +69,7 @@ fun TemplateManagementScreen(
     onTemplateDraftMoveChanged: (Long, Long) -> Unit = { _, _ -> },
     onTemplateDraftRepsChanged: (Long, String) -> Unit = { _, _ -> },
     onTemplateDraftWeightChanged: (Long, String) -> Unit = { _, _ -> },
+    onTemplateDraftDurationChanged: (Long, String) -> Unit = { _, _ -> },
     onSaveTemplateFromEditor: () -> Unit = {},
     onConfirmTemplateOverwrite: () -> Unit = {},
     onDismissTemplateOverwrite: () -> Unit = {},
@@ -103,6 +105,7 @@ fun TemplateManagementScreen(
             onTemplateDraftMoveChanged = onTemplateDraftMoveChanged,
             onTemplateDraftRepsChanged = onTemplateDraftRepsChanged,
             onTemplateDraftWeightChanged = onTemplateDraftWeightChanged,
+            onTemplateDraftDurationChanged = onTemplateDraftDurationChanged,
             onSaveTemplateFromEditor = onSaveTemplateFromEditor,
             onConfirmTemplateOverwrite = onConfirmTemplateOverwrite,
             onDismissTemplateOverwrite = onDismissTemplateOverwrite,
@@ -434,6 +437,7 @@ private fun TemplateEditor(
     onTemplateDraftMoveChanged: (Long, Long) -> Unit,
     onTemplateDraftRepsChanged: (Long, String) -> Unit,
     onTemplateDraftWeightChanged: (Long, String) -> Unit,
+    onTemplateDraftDurationChanged: (Long, String) -> Unit,
     onSaveTemplateFromEditor: () -> Unit,
     onConfirmTemplateOverwrite: () -> Unit,
     onDismissTemplateOverwrite: () -> Unit,
@@ -511,7 +515,8 @@ private fun TemplateEditor(
                 onRemove = { onRemoveTemplateDraftEntry(entry.rowId) },
                 onMoveChanged = { onTemplateDraftMoveChanged(entry.rowId, it) },
                 onRepsChanged = { onTemplateDraftRepsChanged(entry.rowId, it) },
-                onWeightChanged = { onTemplateDraftWeightChanged(entry.rowId, it) }
+                onWeightChanged = { onTemplateDraftWeightChanged(entry.rowId, it) },
+                onDurationChanged = { onTemplateDraftDurationChanged(entry.rowId, it) }
             )
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -560,8 +565,10 @@ private fun TemplateDraftEntryCard(
     onRemove: () -> Unit,
     onMoveChanged: (Long) -> Unit,
     onRepsChanged: (String) -> Unit,
-    onWeightChanged: (String) -> Unit
+    onWeightChanged: (String) -> Unit,
+    onDurationChanged: (String) -> Unit
 ) {
+    val isTimeTracked = moves.firstOrNull { it.id == entry.moveId }?.trackingMode == TrackingMode.TIME
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -599,23 +606,34 @@ private fun TemplateDraftEntryCard(
                 onSelectMove = onMoveChanged
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isTimeTracked) {
                 OutlinedTextField(
-                    value = entry.repsInput,
-                    onValueChange = onRepsChanged,
-                    label = { Text("Reps") },
-                    modifier = Modifier.weight(1f),
+                    value = entry.durationInput,
+                    onValueChange = onDurationChanged,
+                    label = { Text("Seconds") },
+                    modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                OutlinedTextField(
-                    value = entry.weightInput,
-                    onValueChange = onWeightChanged,
-                    label = { Text("Weight (kg)") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = entry.repsInput,
+                        onValueChange = onRepsChanged,
+                        label = { Text("Reps") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = entry.weightInput,
+                        onValueChange = onWeightChanged,
+                        label = { Text("Weight (kg)") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                }
             }
         }
     }
