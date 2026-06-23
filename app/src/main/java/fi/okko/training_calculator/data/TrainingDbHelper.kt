@@ -27,6 +27,11 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             db.execSQL("ALTER TABLE moves ADD COLUMN laterality TEXT NOT NULL DEFAULT 'BILATERAL'")
             db.execSQL("ALTER TABLE workout_entries ADD COLUMN side TEXT NOT NULL DEFAULT 'BOTH'")
         }
+        if (oldVersion < 8) {
+            db.execSQL("ALTER TABLE moves ADD COLUMN tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT'")
+            db.execSQL("ALTER TABLE workout_entries ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE workout_template_entries ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -39,7 +44,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 movement_height TEXT NOT NULL DEFAULT 'LOWER',
                 movement_group TEXT NOT NULL DEFAULT 'LEGS',
                 weight_note TEXT NOT NULL DEFAULT '',
-                laterality TEXT NOT NULL DEFAULT 'BILATERAL'
+                laterality TEXT NOT NULL DEFAULT 'BILATERAL',
+                tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT'
             )
             """.trimIndent()
         )
@@ -78,6 +84,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 weight REAL NOT NULL,
                 performed_at INTEGER NOT NULL,
                 side TEXT NOT NULL DEFAULT 'BOTH',
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(workout_set_id) REFERENCES workout_sets(id) ON DELETE CASCADE
             )
             """.trimIndent()
@@ -103,6 +110,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 move_id INTEGER NOT NULL,
                 reps INTEGER NOT NULL,
                 weight REAL NOT NULL,
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(template_id) REFERENCES workout_templates(id) ON DELETE CASCADE,
                 FOREIGN KEY(move_id) REFERENCES moves(id) ON DELETE RESTRICT
             )
@@ -185,7 +193,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 7
+        private const val DB_VERSION = 8
     }
 }
 
