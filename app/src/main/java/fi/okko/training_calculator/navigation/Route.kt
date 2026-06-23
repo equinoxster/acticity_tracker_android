@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.navigation
 
 object Route {
+    const val REGIME = "regime"
     const val WORKOUT = "workout"
     const val TEMPLATES = "templates"
     const val MOVES = "moves"

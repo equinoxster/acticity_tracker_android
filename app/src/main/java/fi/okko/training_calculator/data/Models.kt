@@ -296,3 +296,98 @@ data class WorkoutStats(
     val workoutsPerWeek: Double? = null
 )
 
+// ---- Regime / calendar ----
+
+enum class RegimeSlotKind { STRENGTH, HIIT }
+enum class RegimeStatus { ACTIVE, COMPLETED }
+
+data class RegimeSlot(
+    val slotIndex: Int,
+    val kind: RegimeSlotKind,
+    val templateId: Long,
+    val gapDays: Int
+)
+
+data class RegimeTemplate(
+    val id: Long,
+    val name: String,
+    val totalLoops: Int,
+    val loopGapDays: Int,
+    val createdAtMillis: Long
+)
+
+data class RegimeTemplateItem(
+    val template: RegimeTemplate,
+    val slots: List<RegimeSlot>
+)
+
+/** A slot snapshotted into an active regime. [templateId] is null if the source template was later deleted. */
+data class RegimeSlotView(
+    val slotIndex: Int,
+    val kind: RegimeSlotKind,
+    val templateId: Long?,
+    val templateName: String,
+    val gapDays: Int
+)
+
+data class ActiveRegime(
+    val id: Long,
+    val name: String,
+    val totalLoops: Int,
+    val loopGapDays: Int,
+    val startedAtMillis: Long,
+    val currentLoop: Int,
+    val currentSlotIndex: Int,
+    val currentSlotDueAtMillis: Long,
+    val status: RegimeStatus,
+    val inProgressKind: RegimeSlotKind?,
+    val inProgressLabel: String?,
+    val inProgressWorkoutId: Long?,
+    val inProgressHiitWorkoutId: Long?,
+    val slots: List<RegimeSlotView>
+)
+
+data class RegimeLogEntry(
+    val id: Long,
+    val loopNo: Int,
+    val slotIndex: Int,
+    val fulfilledKind: RegimeSlotKind,
+    val workoutId: Long?,
+    val hiitWorkoutId: Long?,
+    val label: String,
+    val completedAtMillis: Long
+)
+
+/** A current or upcoming slot with its (possibly projected) due date, for the timeline. */
+data class ProjectedSlot(
+    val loopNo: Int,
+    val slotIndex: Int,
+    val kind: RegimeSlotKind,
+    val templateName: String,
+    val templateId: Long?,
+    val projectedDueAtMillis: Long
+)
+
+data class RegimeTimeline(
+    val activeRegime: ActiveRegime,
+    val completed: List<RegimeLogEntry>,
+    val current: ProjectedSlot?,
+    val upcoming: List<ProjectedSlot>
+)
+
+sealed interface RegimeTemplateUpsertResult {
+    data class Saved(val regimeTemplateId: Long) : RegimeTemplateUpsertResult
+    data class NameConflict(val conflictingId: Long, val conflictingName: String) : RegimeTemplateUpsertResult
+    data object EmptyName : RegimeTemplateUpsertResult
+    data object EmptySlots : RegimeTemplateUpsertResult
+    data object NotFound : RegimeTemplateUpsertResult
+    data object Failed : RegimeTemplateUpsertResult
+}
+
+sealed interface StartRegimeResult {
+    data class Started(val activeRegimeId: Long) : StartRegimeResult
+    data object AlreadyActive : StartRegimeResult
+    data object TemplateNotFound : StartRegimeResult
+    data object Failed : StartRegimeResult
+}
+

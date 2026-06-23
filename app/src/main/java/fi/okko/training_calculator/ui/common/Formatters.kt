@@ -5,9 +5,15 @@ import java.util.Date
 import java.util.Locale
 
 private const val DATE_TIME_PATTERN = "yyyy-MM-dd HH:mm"
+private const val DATE_PATTERN = "yyyy-MM-dd"
 
 fun formatDateTime(millis: Long): String {
     val formatter = SimpleDateFormat(DATE_TIME_PATTERN, Locale.getDefault())
+    return formatter.format(Date(millis))
+}
+
+fun formatDate(millis: Long): String {
+    val formatter = SimpleDateFormat(DATE_PATTERN, Locale.getDefault())
     return formatter.format(Date(millis))
 }
 

@@ -3,9 +3,11 @@ package fi.okko.training_calculator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MovesViewModel
+import fi.okko.training_calculator.regime.RegimeViewModel
 import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.settings.SettingsViewModel
@@ -18,6 +20,7 @@ import fi.okko.training_calculator.workout.WorkoutViewModel
 class AppViewModelFactory(
     private val moveRepository: MoveRepository,
     private val workoutRepository: WorkoutRepository,
+    private val regimeRepository: RegimeRepository,
     private val backupService: XmlBackupService,
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
@@ -32,6 +35,8 @@ class AppViewModelFactory(
                 WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
+            modelClass.isAssignableFrom(RegimeViewModel::class.java) ->
+                RegimeViewModel(regimeRepository, workoutRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                 SettingsViewModel(
                     moveRepository = moveRepository,

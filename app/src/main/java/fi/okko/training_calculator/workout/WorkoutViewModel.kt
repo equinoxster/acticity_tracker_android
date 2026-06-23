@@ -53,6 +53,7 @@ data class WorkoutUiState(
     val copiedFromTemplateId: Long? = null,
     val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
     val completedWorkoutVersion: Int = 0,
+    val lastCompletedWorkoutId: Long? = null,
     val hiitTemplates: List<HiitTemplate> = emptyList(),
     val selectedHiitTemplateId: Long? = null,
     val isHiitTemplateEditorOpen: Boolean = false,
@@ -75,6 +76,7 @@ data class WorkoutUiState(
     val hiitCueTickVersion: Int = 0,
     val hiitSessionMessage: String? = null,
     val completedHiitWorkoutVersion: Int = 0,
+    val lastCompletedHiitWorkoutId: Long? = null,
     val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null
 ) {
     val activeMoves: List<MoveItem>
@@ -1160,6 +1162,7 @@ class WorkoutViewModel(
                 copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1,
+                lastCompletedWorkoutId = workoutId,
                 moveOverloadHint = null
             )
             refreshMoves()
@@ -1238,6 +1241,7 @@ class WorkoutViewModel(
                 hiitTotalRemainingSeconds = 0,
                 hiitSessionMessage = "HIIT workout completed.",
                 completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                lastCompletedHiitWorkoutId = workoutId,
                 selectedWorkoutMode = WorkoutMode.HIIT
             )
             refreshHiitTemplates()
@@ -1406,6 +1410,7 @@ class WorkoutViewModel(
                 hiitTotalRemainingSeconds = 0,
                 hiitSessionMessage = "HIIT workout completed.",
                 completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                lastCompletedHiitWorkoutId = workoutId,
                 selectedWorkoutMode = WorkoutMode.HIIT
             )
             refreshHiitTemplates()
