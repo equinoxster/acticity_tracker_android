@@ -14,6 +14,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
         createHiitTables(db)
+        createRegimeTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -31,6 +32,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             db.execSQL("ALTER TABLE moves ADD COLUMN tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT'")
             db.execSQL("ALTER TABLE workout_entries ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE workout_template_entries ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 9) {
+            createRegimeTables(db)
         }
     }
 
@@ -191,9 +195,94 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         db.execSQL("CREATE INDEX idx_hiit_workout_phases_move_id ON hiit_workout_phases(move_id)")
     }
 
+    private fun createRegimeTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE regime_templates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                total_loops INTEGER NOT NULL,
+                loop_gap_days INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE regime_template_slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                regime_template_id INTEGER NOT NULL,
+                slot_index INTEGER NOT NULL,
+                template_kind TEXT NOT NULL,
+                template_id INTEGER NOT NULL,
+                gap_days INTEGER NOT NULL,
+                FOREIGN KEY(regime_template_id) REFERENCES regime_templates(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE active_regime (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                regime_template_id INTEGER,
+                name TEXT NOT NULL,
+                total_loops INTEGER NOT NULL,
+                loop_gap_days INTEGER NOT NULL,
+                started_at INTEGER NOT NULL,
+                current_loop INTEGER NOT NULL,
+                current_slot_index INTEGER NOT NULL,
+                current_slot_due_at INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                in_progress_kind TEXT,
+                in_progress_label TEXT,
+                in_progress_workout_id INTEGER,
+                in_progress_hiit_workout_id INTEGER
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE active_regime_slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                active_regime_id INTEGER NOT NULL,
+                slot_index INTEGER NOT NULL,
+                template_kind TEXT NOT NULL,
+                template_id INTEGER,
+                template_name TEXT NOT NULL,
+                gap_days INTEGER NOT NULL,
+                FOREIGN KEY(active_regime_id) REFERENCES active_regime(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE regime_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                active_regime_id INTEGER NOT NULL,
+                loop_no INTEGER NOT NULL,
+                slot_index INTEGER NOT NULL,
+                fulfilled_kind TEXT NOT NULL,
+                workout_id INTEGER,
+                hiit_workout_id INTEGER,
+                label TEXT NOT NULL,
+                completed_at INTEGER NOT NULL,
+                FOREIGN KEY(active_regime_id) REFERENCES active_regime(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL("CREATE INDEX idx_regime_template_slots_template_id ON regime_template_slots(regime_template_id)")
+        db.execSQL("CREATE INDEX idx_active_regime_slots_regime_id ON active_regime_slots(active_regime_id)")
+        db.execSQL("CREATE INDEX idx_regime_log_regime_id ON regime_log(active_regime_id)")
+    }
+
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 8
+        private const val DB_VERSION = 9
     }
 }
 
