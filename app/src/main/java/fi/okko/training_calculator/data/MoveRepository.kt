@@ -15,7 +15,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     COALESCE(m.movement_height, 'LOWER') as movement_height,
                     COALESCE(m.movement_group, 'LEGS') as movement_group,
                     COALESCE(m.laterality, 'BILATERAL') as laterality,
-                    COALESCE(m.weight_note, '') as weight_note
+                    COALESCE(m.weight_note, '') as weight_note,
+                    COALESCE(m.tracking_mode, 'WEIGHT') as tracking_mode
                 FROM moves m
                 """.trimIndent()
             )
@@ -32,6 +33,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 val groupStr = cursor.getString(5)
                 val lateralityStr = cursor.getString(6)
                 val weightNote = cursor.getString(7)
+                val trackingModeStr = cursor.getString(8)
                 items += MoveItem(
                     id = cursor.getLong(0),
                     name = cursor.getString(1),
@@ -40,7 +42,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     weightNote = weightNote,
                     movementHeight = try { MovementHeight.valueOf(heightStr) } catch (_: Exception) { MovementHeight.LOWER },
                     movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS },
-                    laterality = try { Laterality.valueOf(lateralityStr) } catch (_: Exception) { Laterality.BILATERAL }
+                    laterality = try { Laterality.valueOf(lateralityStr) } catch (_: Exception) { Laterality.BILATERAL },
+                    trackingMode = try { TrackingMode.valueOf(trackingModeStr) } catch (_: Exception) { TrackingMode.WEIGHT }
                 )
             }
             return items
@@ -52,7 +55,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementHeight: MovementHeight = MovementHeight.LOWER,
         movementGroup: MovementGroup = MovementGroup.LEGS,
         weightNote: String = "",
-        laterality: Laterality = Laterality.BILATERAL
+        laterality: Laterality = Laterality.BILATERAL,
+        trackingMode: TrackingMode = TrackingMode.WEIGHT
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
@@ -66,6 +70,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("movement_group", movementGroup.name)
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
+                put("tracking_mode", trackingMode.name)
             }
             db.insertOrThrow("moves", null, values)
             MoveSaveResult.Saved
@@ -80,13 +85,17 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementHeight: MovementHeight = MovementHeight.LOWER,
         movementGroup: MovementGroup = MovementGroup.LEGS,
         weightNote: String = "",
-        laterality: Laterality = Laterality.BILATERAL
+        laterality: Laterality = Laterality.BILATERAL,
+        trackingMode: TrackingMode = TrackingMode.WEIGHT
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
         val normalizedWeightNote = weightNote.trim()
         val db = dbHelper.writableDatabase
         val previous = currentLaterality(db, moveId)
+        if (currentTrackingMode(db, moveId) != trackingMode && isMoveUsed(db, moveId)) {
+            return MoveSaveResult.TrackingModeLocked
+        }
         return try {
             db.beginTransaction()
             val values = ContentValues().apply {
@@ -95,6 +104,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("movement_group", movementGroup.name)
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
+                put("tracking_mode", trackingMode.name)
             }
             db.update("moves", values, "id = ?", arrayOf(moveId.toString()))
             if (previous == Laterality.BILATERAL && laterality == Laterality.UNILATERAL) {
@@ -118,6 +128,19 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 try { Laterality.valueOf(c.getString(0)) } catch (_: Exception) { Laterality.BILATERAL }
             } else {
                 Laterality.BILATERAL
+            }
+        }
+    }
+
+    private fun currentTrackingMode(db: SQLiteDatabase, moveId: Long): TrackingMode {
+        db.rawQuery(
+            "SELECT COALESCE(tracking_mode, 'WEIGHT') FROM moves WHERE id = ?",
+            arrayOf(moveId.toString())
+        ).use { c ->
+            return if (c.moveToFirst()) {
+                try { TrackingMode.valueOf(c.getString(0)) } catch (_: Exception) { TrackingMode.WEIGHT }
+            } else {
+                TrackingMode.WEIGHT
             }
         }
     }
@@ -198,7 +221,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementGroup: String = "LEGS",
         weightNote: String = "",
         isEnabled: Boolean = true,
-        laterality: String = "BILATERAL"
+        laterality: String = "BILATERAL",
+        trackingMode: String = "WEIGHT"
     ): Long? {
         val normalized = name.trim()
         if (normalized.isEmpty()) return null
@@ -213,6 +237,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("movement_group", movementGroup)
                 put("weight_note", weightNote.trim())
                 put("laterality", laterality)
+                put("tracking_mode", trackingMode)
             }
             db.insertOrThrow("moves", null, values)
         } catch (_: Exception) {

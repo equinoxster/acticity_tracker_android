@@ -247,6 +247,7 @@ private fun TrainingTrackerApp() {
                     onHeightChange = movesViewModel::onHeightChange,
                     onGroupChange = movesViewModel::onGroupChange,
                     onLateralityChange = movesViewModel::onLateralityChange,
+                    onTrackingModeChange = movesViewModel::onTrackingModeChange,
                     onShowCreateEditor = movesViewModel::showCreateEditor,
                     onToggleShowDisabled = movesViewModel::toggleShowDisabled,
                     onEdit = movesViewModel::startEditing,
