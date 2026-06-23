@@ -33,6 +33,20 @@ object RegimeSchedule {
         return cal.timeInMillis
     }
 
+    /**
+     * Convert a Material3 DatePicker selection (UTC midnight of the chosen day) into the local
+     * start-of-day millis for that same calendar date. Without this, a date picked in a negative
+     * UTC-offset timezone would resolve to the previous local day.
+     */
+    fun localStartOfDayFromPicker(utcMidnightMillis: Long, tz: TimeZone = TimeZone.getDefault()): Long {
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        utc.timeInMillis = utcMidnightMillis
+        val local = Calendar.getInstance(tz)
+        local.clear()
+        local.set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+        return local.timeInMillis
+    }
+
     /** Add [days] calendar days to a start-of-day millis (DST-safe via [Calendar]). */
     fun addDays(dayStartMillis: Long, days: Int, tz: TimeZone = TimeZone.getDefault()): Long {
         val cal = Calendar.getInstance(tz)

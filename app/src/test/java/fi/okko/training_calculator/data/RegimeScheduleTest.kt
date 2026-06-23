@@ -55,4 +55,12 @@ class RegimeScheduleTest {
         val noon = day0 + 12 * 60 * 60 * 1000L
         assertEquals(day0, RegimeSchedule.startOfDay(noon, utc))
     }
+
+    @Test fun picker_utc_midnight_maps_to_same_calendar_date_in_negative_offset() {
+        // UTC midnight of the picked day, resolved in a UTC-5 zone, must stay the same date.
+        val minus5 = TimeZone.getTimeZone("GMT-5")
+        val result = RegimeSchedule.localStartOfDayFromPicker(day0, minus5)
+        // start-of-day in GMT-5 of the picked date is day0 + 5h (midnight local is 05:00 UTC)
+        assertEquals(day0 + 5 * 60 * 60 * 1000L, result)
+    }
 }

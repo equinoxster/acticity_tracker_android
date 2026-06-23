@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.ProjectedSlot
 import fi.okko.training_calculator.data.RegimeLogEntry
+import fi.okko.training_calculator.data.RegimeSchedule
 import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.data.RegimeStatus
 import fi.okko.training_calculator.data.RegimeTimeline
@@ -394,7 +395,7 @@ private fun StartRegimeDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let(onDateChanged)
+                    datePickerState.selectedDateMillis?.let { onDateChanged(RegimeSchedule.localStartOfDayFromPicker(it)) }
                     showDatePicker = false
                 }) { Text("OK") }
             },
