@@ -30,6 +30,7 @@ import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MovementGroup
 import fi.okko.training_calculator.data.Laterality
+import fi.okko.training_calculator.data.TrackingMode
 
 @Composable
 fun MoveManagementScreen(
@@ -39,6 +40,7 @@ fun MoveManagementScreen(
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
     onLateralityChange: (Laterality) -> Unit,
+    onTrackingModeChange: (TrackingMode) -> Unit,
     onShowCreateEditor: () -> Unit,
     onToggleShowDisabled: () -> Unit,
     onEdit: (MoveItem) -> Unit,
@@ -85,20 +87,22 @@ fun MoveManagementScreen(
                 isError = uiState.inlineError != null
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (uiState.selectedTrackingMode == TrackingMode.WEIGHT) {
+                Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = uiState.inputWeightNote,
-                onValueChange = onInputWeightNoteChange,
-                label = { Text("Weight note (optional)") },
-                supportingText = {
-                    Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
-                },
-                modifier = Modifier.fillMaxWidth(),
-                isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
-                minLines = 2,
-                maxLines = 3
-            )
+                OutlinedTextField(
+                    value = uiState.inputWeightNote,
+                    onValueChange = onInputWeightNoteChange,
+                    label = { Text("Weight note (optional)") },
+                    supportingText = {
+                        Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
+                    minLines = 2,
+                    maxLines = 3
+                )
+            }
 
             if (uiState.inlineError != null) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -170,6 +174,35 @@ fun MoveManagementScreen(
                     )
                     Text("One side at a time")
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text("Track by:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedTrackingMode == TrackingMode.WEIGHT,
+                        enabled = !uiState.isTrackingModeLocked,
+                        onClick = { onTrackingModeChange(TrackingMode.WEIGHT) }
+                    )
+                    Text("Weight")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = uiState.selectedTrackingMode == TrackingMode.TIME,
+                        enabled = !uiState.isTrackingModeLocked,
+                        onClick = { onTrackingModeChange(TrackingMode.TIME) }
+                    )
+                    Text("Time (seconds)")
+                }
+            }
+            if (uiState.isTrackingModeLocked) {
+                Text(
+                    "Locked — move already used in a workout",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -270,6 +303,9 @@ private fun MoveRow(
                 Text("${move.movementGroup.name}", style = MaterialTheme.typography.bodySmall)
                 if (move.laterality == Laterality.UNILATERAL) {
                     Text("One side at a time", style = MaterialTheme.typography.bodySmall)
+                }
+                if (move.trackingMode == TrackingMode.TIME) {
+                    Text("Time", style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (!move.isEnabled) {

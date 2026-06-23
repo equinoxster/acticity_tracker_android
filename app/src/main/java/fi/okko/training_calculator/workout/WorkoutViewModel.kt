@@ -15,6 +15,7 @@ import fi.okko.training_calculator.data.HiitTemplate
 import fi.okko.training_calculator.data.HiitTemplateRound
 import fi.okko.training_calculator.data.HiitTemplateUpsertResult
 import fi.okko.training_calculator.data.TemplateUpsertResult
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplate
@@ -36,6 +37,7 @@ data class WorkoutUiState(
     val selectedSide: MoveSide = MoveSide.LEFT,
     val repsInput: String = "",
     val weightInput: String = "",
+    val durationInput: String = "",
     val inlineError: String? = null,
     val nowMillis: Long = System.currentTimeMillis(),
     val moves: List<MoveItem> = emptyList(),
@@ -79,6 +81,15 @@ data class WorkoutUiState(
         get() = moves.filter { it.isEnabled }
     val isSelectedMoveUnilateral: Boolean
         get() = moves.firstOrNull { it.id == selectedMoveId }?.laterality == Laterality.UNILATERAL
+    val isSelectedMoveTimeTracked: Boolean
+        get() = activeLoggingMove?.trackingMode == TrackingMode.TIME
+
+    /** The move currently being logged: the planned move in copy mode, else the manually selected one. */
+    private val activeLoggingMove: MoveItem?
+        get() {
+            val id = if (isCopyModeActive) remainingTemplateEntries.firstOrNull()?.moveId else selectedMoveId
+            return moves.firstOrNull { it.id == id }
+        }
     val isCopyModeActive: Boolean
         get() = (copiedFromWorkoutId != null || copiedFromTemplateId != null) && remainingTemplateEntries.isNotEmpty()
     val isHiitActive: Boolean
@@ -91,7 +102,8 @@ data class TemplateDraftEntry(
     val rowId: Long,
     val moveId: Long?,
     val repsInput: String,
-    val weightInput: String
+    val weightInput: String,
+    val durationInput: String = ""
 )
 
 data class PendingTemplateOverwrite(
@@ -198,6 +210,10 @@ class WorkoutViewModel(
         uiState = uiState.copy(weightInput = value, inlineError = null)
     }
 
+    fun onDurationChanged(value: String) {
+        uiState = uiState.copy(durationInput = value, inlineError = null)
+    }
+
     fun onSelectSide(side: MoveSide) {
         uiState = uiState.copy(selectedSide = side)
     }
@@ -211,8 +227,13 @@ class WorkoutViewModel(
                 workoutRepository.getLastEntryInfoForWorkout(workoutId)
             }
             if (WorkoutSetPlanner.shouldReusePreviousSet(lastEntry?.moveId, moveId) && lastEntry != null) {
-                val rounded = (lastEntry.weight * 100.0).roundToInt() / 100.0
-                uiState = uiState.copy(weightInput = rounded.toString())
+                val isTime = uiState.moves.firstOrNull { it.id == moveId }?.trackingMode == TrackingMode.TIME
+                uiState = if (isTime) {
+                    uiState.copy(durationInput = lastEntry.durationSeconds.toString())
+                } else {
+                    val rounded = (lastEntry.weight * 100.0).roundToInt() / 100.0
+                    uiState.copy(weightInput = rounded.toString())
+                }
             }
             val hint = withContext(Dispatchers.IO) {
                 workoutRepository.getMoveOverloadHint(moveId)
@@ -299,7 +320,8 @@ class WorkoutViewModel(
                         rowId = nextDraftRowId(),
                         moveId = it.moveId,
                         repsInput = it.reps.toString(),
-                        weightInput = it.weight.toString()
+                        weightInput = it.weight.toString(),
+                        durationInput = if (it.durationSeconds > 0) it.durationSeconds.toString() else ""
                     )
                 }
             }
@@ -561,6 +583,17 @@ class WorkoutViewModel(
         )
     }
 
+    fun onTemplateDraftDurationChanged(rowId: Long, value: String) {
+        if (uiState.isAnyWorkoutActive) return
+        uiState = uiState.copy(
+            templateDraftEntries = uiState.templateDraftEntries.map { entry ->
+                if (entry.rowId == rowId) entry.copy(durationInput = value) else entry
+            },
+            inlineError = null,
+            pendingTemplateOverwrite = null
+        )
+    }
+
     fun saveTemplateFromEditor(overwriteOnConflict: Boolean = false) {
         if (!uiState.isTemplateEditorOpen || uiState.isAnyWorkoutActive) {
             return
@@ -572,26 +605,45 @@ class WorkoutViewModel(
         }
 
         val parsedEntries = uiState.templateDraftEntries.mapIndexed { index, entry ->
-            val moveId = entry.moveId
-            val reps = entry.repsInput.toIntOrNull()
-            val weight = entry.weightInput.toDoubleOrNull()
-            if (moveId == null || reps == null || reps <= 0 || weight == null || weight < 0) {
-                null
+            val moveId = entry.moveId ?: return@mapIndexed null
+            val move = uiState.moves.firstOrNull { it.id == moveId }
+            val moveName = move?.name ?: ""
+            if (move?.trackingMode == TrackingMode.TIME) {
+                val secs = entry.durationInput.toIntOrNull()
+                if (secs == null || secs <= 0) {
+                    null
+                } else {
+                    WorkoutTemplateEntry(
+                        moveIdx = index + 1,
+                        setNo = 1,
+                        moveId = moveId,
+                        moveName = moveName,
+                        reps = 0,
+                        weight = 0.0,
+                        durationSeconds = secs
+                    )
+                }
             } else {
-                val moveName = uiState.moves.firstOrNull { it.id == moveId }?.name ?: ""
-                WorkoutTemplateEntry(
-                    moveIdx = index + 1,
-                    setNo = 1,
-                    moveId = moveId,
-                    moveName = moveName,
-                    reps = reps,
-                    weight = weight
-                )
+                val reps = entry.repsInput.toIntOrNull()
+                val weight = entry.weightInput.toDoubleOrNull()
+                if (reps == null || reps <= 0 || weight == null || weight < 0) {
+                    null
+                } else {
+                    WorkoutTemplateEntry(
+                        moveIdx = index + 1,
+                        setNo = 1,
+                        moveId = moveId,
+                        moveName = moveName,
+                        reps = reps,
+                        weight = weight,
+                        durationSeconds = 0
+                    )
+                }
             }
         }
 
         if (parsedEntries.any { it == null }) {
-            uiState = uiState.copy(inlineError = "Each entry needs move, reps (>0), and weight (>=0).")
+            uiState = uiState.copy(inlineError = "Each entry needs a move, plus reps (>0) and weight (>=0), or seconds (>0) for time moves.")
             return
         }
 
@@ -767,6 +819,7 @@ class WorkoutViewModel(
                 selectedMoveId = null,
                 repsInput = "",
                 weightInput = "",
+                durationInput = "",
                 inlineError = null,
                 entries = emptyList(),
                 templateNameInput = "",
@@ -811,6 +864,7 @@ class WorkoutViewModel(
                 selectedMoveId = firstEntry.moveId,
                 repsInput = firstEntry.reps.toString(),
                 weightInput = firstEntry.weight.toString(),
+                durationInput = if (firstEntry.durationSeconds > 0) firstEntry.durationSeconds.toString() else "",
                 inlineError = null,
                 entries = emptyList(),
                 copiedFromWorkoutId = workoutIdToCopy,
@@ -850,6 +904,7 @@ class WorkoutViewModel(
                 selectedMoveId = first.moveId,
                 repsInput = first.reps.toString(),
                 weightInput = first.weight.toString(),
+                durationInput = if (first.durationSeconds > 0) first.durationSeconds.toString() else "",
                 inlineError = null,
                 entries = emptyList(),
                 copiedFromWorkoutId = null,
@@ -911,6 +966,7 @@ class WorkoutViewModel(
                 selectedMoveId = null,
                 repsInput = "",
                 weightInput = "",
+                durationInput = "",
                 entries = emptyList(),
                 copiedFromWorkoutId = null,
                 copiedFromTemplateId = null,
@@ -970,21 +1026,36 @@ class WorkoutViewModel(
         val workoutId = uiState.activeWorkoutId
         val plannedEntry = uiState.remainingTemplateEntries.firstOrNull()
         val moveId = if (uiState.isCopyModeActive) plannedEntry?.moveId else uiState.selectedMoveId
-        val reps = uiState.repsInput.toIntOrNull()
-        val weight = uiState.weightInput.toDoubleOrNull()
+        val isTime = uiState.moves.firstOrNull { it.id == moveId }?.trackingMode == TrackingMode.TIME
+        val reps: Int
+        val weight: Double
+        val durationSeconds: Int
 
         when {
             workoutId == null || moveId == null -> {
                 uiState = uiState.copy(inlineError = "Select a move first.")
                 return
             }
-            reps == null || reps <= 0 -> {
-                uiState = uiState.copy(inlineError = "Reps must be a positive number.")
-                return
+            isTime -> {
+                val secs = uiState.durationInput.toIntOrNull()
+                if (secs == null || secs <= 0) {
+                    uiState = uiState.copy(inlineError = "Seconds must be a positive number.")
+                    return
+                }
+                reps = 0; weight = 0.0; durationSeconds = secs
             }
-            weight == null || weight < 0 -> {
-                uiState = uiState.copy(inlineError = "Weight must be zero or a positive number.")
-                return
+            else -> {
+                val r = uiState.repsInput.toIntOrNull()
+                val w = uiState.weightInput.toDoubleOrNull()
+                if (r == null || r <= 0) {
+                    uiState = uiState.copy(inlineError = "Reps must be a positive number.")
+                    return
+                }
+                if (w == null || w < 0) {
+                    uiState = uiState.copy(inlineError = "Weight must be zero or a positive number.")
+                    return
+                }
+                reps = r; weight = w; durationSeconds = 0
             }
         }
 
@@ -998,7 +1069,8 @@ class WorkoutViewModel(
                     moveId = moveId,
                     reps = reps,
                     weight = weight,
-                    side = side
+                    side = side,
+                    durationSeconds = durationSeconds
                 )
             }
             val nextSide = when {
@@ -1008,6 +1080,7 @@ class WorkoutViewModel(
             }
             uiState = uiState.copy(
                 repsInput = "",
+                durationInput = "",
                 inlineError = null,
                 selectedSide = nextSide
             )
@@ -1019,6 +1092,7 @@ class WorkoutViewModel(
                     uiState = uiState.copy(
                         repsInput = planned.reps.toString(),
                         weightInput = planned.weight.toString(),
+                        durationInput = if (planned.durationSeconds > 0) planned.durationSeconds.toString() else "",
                         inlineError = null
                     )
                 } else {
@@ -1031,6 +1105,7 @@ class WorkoutViewModel(
                             selectedMoveId = null,
                             repsInput = "",
                             weightInput = "",
+                            durationInput = "",
                             selectedSide = MoveSide.LEFT,
                             inlineError = "Planned move sets completed. You can now add more moves normally."
                         )
@@ -1041,6 +1116,7 @@ class WorkoutViewModel(
                             selectedMoveId = next.moveId,
                             repsInput = next.reps.toString(),
                             weightInput = next.weight.toString(),
+                            durationInput = if (next.durationSeconds > 0) next.durationSeconds.toString() else "",
                             selectedSide = MoveSide.LEFT,
                             inlineError = null
                         )
@@ -1072,6 +1148,7 @@ class WorkoutViewModel(
                 selectedMoveId = null,
                 repsInput = "",
                 weightInput = "",
+                durationInput = "",
                 inlineError = null,
                 entries = emptyList(),
                 templateNameInput = "",
@@ -1107,6 +1184,7 @@ class WorkoutViewModel(
                 selectedMoveId = null,
                 repsInput = "",
                 weightInput = "",
+                durationInput = "",
                 inlineError = null,
                 entries = emptyList(),
                 templateNameInput = "",
@@ -1220,7 +1298,8 @@ class WorkoutViewModel(
                     workoutId = workoutId,
                     moveId = currentMoveId,
                     reps = previousEntry.reps,
-                    weight = previousEntry.weight
+                    weight = previousEntry.weight,
+                    durationSeconds = previousEntry.durationSeconds
                 )
             }
 
@@ -1231,6 +1310,7 @@ class WorkoutViewModel(
                 selectedMoveId = nextPlanned?.moveId,
                 repsInput = nextPlanned?.reps?.toString() ?: "",
                 weightInput = nextPlanned?.weight?.toString() ?: "",
+                durationInput = nextPlanned?.durationSeconds?.takeIf { it > 0 }?.toString() ?: "",
                 inlineError = "Extra set added for current move from previous values."
             )
             refreshEntries()
@@ -1347,7 +1427,8 @@ class WorkoutViewModel(
             rowId = nextDraftRowId(),
             moveId = defaultMoveId,
             repsInput = "",
-            weightInput = ""
+            weightInput = "",
+            durationInput = ""
         )
     }
 

@@ -7,7 +7,8 @@ data class RemoteWorkoutEntry(
     val reps: Int,
     val weight: Double,
     val performedAt: Long,
-    val side: String = "BOTH"
+    val side: String = "BOTH",
+    val durationSeconds: Int = 0
 )
 
 data class RemoteHiitPhase(
@@ -23,7 +24,8 @@ data class RemoteTemplateEntry(
     val moveIdx: Int,
     val setNo: Int,
     val reps: Int,
-    val weight: Double
+    val weight: Double,
+    val durationSeconds: Int = 0
 )
 
 data class RemoteHiitRound(

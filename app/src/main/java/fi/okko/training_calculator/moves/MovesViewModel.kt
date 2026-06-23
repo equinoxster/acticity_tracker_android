@@ -12,6 +12,7 @@ import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MovementGroup
 import fi.okko.training_calculator.data.Laterality
+import fi.okko.training_calculator.data.TrackingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,9 +29,14 @@ data class MovesUiState(
     val selectedHeight: MovementHeight = MovementHeight.LOWER,
     val selectedGroup: MovementGroup = MovementGroup.LEGS,
     val selectedLaterality: Laterality = Laterality.BILATERAL,
+    val selectedTrackingMode: TrackingMode = TrackingMode.WEIGHT,
     val confirmLateralitySwitch: Boolean = false
 ) {
     val isEditing: Boolean get() = editingMoveId != null
+
+    /** Tracking mode is locked once a move has been used in any workout. */
+    val isTrackingModeLocked: Boolean
+        get() = moves.firstOrNull { it.id == editingMoveId }?.isUsed == true
     val visibleMoves: List<MoveItem>
         get() = if (showDisabled) moves else moves.filter { it.isEnabled }
 }
@@ -79,6 +85,10 @@ class MovesViewModel(
         uiState = uiState.copy(selectedLaterality = laterality)
     }
 
+    fun onTrackingModeChange(mode: TrackingMode) {
+        uiState = uiState.copy(selectedTrackingMode = mode, inlineError = null)
+    }
+
     fun toggleShowDisabled() {
         uiState = uiState.copy(showDisabled = !uiState.showDisabled)
     }
@@ -92,6 +102,7 @@ class MovesViewModel(
             selectedHeight = move.movementHeight,
             selectedGroup = move.movementGroup,
             selectedLaterality = move.laterality,
+            selectedTrackingMode = move.trackingMode,
             inlineError = null
         )
     }
@@ -105,6 +116,7 @@ class MovesViewModel(
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
             selectedLaterality = Laterality.BILATERAL,
+            selectedTrackingMode = TrackingMode.WEIGHT,
             inlineError = null
         )
     }
@@ -118,6 +130,7 @@ class MovesViewModel(
             selectedHeight = MovementHeight.LOWER,
             selectedGroup = MovementGroup.LEGS,
             selectedLaterality = Laterality.BILATERAL,
+            selectedTrackingMode = TrackingMode.WEIGHT,
             inlineError = null
         )
     }
@@ -150,6 +163,7 @@ class MovesViewModel(
         val height = uiState.selectedHeight
         val group = uiState.selectedGroup
         val laterality = uiState.selectedLaterality
+        val trackingMode = uiState.selectedTrackingMode
         if (inputWeightNote.length > MAX_WEIGHT_NOTE_LENGTH) {
             uiState = uiState.copy(inlineError = "Weight note must be 200 characters or fewer.")
             return
@@ -157,9 +171,9 @@ class MovesViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
-                    repository.addMove(inputName, height, group, inputWeightNote, laterality)
+                    repository.addMove(inputName, height, group, inputWeightNote, laterality, trackingMode)
                 } else {
-                    repository.updateMove(editingId, inputName, height, group, inputWeightNote, laterality)
+                    repository.updateMove(editingId, inputName, height, group, inputWeightNote, laterality, trackingMode)
                 }
             }
 
@@ -172,6 +186,7 @@ class MovesViewModel(
                     selectedHeight = MovementHeight.LOWER,
                     selectedGroup = MovementGroup.LEGS,
                     selectedLaterality = Laterality.BILATERAL,
+                    selectedTrackingMode = TrackingMode.WEIGHT,
                     inlineError = null
                 )
 
@@ -181,6 +196,10 @@ class MovesViewModel(
 
                 MoveSaveResult.DuplicateName -> uiState.copy(
                     inlineError = "Move name already exists (case-insensitive)."
+                )
+
+                MoveSaveResult.TrackingModeLocked -> uiState.copy(
+                    inlineError = "Can't change tracking type on a move that's already been used."
                 )
             }
 
@@ -203,6 +222,7 @@ class MovesViewModel(
                             selectedHeight = MovementHeight.LOWER,
                             selectedGroup = MovementGroup.LEGS,
                             selectedLaterality = Laterality.BILATERAL,
+                            selectedTrackingMode = TrackingMode.WEIGHT,
                             inlineError = null
                         )
                     }

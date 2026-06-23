@@ -9,6 +9,7 @@ import fi.okko.training_calculator.data.HiitWorkoutSummary
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveSide
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
@@ -57,6 +58,8 @@ data class EditableWorkoutEntry(
     val moveName: String,
     val repsInput: String,
     val weightInput: String,
+    val durationInput: String = "",
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT,
     val side: MoveSide = MoveSide.BOTH,
     val markedForDeletion: Boolean = false
 )
@@ -221,6 +224,8 @@ class HistoryViewModel(
                         moveName = entry.moveName,
                         repsInput = entry.reps.toString(),
                         weightInput = entry.weight.toString(),
+                        durationInput = entry.durationSeconds.toString(),
+                        trackingMode = entry.trackingMode,
                         side = entry.side
                     )
                 },
@@ -242,6 +247,15 @@ class HistoryViewModel(
         uiState = uiState.copy(
             editEntries = uiState.editEntries.map {
                 if (it.entryId == entryId) it.copy(weightInput = value) else it
+            },
+            editStatus = null
+        )
+    }
+
+    fun onEditEntryDurationChanged(entryId: Long, value: String) {
+        uiState = uiState.copy(
+            editEntries = uiState.editEntries.map {
+                if (it.entryId == entryId) it.copy(durationInput = value) else it
             },
             editStatus = null
         )
@@ -273,19 +287,29 @@ class HistoryViewModel(
 
         val kept = drafts.filterNot { it.markedForDeletion }
         for (draft in kept) {
-            val reps = draft.repsInput.toIntOrNull()
-            val weight = draft.weightInput.toDoubleOrNull()
-            if (reps == null || reps <= 0) {
-                uiState = uiState.copy(
-                    editStatus = "${draft.moveName} set #${draft.setNo}: reps must be a positive number."
-                )
-                return
-            }
-            if (weight == null || weight < 0) {
-                uiState = uiState.copy(
-                    editStatus = "${draft.moveName} set #${draft.setNo}: weight must be zero or a positive number."
-                )
-                return
+            if (draft.trackingMode == TrackingMode.TIME) {
+                val secs = draft.durationInput.toIntOrNull()
+                if (secs == null || secs <= 0) {
+                    uiState = uiState.copy(
+                        editStatus = "${draft.moveName} set #${draft.setNo}: seconds must be a positive number."
+                    )
+                    return
+                }
+            } else {
+                val reps = draft.repsInput.toIntOrNull()
+                val weight = draft.weightInput.toDoubleOrNull()
+                if (reps == null || reps <= 0) {
+                    uiState = uiState.copy(
+                        editStatus = "${draft.moveName} set #${draft.setNo}: reps must be a positive number."
+                    )
+                    return
+                }
+                if (weight == null || weight < 0) {
+                    uiState = uiState.copy(
+                        editStatus = "${draft.moveName} set #${draft.setNo}: weight must be zero or a positive number."
+                    )
+                    return
+                }
             }
         }
 
@@ -294,6 +318,13 @@ class HistoryViewModel(
                 drafts.forEach { draft ->
                     if (draft.markedForDeletion) {
                         repository.deleteWorkoutEntry(draft.entryId)
+                    } else if (draft.trackingMode == TrackingMode.TIME) {
+                        repository.updateWorkoutEntry(
+                            entryId = draft.entryId,
+                            reps = 0,
+                            weight = 0.0,
+                            durationSeconds = draft.durationInput.toIntOrNull() ?: return@forEach
+                        )
                     } else {
                         repository.updateWorkoutEntry(
                             entryId = draft.entryId,

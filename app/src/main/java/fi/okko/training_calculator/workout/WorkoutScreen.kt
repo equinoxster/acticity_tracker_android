@@ -61,8 +61,10 @@ import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSide
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.ui.common.formatDuration
+import fi.okko.training_calculator.ui.common.formatSetDuration
 
 @Composable
 fun WorkoutScreen(
@@ -73,6 +75,7 @@ fun WorkoutScreen(
     onSelectSide: (MoveSide) -> Unit = {},
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
+    onDurationChanged: (String) -> Unit = {},
     onStartWorkout: () -> Unit = {},
     onStartWorkoutFromTemplate: (Long) -> Unit = {},
     onSelectHiitTemplate: (Long) -> Unit = {},
@@ -124,6 +127,7 @@ fun WorkoutScreen(
                 onSelectSide = onSelectSide,
                 onRepsChanged = onRepsChanged,
                 onWeightChanged = onWeightChanged,
+                onDurationChanged = onDurationChanged,
                 onStartWorkout = onStartWorkout,
                 onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
                 onAddSet = onAddSet,
@@ -197,6 +201,7 @@ private fun StandardWorkoutContent(
     onSelectSide: (MoveSide) -> Unit,
     onRepsChanged: (String) -> Unit,
     onWeightChanged: (String) -> Unit,
+    onDurationChanged: (String) -> Unit,
     onStartWorkout: () -> Unit,
     onStartWorkoutFromTemplate: (Long) -> Unit,
     onAddSet: () -> Unit,
@@ -381,23 +386,34 @@ private fun StandardWorkoutContent(
         Spacer(modifier = Modifier.height(8.dp))
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (uiState.isSelectedMoveTimeTracked) {
         OutlinedTextField(
-            value = uiState.repsInput,
-            onValueChange = onRepsChanged,
-            label = { Text("Reps") },
-            modifier = Modifier.weight(1f),
+            value = uiState.durationInput,
+            onValueChange = onDurationChanged,
+            label = { Text("Seconds") },
+            modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
         )
-        OutlinedTextField(
-            value = uiState.weightInput,
-            onValueChange = onWeightChanged,
-            label = { Text("Weight (kg)") },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
-        )
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = uiState.repsInput,
+                onValueChange = onRepsChanged,
+                label = { Text("Reps") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+            )
+            OutlinedTextField(
+                value = uiState.weightInput,
+                onValueChange = onWeightChanged,
+                label = { Text("Weight (kg)") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+            )
+        }
     }
 
     if (uiState.inlineError != null) {
@@ -475,7 +491,9 @@ private fun StandardWorkoutContent(
                 moveWeightNote = entry.moveWeightNote,
                 reps = entry.reps,
                 weight = entry.weight,
-                side = entry.side
+                side = entry.side,
+                isTimeTracked = entry.trackingMode == TrackingMode.TIME,
+                durationSeconds = entry.durationSeconds
             )
         }
     }
@@ -489,7 +507,9 @@ private fun LoggedSetCard(
     moveWeightNote: String,
     reps: Int,
     weight: Double,
-    side: MoveSide
+    side: MoveSide,
+    isTimeTracked: Boolean,
+    durationSeconds: Int
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -530,7 +550,7 @@ private fun LoggedSetCard(
             Text(
                 buildString {
                     if (side != MoveSide.BOTH) append("${side.name.first()} ")
-                    append("$reps × $weight kg")
+                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × $weight kg")
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,

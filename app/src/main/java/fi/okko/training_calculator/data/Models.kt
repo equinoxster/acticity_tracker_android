@@ -12,6 +12,8 @@ enum class Laterality { BILATERAL, UNILATERAL }
 
 enum class MoveSide { BOTH, LEFT, RIGHT }
 
+enum class TrackingMode { WEIGHT, TIME }
+
 enum class WorkoutMode {
     STANDARD,
     HIIT
@@ -55,7 +57,8 @@ data class MoveItem(
     val weightNote: String = "",
     val movementHeight: MovementHeight = MovementHeight.LOWER,
     val movementGroup: MovementGroup = MovementGroup.LEGS,
-    val laterality: Laterality = Laterality.BILATERAL
+    val laterality: Laterality = Laterality.BILATERAL,
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT
 )
 
 data class WorkoutSummary(
@@ -78,7 +81,9 @@ data class WorkoutEntryItem(
     val reps: Int,
     val weight: Double,
     val performedAtMillis: Long,
-    val side: MoveSide = MoveSide.BOTH
+    val side: MoveSide = MoveSide.BOTH,
+    val durationSeconds: Int = 0,
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT
 )
 
 data class WorkoutTemplateEntry(
@@ -87,7 +92,8 @@ data class WorkoutTemplateEntry(
     val moveId: Long,
     val moveName: String,
     val reps: Int,
-    val weight: Double
+    val weight: Double,
+    val durationSeconds: Int = 0
 )
 
 data class WorkoutTemplate(
@@ -204,7 +210,10 @@ data class MoveStats(
     val maxLoadPerSet: Double?,
     val bodyweightEntryCount: Int,
     val totalVolume: Double,
-    val bestEstimatedOneRepMax: Double? = null
+    val bestEstimatedOneRepMax: Double? = null,
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT,
+    val totalDurationSeconds: Int? = null,
+    val longestHoldSeconds: Int? = null
 )
 
 data class MoveSideStats(
@@ -237,7 +246,8 @@ data class MoveTrendPoint(
 data class LastEntryInfo(
     val moveId: Long,
     val weight: Double,
-    val setId: Long
+    val setId: Long,
+    val durationSeconds: Int = 0
 )
 
 data class MoveOverloadHint(
@@ -250,6 +260,7 @@ sealed interface MoveSaveResult {
     data object Saved : MoveSaveResult
     data object EmptyName : MoveSaveResult
     data object DuplicateName : MoveSaveResult
+    data object TrackingModeLocked : MoveSaveResult
 }
 
 sealed interface MoveDeleteResult {
