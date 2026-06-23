@@ -173,6 +173,7 @@ private fun TrainingTrackerApp() {
                     onSelectSide = workoutViewModel::onSelectSide,
                     onRepsChanged = workoutViewModel::onRepsChanged,
                     onWeightChanged = workoutViewModel::onWeightChanged,
+                    onDurationChanged = workoutViewModel::onDurationChanged,
                     onStartWorkout = workoutViewModel::startWorkout,
                     onStartWorkoutFromTemplate = workoutViewModel::startWorkoutFromTemplate,
                     onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
