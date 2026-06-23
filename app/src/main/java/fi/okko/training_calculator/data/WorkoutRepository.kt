@@ -65,7 +65,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         moveId: Long,
         reps: Int,
         weight: Double,
-        side: MoveSide = MoveSide.BOTH
+        side: MoveSide = MoveSide.BOTH,
+        durationSeconds: Int = 0
     ) {
         val db = dbHelper.writableDatabase
         val performedAt = System.currentTimeMillis()
@@ -84,6 +85,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             put("weight", weight)
             put("performed_at", performedAt)
             put("side", side.name)
+            put("duration_seconds", durationSeconds)
         }
         db.insertOrThrow("workout_entries", null, values)
     }
@@ -92,7 +94,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_id, we.weight, ws.id
+            SELECT ws.move_id, we.weight, ws.id, we.duration_seconds
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             WHERE ws.workout_id = ?
@@ -105,7 +107,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 return LastEntryInfo(
                     moveId = cursor.getLong(0),
                     weight = cursor.getDouble(1),
-                    setId = cursor.getLong(2)
+                    setId = cursor.getLong(2),
+                    durationSeconds = cursor.getInt(3)
                 )
             }
             return null
@@ -167,7 +170,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id, COALESCE(we.side, 'BOTH')
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id, COALESCE(we.side, 'BOTH'), we.duration_seconds, COALESCE(m.tracking_mode, 'WEIGHT')
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
@@ -188,18 +191,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     reps = cursor.getInt(5),
                     weight = cursor.getDouble(6),
                     performedAtMillis = cursor.getLong(7),
-                    side = try { MoveSide.valueOf(cursor.getString(9)) } catch (_: Exception) { MoveSide.BOTH }
+                    side = try { MoveSide.valueOf(cursor.getString(9)) } catch (_: Exception) { MoveSide.BOTH },
+                    durationSeconds = cursor.getInt(10),
+                    trackingMode = try { TrackingMode.valueOf(cursor.getString(11)) } catch (_: Exception) { TrackingMode.WEIGHT }
                 )
             }
             return entries
         }
     }
 
-    fun updateWorkoutEntry(entryId: Long, reps: Int, weight: Double): Boolean {
+    fun updateWorkoutEntry(entryId: Long, reps: Int, weight: Double, durationSeconds: Int = 0): Boolean {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("reps", reps)
             put("weight", weight)
+            put("duration_seconds", durationSeconds)
         }
         return db.update("workout_entries", values, "id = ?", arrayOf(entryId.toString())) > 0
     }

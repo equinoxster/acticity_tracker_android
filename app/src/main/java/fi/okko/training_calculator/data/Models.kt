@@ -82,7 +82,8 @@ data class WorkoutEntryItem(
     val weight: Double,
     val performedAtMillis: Long,
     val side: MoveSide = MoveSide.BOTH,
-    val durationSeconds: Int = 0
+    val durationSeconds: Int = 0,
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT
 )
 
 data class WorkoutTemplateEntry(
@@ -245,7 +246,8 @@ data class MoveTrendPoint(
 data class LastEntryInfo(
     val moveId: Long,
     val weight: Double,
-    val setId: Long
+    val setId: Long,
+    val durationSeconds: Int = 0
 )
 
 data class MoveOverloadHint(
