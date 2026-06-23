@@ -130,7 +130,8 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
       "movement_group": "PUSH",
       "weight_note": "Bodyweight",
       "is_enabled": true,
-      "laterality": "BILATERAL"
+      "laterality": "BILATERAL",
+      "tracking_mode": "WEIGHT"
     }
   ],
   "workout_templates": [
@@ -138,7 +139,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
       "name": "A Day",
       "created_at": 1717000000000,
       "entries": [
-        { "move_name": "Push Up", "move_idx": 1, "set_no": 1, "reps": 12, "weight": 0.0 }
+        { "move_name": "Push Up", "move_idx": 1, "set_no": 1, "reps": 12, "weight": 0.0, "duration_seconds": 0 }
       ]
     }
   ],
@@ -166,7 +167,8 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
           "reps": 12,
           "weight": 0.0,
           "performed_at": 1717000050000,
-          "side": "BOTH"
+          "side": "BOTH",
+          "duration_seconds": 0
         }
       ]
     }
@@ -200,7 +202,9 @@ Field notes:
 
 - `laterality` on a move is `"BILATERAL"` (both limbs at once, the default) or `"UNILATERAL"` (one limb at a time). Omitted → `BILATERAL`.
 - `side` on a workout entry is `"BOTH"` (default, bilateral), `"LEFT"`, or `"RIGHT"`. For a unilateral move a left and a right entry share `set_no`, forming one set. Omitted → `BOTH`.
-- Both fields are additive and default-applied, so older clients/servers that omit them interoperate.
+- `tracking_mode` on a move is `"WEIGHT"` (default, tracked by reps × weight) or `"TIME"` (tracked by seconds per set). Omitted → `WEIGHT`.
+- `duration_seconds` on a workout or template entry is the per-set time in seconds for a `TIME` move; it is `0` for `WEIGHT` moves (which use `reps`/`weight` instead). Omitted → `0`.
+- These fields are additive and default-applied, so older clients/servers that omit them interoperate.
 
 ## UI Architecture
 

@@ -184,6 +184,7 @@ class XmlBackupService(context: Context) {
                 converted.put("movement_group", values.getAsString("movement_group") ?: "LEGS")
                 converted.put("weight_note", values.getAsString("weight_note") ?: "")
                 converted.put("laterality", values.getAsString("laterality") ?: "BILATERAL")
+                converted.put("tracking_mode", values.getAsString("tracking_mode") ?: "WEIGHT")
             }
 
             "workouts" -> {
@@ -208,6 +209,7 @@ class XmlBackupService(context: Context) {
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)
                 converted.put("performed_at", values.getAsString("performed_at")?.toLongOrNull() ?: 0L)
                 converted.put("side", values.getAsString("side") ?: "BOTH")
+                converted.put("duration_seconds", values.getAsString("duration_seconds")?.toIntOrNull() ?: 0)
             }
 
             "workout_templates" -> {
@@ -224,6 +226,7 @@ class XmlBackupService(context: Context) {
                 converted.put("move_id", values.getAsString("move_id")?.toLongOrNull() ?: 0L)
                 converted.put("reps", values.getAsString("reps")?.toIntOrNull() ?: 0)
                 converted.put("weight", values.getAsString("weight")?.toDoubleOrNull() ?: 0.0)
+                converted.put("duration_seconds", values.getAsString("duration_seconds")?.toIntOrNull() ?: 0)
             }
 
             "hiit_templates" -> {
