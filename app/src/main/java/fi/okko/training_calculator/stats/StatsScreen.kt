@@ -49,9 +49,11 @@ import fi.okko.training_calculator.data.MoveAsymmetry
 import fi.okko.training_calculator.data.MoveComposition
 import fi.okko.training_calculator.data.MoveSideStats
 import fi.okko.training_calculator.data.MoveStats
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
 import fi.okko.training_calculator.ui.common.formatDuration
+import fi.okko.training_calculator.ui.common.formatSetDuration
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -545,67 +547,96 @@ private fun MoveStatCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                "Personal records",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatTile(
-                    value = stat.heaviestWeight?.let { formatWeight(it) } ?: "—",
-                    label = "Heaviest set"
-                )
-                StatTile(
-                    value = stat.bestEstimatedOneRepMax?.let { formatWeight(it) } ?: "—",
-                    label = "Est. 1RM"
-                )
-                StatTile(
-                    value = stat.maxLoadPerSet?.let { formatVolume(it) } ?: "—",
-                    label = "Best set volume"
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatRow("Used in workouts", "${stat.usedInWorkoutsCount}")
-                StatRow("Total sets", "${stat.totalSets}")
-                StatRow("Total reps", "${stat.totalReps}")
-                if (stat.totalSets > 0) {
-                    StatRow(
-                        "Avg reps per set",
-                        String.format(Locale.US, "%.1f", stat.totalReps.toDouble() / stat.totalSets)
-                    )
-                }
-                StatRow("Total volume", formatVolume(stat.totalVolume))
-            }
-
-            if (stat.bodyweightEntryCount > 0) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "Includes ${stat.bodyweightEntryCount} bodyweight sets (weight 0), excluded from weight-based records.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (trendPoints.isNotEmpty()) {
+            if (stat.trackingMode == TrackingMode.TIME) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    "History per set",
+                    "Personal records",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Set #", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatTile(
+                        value = formatSetDuration(stat.totalDurationSeconds ?: 0),
+                        label = "Total time"
+                    )
+                    StatTile(
+                        value = formatSetDuration(stat.longestHoldSeconds ?: 0),
+                        label = "Longest hold"
+                    )
                 }
-                MoveTrendChart(points = trendPoints)
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatRow("Used in workouts", "${stat.usedInWorkoutsCount}")
+                    StatRow("Total sets", "${stat.totalSets}")
+                }
+            } else {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "Personal records",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatTile(
+                        value = stat.heaviestWeight?.let { formatWeight(it) } ?: "—",
+                        label = "Heaviest set"
+                    )
+                    StatTile(
+                        value = stat.bestEstimatedOneRepMax?.let { formatWeight(it) } ?: "—",
+                        label = "Est. 1RM"
+                    )
+                    StatTile(
+                        value = stat.maxLoadPerSet?.let { formatVolume(it) } ?: "—",
+                        label = "Best set volume"
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatRow("Used in workouts", "${stat.usedInWorkoutsCount}")
+                    StatRow("Total sets", "${stat.totalSets}")
+                    StatRow("Total reps", "${stat.totalReps}")
+                    if (stat.totalSets > 0) {
+                        StatRow(
+                            "Avg reps per set",
+                            String.format(Locale.US, "%.1f", stat.totalReps.toDouble() / stat.totalSets)
+                        )
+                    }
+                    StatRow("Total volume", formatVolume(stat.totalVolume))
+                }
+
+                if (stat.bodyweightEntryCount > 0) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Includes ${stat.bodyweightEntryCount} bodyweight sets (weight 0), excluded from weight-based records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (trendPoints.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        "History per set",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                        Text("Set #", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                        Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
+                    }
+                    MoveTrendChart(points = trendPoints)
+                }
             }
         }
     }

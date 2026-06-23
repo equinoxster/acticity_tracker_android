@@ -391,6 +391,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
                         WHERE ws.move_id = m.id AND we.weight > 0
                     ) AS best_e1rm
+                   ,COALESCE(m.tracking_mode, 'WEIGHT') AS tracking_mode
+                   ,COALESCE((
+                        SELECT SUM(we.duration_seconds)
+                        FROM workout_entries we
+                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id
+                    ), 0) AS total_duration
+                   ,COALESCE((
+                        SELECT MAX(we.duration_seconds)
+                        FROM workout_entries we
+                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
+                        WHERE ws.move_id = m.id
+                    ), 0) AS longest_hold
             FROM moves m
             WHERE EXISTS(
                SELECT 1
@@ -417,7 +432,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     maxLoadPerSet = maxLoad,
                     bodyweightEntryCount = cursor.getInt(8),
                     totalVolume = cursor.getDouble(9),
-                    bestEstimatedOneRepMax = if (cursor.isNull(10)) null else cursor.getDouble(10)
+                    bestEstimatedOneRepMax = if (cursor.isNull(10)) null else cursor.getDouble(10),
+                    trackingMode = try { TrackingMode.valueOf(cursor.getString(11)) } catch (_: Exception) { TrackingMode.WEIGHT },
+                    totalDurationSeconds = cursor.getInt(12),
+                    longestHoldSeconds = cursor.getInt(13)
                 )
             }
             return stats
