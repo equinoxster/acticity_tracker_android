@@ -48,9 +48,11 @@ import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveComposition
 import fi.okko.training_calculator.data.MoveSide
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
+import fi.okko.training_calculator.ui.common.formatSetDuration
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -101,6 +103,7 @@ fun HistoryScreen(
     onRequestEdit: (Long) -> Unit = {},
     onEditEntryRepsChanged: (Long, String) -> Unit = { _, _ -> },
     onEditEntryWeightChanged: (Long, String) -> Unit = { _, _ -> },
+    onEditEntryDurationChanged: (Long, String) -> Unit = { _, _ -> },
     onEditEntryToggleDelete: (Long) -> Unit = {},
     onCancelEdit: () -> Unit = {},
     onConfirmEdit: () -> Unit = {},
@@ -240,6 +243,7 @@ fun HistoryScreen(
             editStatus = uiState.editStatus,
             onRepsChanged = onEditEntryRepsChanged,
             onWeightChanged = onEditEntryWeightChanged,
+            onDurationChanged = onEditEntryDurationChanged,
             onToggleDelete = onEditEntryToggleDelete,
             onCancel = onCancelEdit,
             onConfirm = onConfirmEdit
@@ -388,7 +392,11 @@ private fun WorkoutDetailsSection(entries: List<WorkoutEntryItem>?) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "${set.reps} × ${formatSetWeight(set.weight)}",
+                                if (set.trackingMode == TrackingMode.TIME) {
+                                    formatSetDuration(set.durationSeconds)
+                                } else {
+                                    "${set.reps} × ${formatSetWeight(set.weight)}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -405,6 +413,7 @@ private fun EditWorkoutDialog(
     editStatus: String?,
     onRepsChanged: (Long, String) -> Unit,
     onWeightChanged: (Long, String) -> Unit,
+    onDurationChanged: (Long, String) -> Unit,
     onToggleDelete: (Long) -> Unit,
     onCancel: () -> Unit,
     onConfirm: () -> Unit
@@ -428,6 +437,7 @@ private fun EditWorkoutDialog(
                         entry = entry,
                         onRepsChanged = onRepsChanged,
                         onWeightChanged = onWeightChanged,
+                        onDurationChanged = onDurationChanged,
                         onToggleDelete = onToggleDelete
                     )
                 }
@@ -454,6 +464,7 @@ private fun EditWorkoutEntryRow(
     entry: EditableWorkoutEntry,
     onRepsChanged: (Long, String) -> Unit,
     onWeightChanged: (Long, String) -> Unit,
+    onDurationChanged: (Long, String) -> Unit,
     onToggleDelete: (Long) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -473,24 +484,36 @@ private fun EditWorkoutEntryRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
-                value = entry.repsInput,
-                onValueChange = { onRepsChanged(entry.entryId, it) },
-                label = { Text("Reps") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                enabled = !entry.markedForDeletion,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            OutlinedTextField(
-                value = entry.weightInput,
-                onValueChange = { onWeightChanged(entry.entryId, it) },
-                label = { Text("Weight (kg)") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                enabled = !entry.markedForDeletion,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-            )
+            if (entry.trackingMode == TrackingMode.TIME) {
+                OutlinedTextField(
+                    value = entry.durationInput,
+                    onValueChange = { onDurationChanged(entry.entryId, it) },
+                    label = { Text("Seconds") },
+                    modifier = Modifier.weight(2f),
+                    singleLine = true,
+                    enabled = !entry.markedForDeletion,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            } else {
+                OutlinedTextField(
+                    value = entry.repsInput,
+                    onValueChange = { onRepsChanged(entry.entryId, it) },
+                    label = { Text("Reps") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = !entry.markedForDeletion,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    value = entry.weightInput,
+                    onValueChange = { onWeightChanged(entry.entryId, it) },
+                    label = { Text("Weight (kg)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = !entry.markedForDeletion,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            }
             IconButton(onClick = { onToggleDelete(entry.entryId) }) {
                 if (entry.markedForDeletion) {
                     Icon(

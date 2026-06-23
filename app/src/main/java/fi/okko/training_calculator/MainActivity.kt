@@ -288,6 +288,7 @@ private fun TrainingTrackerApp() {
                     onRequestEdit = historyViewModel::requestEdit,
                     onEditEntryRepsChanged = historyViewModel::onEditEntryRepsChanged,
                     onEditEntryWeightChanged = historyViewModel::onEditEntryWeightChanged,
+                    onEditEntryDurationChanged = historyViewModel::onEditEntryDurationChanged,
                     onEditEntryToggleDelete = historyViewModel::onEditEntryToggleDelete,
                     onCancelEdit = historyViewModel::cancelEdit,
                     onConfirmEdit = historyViewModel::confirmEdit,
