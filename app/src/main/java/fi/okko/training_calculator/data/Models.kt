@@ -1,7 +1,7 @@
 package fi.okko.training_calculator.data
 
 enum class MovementHeight {
-    UPPER, LOWER
+    UPPER, LOWER, CORE
 }
 
 enum class MovementGroup {
@@ -44,6 +44,7 @@ enum class DateRange(val label: String, val daysBack: Long?) {
 data class MoveComposition(
     val upperPercentage: Double,
     val lowerPercentage: Double,
+    val corePercentage: Double,
     val legsPercentage: Double,
     val pushPercentage: Double,
     val pullPercentage: Double
