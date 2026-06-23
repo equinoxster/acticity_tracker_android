@@ -1,0 +1,12 @@
+package fi.okko.training_calculator.ui.common
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FormattersTest {
+    @Test fun formats_seconds_under_a_minute() = assertEquals("45 s", formatSetDuration(45))
+    @Test fun formats_zero() = assertEquals("0 s", formatSetDuration(0))
+    @Test fun clamps_negative_to_zero() = assertEquals("0 s", formatSetDuration(-5))
+    @Test fun formats_minutes_and_seconds() = assertEquals("1:30", formatSetDuration(90))
+    @Test fun formats_exact_minute() = assertEquals("1:00", formatSetDuration(60))
+}

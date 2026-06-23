@@ -17,3 +17,9 @@ fun formatDuration(totalSeconds: Long): String {
     val seconds = safeSeconds % 60
     return "%02d:%02d".format(minutes, seconds)
 }
+
+/** Formats a single set's duration: bare seconds under a minute (e.g. "45 s"), else m:ss. */
+fun formatSetDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    return if (safe < 60) "$safe s" else "%d:%02d".format(safe / 60, safe % 60)
+}
