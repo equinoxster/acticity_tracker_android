@@ -169,6 +169,332 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         return db.delete("regime_templates", "id = ?", arrayOf(id.toString())) > 0
     }
 
+    // ---- Active regime ----
+
+    fun getActiveRegime(): ActiveRegime? = readActiveRegime(dbHelper.readableDatabase)
+
+    fun startRegime(regimeTemplateId: Long, startDayMillis: Long): StartRegimeResult {
+        val db = dbHelper.writableDatabase
+        if (readActiveRegime(db) != null) return StartRegimeResult.AlreadyActive
+        val item = getRegimeTemplateItem(regimeTemplateId) ?: return StartRegimeResult.TemplateNotFound
+        val startDay = RegimeSchedule.startOfDay(startDayMillis)
+        return try {
+            db.transaction {
+                val activeId = db.insertOrThrow(
+                    "active_regime",
+                    null,
+                    ContentValues().apply {
+                        put("regime_template_id", regimeTemplateId)
+                        put("name", item.template.name)
+                        put("total_loops", item.template.totalLoops)
+                        put("loop_gap_days", item.template.loopGapDays)
+                        put("started_at", startDay)
+                        put("current_loop", 1)
+                        put("current_slot_index", 0)
+                        put("current_slot_due_at", startDay)
+                        put("status", RegimeStatus.ACTIVE.name)
+                    }
+                )
+                item.slots.sortedBy { it.slotIndex }.forEachIndexed { index, slot ->
+                    val name = templateName(db, slot.kind, slot.templateId) ?: "(deleted template)"
+                    db.insertOrThrow(
+                        "active_regime_slots",
+                        null,
+                        ContentValues().apply {
+                            put("active_regime_id", activeId)
+                            put("slot_index", index)
+                            put("template_kind", slot.kind.name)
+                            put("template_id", slot.templateId)
+                            put("template_name", name)
+                            put("gap_days", slot.gapDays)
+                        }
+                    )
+                }
+                StartRegimeResult.Started(activeId)
+            }
+        } catch (_: Exception) {
+            StartRegimeResult.Failed
+        }
+    }
+
+    fun endRegime() {
+        dbHelper.writableDatabase.delete("active_regime", null, null)
+    }
+
+    fun beginFulfillment(kind: RegimeSlotKind, label: String) {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        db.update(
+            "active_regime",
+            ContentValues().apply {
+                put("in_progress_kind", kind.name)
+                put("in_progress_label", label)
+                putNull("in_progress_workout_id")
+                putNull("in_progress_hiit_workout_id")
+            },
+            "id = ?",
+            arrayOf(active.id.toString())
+        )
+    }
+
+    fun recordInProgressWorkoutId(workoutId: Long) {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind != RegimeSlotKind.STRENGTH) return
+        db.update(
+            "active_regime",
+            ContentValues().apply { put("in_progress_workout_id", workoutId) },
+            "id = ?",
+            arrayOf(active.id.toString())
+        )
+    }
+
+    fun recordInProgressHiitWorkoutId(workoutId: Long) {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind != RegimeSlotKind.HIIT) return
+        db.update(
+            "active_regime",
+            ContentValues().apply { put("in_progress_hiit_workout_id", workoutId) },
+            "id = ?",
+            arrayOf(active.id.toString())
+        )
+    }
+
+    /** Returns true if the completed workout fulfilled the current slot and the regime advanced. */
+    fun onWorkoutCompleted(workoutId: Long, completedAtMillis: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return false
+        if (active.inProgressKind != RegimeSlotKind.STRENGTH || active.inProgressWorkoutId != workoutId) return false
+        return advanceFulfilled(db, active, RegimeSlotKind.STRENGTH, workoutId, null, completedAtMillis)
+    }
+
+    /** Returns true if the completed HIIT workout fulfilled the current slot and the regime advanced. */
+    fun onHiitWorkoutCompleted(workoutId: Long, completedAtMillis: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return false
+        if (active.inProgressKind != RegimeSlotKind.HIIT || active.inProgressHiitWorkoutId != workoutId) return false
+        return advanceFulfilled(db, active, RegimeSlotKind.HIIT, null, workoutId, completedAtMillis)
+    }
+
+    fun getTimeline(): RegimeTimeline? {
+        val db = dbHelper.readableDatabase
+        val active = readActiveRegime(db) ?: return null
+        val completed = getRegimeLog(db, active.id)
+        if (active.status == RegimeStatus.COMPLETED) {
+            return RegimeTimeline(active, completed, current = null, upcoming = emptyList())
+        }
+        val gaps = active.slots.sortedBy { it.slotIndex }.map { it.gapDays }
+        val projected = RegimeSchedule.project(
+            currentLoop = active.currentLoop,
+            currentSlotIndex = active.currentSlotIndex,
+            currentDueAtMillis = active.currentSlotDueAtMillis,
+            slotGapDays = gaps,
+            totalLoops = active.totalLoops,
+            loopGapDays = active.loopGapDays
+        ).map { pos ->
+            val slot = active.slots.getOrNull(pos.slotIndex)
+            ProjectedSlot(
+                loopNo = pos.loop,
+                slotIndex = pos.slotIndex,
+                kind = slot?.kind ?: RegimeSlotKind.STRENGTH,
+                templateName = slot?.templateName ?: "(unknown)",
+                templateId = slot?.templateId,
+                projectedDueAtMillis = pos.dueAtMillis
+            )
+        }
+        return RegimeTimeline(
+            activeRegime = active,
+            completed = completed,
+            current = projected.firstOrNull(),
+            upcoming = projected.drop(1)
+        )
+    }
+
+    private fun advanceFulfilled(
+        db: SQLiteDatabase,
+        active: ActiveRegime,
+        kind: RegimeSlotKind,
+        workoutId: Long?,
+        hiitWorkoutId: Long?,
+        completedAtMillis: Long
+    ): Boolean {
+        val orderedSlots = active.slots.sortedBy { it.slotIndex }
+        val label = active.inProgressLabel
+            ?: orderedSlots.getOrNull(active.currentSlotIndex)?.templateName
+            ?: "Workout"
+        val gaps = orderedSlots.map { it.gapDays }
+        return try {
+            db.transaction {
+                db.insertOrThrow(
+                    "regime_log",
+                    null,
+                    ContentValues().apply {
+                        put("active_regime_id", active.id)
+                        put("loop_no", active.currentLoop)
+                        put("slot_index", active.currentSlotIndex)
+                        put("fulfilled_kind", kind.name)
+                        if (workoutId != null) put("workout_id", workoutId) else putNull("workout_id")
+                        if (hiitWorkoutId != null) put("hiit_workout_id", hiitWorkoutId) else putNull("hiit_workout_id")
+                        put("label", label)
+                        put("completed_at", completedAtMillis)
+                    }
+                )
+                val advance = RegimeSchedule.advance(
+                    currentLoop = active.currentLoop,
+                    currentSlotIndex = active.currentSlotIndex,
+                    slotGapDays = gaps,
+                    totalLoops = active.totalLoops,
+                    loopGapDays = active.loopGapDays,
+                    completionDayMillis = completedAtMillis
+                )
+                val values = ContentValues().apply {
+                    putNull("in_progress_kind")
+                    putNull("in_progress_label")
+                    putNull("in_progress_workout_id")
+                    putNull("in_progress_hiit_workout_id")
+                }
+                when (advance) {
+                    is RegimeSchedule.Advance.Next -> {
+                        values.put("current_loop", advance.loop)
+                        values.put("current_slot_index", advance.slotIndex)
+                        values.put("current_slot_due_at", advance.dueAtMillis)
+                    }
+                    RegimeSchedule.Advance.Completed -> values.put("status", RegimeStatus.COMPLETED.name)
+                }
+                db.update("active_regime", values, "id = ?", arrayOf(active.id.toString()))
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun readActiveRegime(db: SQLiteDatabase): ActiveRegime? {
+        val base = db.rawQuery(
+            """
+            SELECT id, name, total_loops, loop_gap_days, started_at, current_loop, current_slot_index,
+                   current_slot_due_at, status, in_progress_kind, in_progress_label,
+                   in_progress_workout_id, in_progress_hiit_workout_id
+            FROM active_regime LIMIT 1
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            if (!cursor.moveToNext()) return null
+            ActiveRegimeRow(
+                id = cursor.getLong(0),
+                name = cursor.getString(1),
+                totalLoops = cursor.getInt(2),
+                loopGapDays = cursor.getInt(3),
+                startedAt = cursor.getLong(4),
+                currentLoop = cursor.getInt(5),
+                currentSlotIndex = cursor.getInt(6),
+                currentSlotDueAt = cursor.getLong(7),
+                status = RegimeStatus.valueOf(cursor.getString(8)),
+                inProgressKind = cursor.getString(9)?.let { RegimeSlotKind.valueOf(it) },
+                inProgressLabel = cursor.getString(10),
+                inProgressWorkoutId = if (cursor.isNull(11)) null else cursor.getLong(11),
+                inProgressHiitWorkoutId = if (cursor.isNull(12)) null else cursor.getLong(12)
+            )
+        }
+        val slots = db.rawQuery(
+            """
+            SELECT slot_index, template_kind, template_id, template_name, gap_days
+            FROM active_regime_slots WHERE active_regime_id = ?
+            ORDER BY slot_index ASC, id ASC
+            """.trimIndent(),
+            arrayOf(base.id.toString())
+        ).use { cursor ->
+            val list = mutableListOf<RegimeSlotView>()
+            while (cursor.moveToNext()) {
+                val kind = RegimeSlotKind.valueOf(cursor.getString(1))
+                val snapshotId = if (cursor.isNull(2)) null else cursor.getLong(2)
+                // null out the id if the referenced template no longer exists (drives "Start scheduled" disabled)
+                val liveId = snapshotId?.takeIf { templateExists(db, kind, it) }
+                list += RegimeSlotView(
+                    slotIndex = cursor.getInt(0),
+                    kind = kind,
+                    templateId = liveId,
+                    templateName = cursor.getString(3),
+                    gapDays = cursor.getInt(4)
+                )
+            }
+            list
+        }
+        return ActiveRegime(
+            id = base.id,
+            name = base.name,
+            totalLoops = base.totalLoops,
+            loopGapDays = base.loopGapDays,
+            startedAtMillis = base.startedAt,
+            currentLoop = base.currentLoop,
+            currentSlotIndex = base.currentSlotIndex,
+            currentSlotDueAtMillis = base.currentSlotDueAt,
+            status = base.status,
+            inProgressKind = base.inProgressKind,
+            inProgressLabel = base.inProgressLabel,
+            inProgressWorkoutId = base.inProgressWorkoutId,
+            inProgressHiitWorkoutId = base.inProgressHiitWorkoutId,
+            slots = slots
+        )
+    }
+
+    private fun getRegimeLog(db: SQLiteDatabase, activeRegimeId: Long): List<RegimeLogEntry> {
+        db.rawQuery(
+            """
+            SELECT id, loop_no, slot_index, fulfilled_kind, workout_id, hiit_workout_id, label, completed_at
+            FROM regime_log WHERE active_regime_id = ?
+            ORDER BY completed_at ASC, id ASC
+            """.trimIndent(),
+            arrayOf(activeRegimeId.toString())
+        ).use { cursor ->
+            val list = mutableListOf<RegimeLogEntry>()
+            while (cursor.moveToNext()) {
+                list += RegimeLogEntry(
+                    id = cursor.getLong(0),
+                    loopNo = cursor.getInt(1),
+                    slotIndex = cursor.getInt(2),
+                    fulfilledKind = RegimeSlotKind.valueOf(cursor.getString(3)),
+                    workoutId = if (cursor.isNull(4)) null else cursor.getLong(4),
+                    hiitWorkoutId = if (cursor.isNull(5)) null else cursor.getLong(5),
+                    label = cursor.getString(6),
+                    completedAtMillis = cursor.getLong(7)
+                )
+            }
+            return list
+        }
+    }
+
+    private fun templateExists(db: SQLiteDatabase, kind: RegimeSlotKind, id: Long): Boolean {
+        val table = if (kind == RegimeSlotKind.HIIT) "hiit_templates" else "workout_templates"
+        db.rawQuery("SELECT 1 FROM $table WHERE id = ?", arrayOf(id.toString())).use {
+            return it.moveToNext()
+        }
+    }
+
+    private fun templateName(db: SQLiteDatabase, kind: RegimeSlotKind, id: Long): String? {
+        val table = if (kind == RegimeSlotKind.HIIT) "hiit_templates" else "workout_templates"
+        db.rawQuery("SELECT name FROM $table WHERE id = ?", arrayOf(id.toString())).use { cursor ->
+            return if (cursor.moveToNext()) cursor.getString(0) else null
+        }
+    }
+
+    private data class ActiveRegimeRow(
+        val id: Long,
+        val name: String,
+        val totalLoops: Int,
+        val loopGapDays: Int,
+        val startedAt: Long,
+        val currentLoop: Int,
+        val currentSlotIndex: Int,
+        val currentSlotDueAt: Long,
+        val status: RegimeStatus,
+        val inProgressKind: RegimeSlotKind?,
+        val inProgressLabel: String?,
+        val inProgressWorkoutId: Long?,
+        val inProgressHiitWorkoutId: Long?
+    )
+
     private fun regimeTemplateExists(db: SQLiteDatabase, id: Long): Boolean {
         db.rawQuery("SELECT 1 FROM regime_templates WHERE id = ?", arrayOf(id.toString())).use {
             return it.moveToNext()
