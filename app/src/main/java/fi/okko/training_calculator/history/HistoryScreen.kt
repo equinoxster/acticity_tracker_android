@@ -75,6 +75,7 @@ private fun CompositionDisplay(composition: MoveComposition?) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Upper: ${String.format(Locale.US, "%.0f%%", composition.upperPercentage)}", style = MaterialTheme.typography.labelSmall)
             Text("Lower: ${String.format(Locale.US, "%.0f%%", composition.lowerPercentage)}", style = MaterialTheme.typography.labelSmall)
+            Text("Core: ${String.format(Locale.US, "%.0f%%", composition.corePercentage)}", style = MaterialTheme.typography.labelSmall)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Legs: ${String.format(Locale.US, "%.0f%%", composition.legsPercentage)}", style = MaterialTheme.typography.labelSmall)
