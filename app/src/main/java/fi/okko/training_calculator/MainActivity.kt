@@ -476,13 +476,22 @@ private val routeTitles = mapOf(
     Route.SETTINGS to "Settings"
 )
 
-private fun NavHostController.navigateTopLevel(route: String) {
+internal fun NavHostController.navigateTopLevel(route: String) {
+    val startDestination = graph.findStartDestination()
+    // When the tapped tab IS the start destination, popUpTo(start, inclusive = false)
+    // leaves the existing start entry on the stack and launchSingleTop reuses it, which
+    // fails to bring that tab to the foreground (so e.g. the Regime tab appears dead once
+    // Regime is the start destination). Pop the start entry inclusively in that case so a
+    // fresh entry is created and shown. Every other tab keeps the standard save/restore
+    // multi-back-stack behaviour.
+    val targetIsStart = route == startDestination.route
     navigate(route) {
-        popUpTo(graph.findStartDestination().id) {
-            saveState = true
+        popUpTo(startDestination.id) {
+            inclusive = targetIsStart
+            saveState = !targetIsStart
         }
         launchSingleTop = true
-        restoreState = true
+        restoreState = !targetIsStart
     }
 }
 
