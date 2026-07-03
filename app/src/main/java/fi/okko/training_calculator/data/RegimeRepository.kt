@@ -175,11 +175,15 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
 
     fun startRegime(regimeTemplateId: Long, startDayMillis: Long): StartRegimeResult {
         val db = dbHelper.writableDatabase
-        if (readActiveRegime(db) != null) return StartRegimeResult.AlreadyActive
+        // Only a genuinely in-progress regime blocks starting; a terminal (COMPLETED) row is
+        // cleared below so "Start new" works from the completed-regime screen.
+        val existing = readActiveRegime(db)
+        if (existing != null && existing.status == RegimeStatus.ACTIVE) return StartRegimeResult.AlreadyActive
         val item = getRegimeTemplateItem(regimeTemplateId) ?: return StartRegimeResult.TemplateNotFound
         val startDay = RegimeSchedule.startOfDay(startDayMillis)
         return try {
             db.transaction {
+                if (existing != null) clearActiveRegime(db)
                 val activeId = db.insertOrThrow(
                     "active_regime",
                     null,
@@ -218,7 +222,12 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     fun endRegime() {
-        dbHelper.writableDatabase.delete("active_regime", null, null)
+        clearActiveRegime(dbHelper.writableDatabase)
+    }
+
+    /** Removes the active-regime row; slots and log rows follow via ON DELETE CASCADE. */
+    private fun clearActiveRegime(db: SQLiteDatabase) {
+        db.delete("active_regime", null, null)
     }
 
     fun beginFulfillment(kind: RegimeSlotKind, label: String) {
