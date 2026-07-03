@@ -375,7 +375,9 @@ class SmbSyncService(
                 .removePrefix("training_tracker_backup_")
                 .removeSuffix(".xml")
 
-            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.getDefault()).apply {
+            // Locale.US keeps filenames ASCII so they always match BACKUP_FILE_REGEX,
+            // regardless of the device locale's digit script.
+            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.US).apply {
                 isLenient = false
             }
             return try {
@@ -410,7 +412,7 @@ class SmbSyncService(
         }
 
         fun buildBackupFileName(timeMillis: Long): String {
-            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.getDefault())
+            val formatter = SimpleDateFormat(BACKUP_TIMESTAMP_PATTERN, Locale.US)
             val suffix = formatter.format(Date(timeMillis))
             return "training_tracker_backup_${suffix}.xml"
         }
