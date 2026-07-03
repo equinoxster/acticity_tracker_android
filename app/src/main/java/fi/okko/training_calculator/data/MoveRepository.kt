@@ -1,7 +1,9 @@
 package fi.okko.training_calculator.data
 
 import android.content.ContentValues
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 
 class MoveRepository(private val dbHelper: TrainingDbHelper) {
 
@@ -98,6 +100,9 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
         return try {
             db.beginTransaction()
+            if (isNameTakenByOtherMove(db, normalized, moveId)) {
+                return MoveSaveResult.DuplicateName
+            }
             val values = ContentValues().apply {
                 put("name", normalized)
                 put("movement_height", movementHeight.name)
@@ -112,10 +117,21 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             }
             db.setTransactionSuccessful()
             MoveSaveResult.Saved
-        } catch (_: Exception) {
+        } catch (_: SQLiteConstraintException) {
+            // The only realistic constraint inside this transaction is the unique name
+            // index (the history-split inserts copy rows read within the same transaction).
             MoveSaveResult.DuplicateName
         } finally {
             if (db.inTransaction()) db.endTransaction()
+        }
+    }
+
+    private fun isNameTakenByOtherMove(db: SQLiteDatabase, name: String, moveId: Long): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM moves WHERE name = ? COLLATE NOCASE AND id != ?)",
+            arrayOf(name, moveId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
         }
     }
 
@@ -147,15 +163,15 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
 
     /**
      * For every BOTH entry of this move, relabel it LEFT and insert a matching RIGHT
-     * sibling (same set_no/reps/weight/performed_at). L and R share set_no so the set
+     * sibling (same set_no/reps/weight/performed_at/duration_seconds). L and R share set_no so the set
      * count is unchanged; volume/reps for this move's history now reflect both sides.
      */
     private fun splitBothEntriesIntoSides(db: SQLiteDatabase, moveId: Long) {
-        data class Row(val id: Long, val setId: Long, val setNo: Int, val reps: Int, val weight: Double, val performedAt: Long)
+        data class Row(val id: Long, val setId: Long, val setNo: Int, val reps: Int, val weight: Double, val performedAt: Long, val durationSeconds: Int)
         val rows = mutableListOf<Row>()
         db.rawQuery(
             """
-            SELECT we.id, we.workout_set_id, we.set_no, we.reps, we.weight, we.performed_at
+            SELECT we.id, we.workout_set_id, we.set_no, we.reps, we.weight, we.performed_at, we.duration_seconds
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             WHERE ws.move_id = ? AND we.side = 'BOTH'
@@ -163,7 +179,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(moveId.toString())
         ).use { c ->
             while (c.moveToNext()) {
-                rows += Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getInt(3), c.getDouble(4), c.getLong(5))
+                rows += Row(c.getLong(0), c.getLong(1), c.getInt(2), c.getInt(3), c.getDouble(4), c.getLong(5), c.getInt(6))
             }
         }
         rows.forEach { r ->
@@ -180,6 +196,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("weight", r.weight)
                 put("performed_at", r.performedAt)
                 put("side", MoveSide.RIGHT.name)
+                put("duration_seconds", r.durationSeconds)
             })
         }
     }
@@ -194,11 +211,19 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteMoveIfUnused(moveId: Long): MoveDeleteResult {
         val db = dbHelper.writableDatabase
-        if (isMoveReferencedAnywhere(db, moveId)) {
-            return MoveDeleteResult.UsedCannotDelete
+        return try {
+            db.transaction {
+                if (isMoveReferencedAnywhere(this, moveId)) {
+                    return@transaction MoveDeleteResult.UsedCannotDelete
+                }
+                val deleted = delete("moves", "id = ?", arrayOf(moveId.toString()))
+                if (deleted > 0) MoveDeleteResult.Deleted else MoveDeleteResult.NotFound
+            }
+        } catch (_: SQLiteConstraintException) {
+            // A reference inserted concurrently (e.g. background REST pull) tripped an
+            // ON DELETE RESTRICT foreign key.
+            MoveDeleteResult.UsedCannotDelete
         }
-        val deleted = db.delete("moves", "id = ?", arrayOf(moveId.toString()))
-        return if (deleted > 0) MoveDeleteResult.Deleted else MoveDeleteResult.NotFound
     }
 
     fun getMoveIdByName(name: String): Long? {
