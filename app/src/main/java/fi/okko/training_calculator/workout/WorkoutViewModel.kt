@@ -146,9 +146,33 @@ class WorkoutViewModel(
     private var hiitPhaseIndex: Int = 0
 
     init {
+        recoverOpenWorkout()
         refreshMoves()
         refreshTemplates()
         refreshHiitTemplates()
+    }
+
+    /**
+     * The active workout id lives only in this ViewModel, so process death mid-workout
+     * used to orphan the row (ended_at NULL) and its logged sets forever — history and
+     * stats filter on ended_at IS NOT NULL. Re-adopt a recently interrupted workout on
+     * startup; the repository finalizes or discards anything older.
+     */
+    private fun recoverOpenWorkout() {
+        viewModelScope.launch {
+            val open = withContext(Dispatchers.IO) { workoutRepository.recoverOpenWorkouts() }
+            if (open != null && !uiState.isAnyWorkoutActive) {
+                uiState = uiState.copy(
+                    selectedWorkoutMode = WorkoutMode.STANDARD,
+                    activeWorkoutId = open.workoutId,
+                    workoutStartMillis = open.startedAtMillis,
+                    inlineError = "Resumed a workout interrupted by an app restart.",
+                    nowMillis = System.currentTimeMillis()
+                )
+                refreshEntries()
+                startTimer()
+            }
+        }
     }
 
     data class HiitPhasePlan(
