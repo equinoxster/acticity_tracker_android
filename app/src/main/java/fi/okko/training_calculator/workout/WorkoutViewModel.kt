@@ -23,6 +23,7 @@ import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.sync.RestApiSyncService
+import fi.okko.training_calculator.ui.common.parseDecimalInput
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -628,7 +629,7 @@ class WorkoutViewModel(
                 }
             } else {
                 val reps = entry.repsInput.toIntOrNull()
-                val weight = entry.weightInput.toDoubleOrNull()
+                val weight = parseDecimalInput(entry.weightInput)
                 if (reps == null || reps <= 0 || weight == null || weight < 0) {
                     null
                 } else {
@@ -1049,7 +1050,7 @@ class WorkoutViewModel(
             }
             else -> {
                 val r = uiState.repsInput.toIntOrNull()
-                val w = uiState.weightInput.toDoubleOrNull()
+                val w = parseDecimalInput(uiState.weightInput)
                 if (r == null || r <= 0) {
                     uiState = uiState.copy(inlineError = "Reps must be a positive number.")
                     return

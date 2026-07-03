@@ -13,6 +13,7 @@ import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
+import fi.okko.training_calculator.ui.common.parseDecimalInput
 import fi.okko.training_calculator.ui.common.suggestedWorkoutTemplateName
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -298,7 +299,7 @@ class HistoryViewModel(
                 }
             } else {
                 val reps = draft.repsInput.toIntOrNull()
-                val weight = draft.weightInput.toDoubleOrNull()
+                val weight = parseDecimalInput(draft.weightInput)
                 if (reps == null || reps <= 0) {
                     uiState = uiState.copy(
                         editStatus = "${draft.moveName} set #${draft.setNo}: reps must be a positive number."
@@ -330,7 +331,7 @@ class HistoryViewModel(
                         repository.updateWorkoutEntry(
                             entryId = draft.entryId,
                             reps = draft.repsInput.toIntOrNull() ?: return@forEach,
-                            weight = draft.weightInput.toDoubleOrNull() ?: return@forEach
+                            weight = parseDecimalInput(draft.weightInput) ?: return@forEach
                         )
                     }
                 }
