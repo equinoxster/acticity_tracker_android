@@ -254,6 +254,20 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         return true
     }
 
+    /**
+     * Startup reconciliation: an armed fulfillment whose bound workout is not open belongs
+     * to a session that died — process death between arming and starting, or an interrupted
+     * workout that recovery finalized. Left armed, the next manual workout of the matching
+     * kind would be captured into the slot. Callers run this before any launch in the
+     * current process, so an unbound armed state seen here is always stale.
+     */
+    fun reconcileInProgressFulfillment() {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind == null || isBoundWorkoutOpen(db, active)) return
+        cancelInProgressFulfillment()
+    }
+
     private fun isBoundWorkoutOpen(db: SQLiteDatabase, active: ActiveRegime): Boolean {
         val (table, boundId) = when {
             active.inProgressWorkoutId != null -> "workouts" to active.inProgressWorkoutId

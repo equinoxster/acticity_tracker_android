@@ -66,6 +66,14 @@ class RegimeViewModel(
     var uiState by mutableStateOf(RegimeUiState())
         private set
 
+    init {
+        // Once per process, before any launch can arm this session: drop an armed
+        // fulfillment orphaned by process death so it cannot capture the next workout.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.reconcileInProgressFulfillment() }
+        }
+    }
+
     fun refresh() {
         viewModelScope.launch {
             val timeline = withContext(Dispatchers.IO) { regimeRepository.getTimeline() }
