@@ -176,12 +176,20 @@ class RegimeViewModel(
 
     private fun launchFulfillment(kind: RegimeSlotKind, templateId: Long?, label: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
-            uiState = uiState.copy(
-                pendingLaunch = RegimeLaunchRequest(kind, templateId),
-                launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
-                isSubstitutePickerOpen = false
-            )
+            val armed = withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
+            uiState = if (armed) {
+                uiState.copy(
+                    pendingLaunch = RegimeLaunchRequest(kind, templateId),
+                    launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
+                    isSubstitutePickerOpen = false
+                )
+            } else {
+                // The slot workout is already running; re-arming would sever its binding.
+                uiState.copy(
+                    message = "Finish or discard the active workout first.",
+                    isSubstitutePickerOpen = false
+                )
+            }
         }
     }
 

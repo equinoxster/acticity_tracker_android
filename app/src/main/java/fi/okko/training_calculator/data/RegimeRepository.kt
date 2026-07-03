@@ -230,9 +230,16 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         db.delete("active_regime", null, null)
     }
 
-    fun beginFulfillment(kind: RegimeSlotKind, label: String) {
+    /**
+     * Arms the current slot for fulfillment. Returns false without touching anything when
+     * the armed state is already bound to a workout that is still open: re-arming nulls the
+     * binding, so a stray second Start tap would sever the in-progress slot workout from
+     * its slot and completing it would no longer advance the regime.
+     */
+    fun beginFulfillment(kind: RegimeSlotKind, label: String): Boolean {
         val db = dbHelper.writableDatabase
-        val active = readActiveRegime(db) ?: return
+        val active = readActiveRegime(db) ?: return false
+        if (active.inProgressKind != null && isBoundWorkoutOpen(db, active)) return false
         db.update(
             "active_regime",
             ContentValues().apply {
@@ -244,6 +251,21 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             "id = ?",
             arrayOf(active.id.toString())
         )
+        return true
+    }
+
+    private fun isBoundWorkoutOpen(db: SQLiteDatabase, active: ActiveRegime): Boolean {
+        val (table, boundId) = when {
+            active.inProgressWorkoutId != null -> "workouts" to active.inProgressWorkoutId
+            active.inProgressHiitWorkoutId != null -> "hiit_workouts" to active.inProgressHiitWorkoutId
+            else -> return false
+        }
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM $table WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(boundId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
     }
 
     /**

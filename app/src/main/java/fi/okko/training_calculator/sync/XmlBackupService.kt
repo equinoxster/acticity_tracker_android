@@ -297,12 +297,14 @@ class XmlBackupService(context: Context) {
                 converted.put("current_slot_index", values.getAsString("current_slot_index")?.toIntOrNull() ?: 0)
                 converted.put("current_slot_due_at", values.getAsString("current_slot_due_at")?.toLongOrNull() ?: 0L)
                 converted.put("status", values.getAsString("status") ?: "ACTIVE")
-                // Nullable enum/text columns: export writes NULL as "" — restore NULL so
-                // RegimeSlotKind.valueOf() is never fed an empty string on read.
-                converted.put("in_progress_kind", values.getAsString("in_progress_kind")?.takeIf { it.isNotEmpty() })
-                converted.put("in_progress_label", values.getAsString("in_progress_label")?.takeIf { it.isNotEmpty() })
-                converted.put("in_progress_workout_id", values.getAsString("in_progress_workout_id")?.toLongOrNull())
-                converted.put("in_progress_hiit_workout_id", values.getAsString("in_progress_hiit_workout_id")?.toLongOrNull())
+                // The armed in-progress fulfillment is transient session state: the session
+                // that armed it cannot survive a restore, and an imported armed binding
+                // would attach itself to whatever workout the user starts next and silently
+                // advance the regime. Always restore it cleared.
+                converted.putNull("in_progress_kind")
+                converted.putNull("in_progress_label")
+                converted.putNull("in_progress_workout_id")
+                converted.putNull("in_progress_hiit_workout_id")
             }
 
             "active_regime_slots" -> {

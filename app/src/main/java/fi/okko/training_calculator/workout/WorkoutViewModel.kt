@@ -1283,7 +1283,9 @@ class WorkoutViewModel(
                 hiitCurrentRoundIndex = null,
                 hiitPhaseRemainingSeconds = 0,
                 hiitTotalRemainingSeconds = 0,
-                inlineError = "The active workout was removed by the data reset/import."
+                // The idle HIIT view renders hiitSessionMessage, not inlineError.
+                inlineError = if (workoutId != null) "The active workout was removed by the data reset/import." else uiState.inlineError,
+                hiitSessionMessage = if (hiitWorkoutId != null) "The active HIIT workout was removed by the data reset/import." else uiState.hiitSessionMessage
             )
         }
     }
