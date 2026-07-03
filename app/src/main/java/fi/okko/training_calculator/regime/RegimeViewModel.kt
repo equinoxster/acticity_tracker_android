@@ -208,6 +208,19 @@ class RegimeViewModel(
         }
     }
 
+    /**
+     * Called when a launch request could not start a workout (one is already active, e.g.
+     * a recovered interrupted session). The fulfillment armed by launchFulfillment must be
+     * cancelled, or a later unrelated workout would silently fulfill and advance the slot.
+     */
+    fun onLaunchBlocked() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.cancelInProgressFulfillment() }
+            uiState = uiState.copy(message = "Finish or discard the active workout first.")
+            refresh()
+        }
+    }
+
     fun onWorkoutDiscarded() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { regimeRepository.cancelInProgressFulfillment() }

@@ -103,6 +103,28 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         db.update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
     }
 
+    /** True while the workout row exists and has not been ended. */
+    fun isWorkoutOpen(workoutId: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM workouts WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    /** True while the HIIT workout row exists and has not been ended. */
+    fun isHiitWorkoutOpen(workoutId: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM hiit_workouts WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
     fun endWorkout(workoutId: Long) {
         val db = dbHelper.writableDatabase
         val startedAt = getWorkoutStart(db, workoutId) ?: return

@@ -1241,6 +1241,53 @@ class WorkoutViewModel(
         uiState = uiState.copy(hasPendingDiscardNotice = false)
     }
 
+    /**
+     * After an external data change (local reset, XML/SMB import) the active session's row
+     * may be gone — or replaced by imported history under the same id. Logging into it would
+     * crash on the workouts FK or append sets to a restored historical workout, so drop the
+     * in-memory session when its open row no longer exists. Safe to call anytime: it only
+     * acts when the database disagrees with the in-memory state.
+     */
+    fun validateActiveWorkout() {
+        val workoutId = uiState.activeWorkoutId
+        val hiitWorkoutId = uiState.activeHiitWorkoutId
+        if (workoutId == null && hiitWorkoutId == null) return
+        viewModelScope.launch {
+            val stillOpen = withContext(Dispatchers.IO) {
+                if (workoutId != null) workoutRepository.isWorkoutOpen(workoutId)
+                else workoutRepository.isHiitWorkoutOpen(hiitWorkoutId!!)
+            }
+            if (stillOpen) return@launch
+            stopTimer()
+            hiitPhasePlans = emptyList()
+            hiitPhaseIndex = 0
+            uiState = uiState.copy(
+                activeWorkoutId = null,
+                workoutStartMillis = null,
+                selectedMoveId = null,
+                repsInput = "",
+                weightInput = "",
+                durationInput = "",
+                entries = emptyList(),
+                copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
+                remainingTemplateEntries = emptyList(),
+                moveOverloadHint = null,
+                activeHiitWorkoutId = null,
+                activeHiitTemplateId = null,
+                activeHiitWorkoutStartMillis = null,
+                activeHiitTemplateName = "",
+                hiitCurrentPhaseType = null,
+                hiitCurrentMoveName = null,
+                hiitNextMoveName = null,
+                hiitCurrentRoundIndex = null,
+                hiitPhaseRemainingSeconds = 0,
+                hiitTotalRemainingSeconds = 0,
+                inlineError = "The active workout was removed by the data reset/import."
+            )
+        }
+    }
+
     private fun endHiitWorkout() {
         val workoutId = uiState.activeHiitWorkoutId ?: return
         val templateId = uiState.activeHiitTemplateId ?: return

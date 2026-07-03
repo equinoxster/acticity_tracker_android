@@ -147,13 +147,20 @@ private fun TrainingTrackerApp() {
         val launch = regimeViewModel.uiState.pendingLaunch
         if (launch != null) {
             regimeViewModel.consumeLaunchRequest()
-            when {
-                launch.kind == RegimeSlotKind.HIIT && launch.templateId != null ->
-                    workoutViewModel.startHiitWorkoutFromTemplate(launch.templateId)
-                launch.templateId != null -> workoutViewModel.startWorkoutFromTemplate(launch.templateId)
-                else -> workoutViewModel.startWorkout()
+            if (workoutViewModel.uiState.isAnyWorkoutActive) {
+                // The start would be refused (e.g. a recovered interrupted workout is
+                // active); cancel the already-armed fulfillment so it cannot bind to a
+                // later unrelated workout.
+                regimeViewModel.onLaunchBlocked()
+            } else {
+                when {
+                    launch.kind == RegimeSlotKind.HIIT && launch.templateId != null ->
+                        workoutViewModel.startHiitWorkoutFromTemplate(launch.templateId)
+                    launch.templateId != null -> workoutViewModel.startWorkoutFromTemplate(launch.templateId)
+                    else -> workoutViewModel.startWorkout()
+                }
+                navController.navigate(Route.WORKOUT)
             }
-            navController.navigate(Route.WORKOUT)
         }
     }
 
@@ -183,6 +190,9 @@ private fun TrainingTrackerApp() {
 
     LaunchedEffect(settingsViewModel.uiState.dataReloadVersion) {
         if (settingsViewModel.uiState.dataReloadVersion > 0) {
+            // A reset/import may have deleted or replaced the active workout's row;
+            // drop the in-memory session before anything can log into it.
+            workoutViewModel.validateActiveWorkout()
             movesViewModel.refreshMoves()
             workoutViewModel.refreshMoves()
             workoutViewModel.refreshEntries()
