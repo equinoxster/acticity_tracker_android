@@ -63,25 +63,63 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     var uiState by mutableStateOf(
+        // Placeholder until init loads persisted settings off the main thread.
+        // hasMoves = true keeps "Insert default moves" disabled rather than
+        // flashing enabled before the real count arrives.
         SettingsUiState(
-            smbUsername = syncSettingsStore.getSmbUsername(),
-            smbHost = syncSettingsStore.getSmbHost(),
-            smbFolderName = syncSettingsStore.getSmbFolderName(),
-            smbPassword = syncSettingsStore.getSmbPassword(),
-            lastSuccessfulSyncAt = syncSettingsStore.getLastSuccessfulSyncAt(),
+            smbHost = SmbSyncService.DEFAULT_SMB_HOST,
             syncTargetUrl = SmbSyncService.buildSmbUrl(
-                username = syncSettingsStore.getSmbUsername(),
-                host = syncSettingsStore.getSmbHost(),
-                folderName = syncSettingsStore.getSmbFolderName()
+                username = "",
+                host = SmbSyncService.DEFAULT_SMB_HOST,
+                folderName = ""
             ),
-            hasMoves = moveRepository.getMoveCount() > 0,
-            restApiUrl = syncSettingsStore.getRestApiUrl(),
-            restApiKey = syncSettingsStore.getRestApiKey(),
-            restWorkoutPostPath = syncSettingsStore.getRestWorkoutPostPath(),
-            lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt()
+            hasMoves = true,
+            restWorkoutPostPath = SyncSettingsStore.DEFAULT_REST_WORKOUT_POST_PATH
         )
     )
         private set
+
+    init {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val username = syncSettingsStore.getSmbUsername()
+                val host = syncSettingsStore.getSmbHost()
+                val folderName = syncSettingsStore.getSmbFolderName()
+                SettingsUiState(
+                    smbUsername = username,
+                    smbHost = host,
+                    smbFolderName = folderName,
+                    smbPassword = syncSettingsStore.getSmbPassword(),
+                    lastSuccessfulSyncAt = syncSettingsStore.getLastSuccessfulSyncAt(),
+                    syncTargetUrl = SmbSyncService.buildSmbUrl(
+                        username = username,
+                        host = host,
+                        folderName = folderName
+                    ),
+                    hasMoves = moveRepository.getMoveCount() > 0,
+                    restApiUrl = syncSettingsStore.getRestApiUrl(),
+                    restApiKey = syncSettingsStore.getRestApiKey(),
+                    restWorkoutPostPath = syncSettingsStore.getRestWorkoutPostPath(),
+                    lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt()
+                )
+            }
+            // copy() so any state produced meanwhile (isBusy, statusMessage, …)
+            // is preserved instead of clobbered by a whole-state replacement.
+            uiState = uiState.copy(
+                smbUsername = loaded.smbUsername,
+                smbHost = loaded.smbHost,
+                smbFolderName = loaded.smbFolderName,
+                smbPassword = loaded.smbPassword,
+                lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
+                syncTargetUrl = loaded.syncTargetUrl,
+                hasMoves = loaded.hasMoves,
+                restApiUrl = loaded.restApiUrl,
+                restApiKey = loaded.restApiKey,
+                restWorkoutPostPath = loaded.restWorkoutPostPath,
+                lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
+            )
+        }
+    }
 
     fun onSmbUsernameChanged(username: String) {
         syncSettingsStore.setSmbUsername(username)
