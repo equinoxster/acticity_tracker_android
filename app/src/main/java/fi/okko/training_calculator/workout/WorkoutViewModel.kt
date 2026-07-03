@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.workout
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -1324,11 +1325,27 @@ class WorkoutViewModel(
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
+            // Anchor HIIT ticking to the monotonic clock: every delay(1000) takes a little
+            // over a second (and stops entirely while the process is cached or Doze-throttled),
+            // so counting one second per iteration drifts. Ticking by the whole seconds that
+            // actually elapsed keeps phase timing and recorded durations honest, and catches
+            // up after the process is unfrozen.
+            var hiitTickAnchor = SystemClock.elapsedRealtime()
             while (uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null) {
                 uiState = uiState.copy(nowMillis = System.currentTimeMillis())
                 delay(1000)
                 if (uiState.activeHiitWorkoutId != null) {
-                    tickHiitSession()
+                    val ticks = HiitTimer.elapsedWholeSeconds(hiitTickAnchor, SystemClock.elapsedRealtime())
+                    hiitTickAnchor += ticks * 1000L
+                    var remainingTicks = ticks
+                    // The synchronous index/plans guard stops a catch-up burst at the end of
+                    // the session; the finalize path clears its state in a coroutine, so
+                    // relying on uiState alone could complete the workout twice.
+                    while (remainingTicks-- > 0 && hiitPhasePlans.isNotEmpty() && hiitPhaseIndex < hiitPhasePlans.size) {
+                        tickHiitSession()
+                    }
+                } else {
+                    hiitTickAnchor = SystemClock.elapsedRealtime()
                 }
             }
         }
