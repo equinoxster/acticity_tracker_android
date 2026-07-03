@@ -9,7 +9,10 @@ import fi.okko.training_calculator.sync.SmbSyncService
 class SyncSettingsStore(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences = createPreferences(appContext)
+
+    // Lazy so Keystore/prefs disk IO happens on first read (off the composition
+    // path), not when MainActivity builds the object graph.
+    private val prefs: SharedPreferences by lazy { createPreferences(appContext) }
 
     fun getSmbUsername(): String = prefs.getString(KEY_SMB_USERNAME, "") ?: ""
 
@@ -95,21 +98,60 @@ class SyncSettingsStore(context: Context) {
     }
 
     private fun createPreferences(context: Context): SharedPreferences {
-        return runCatching {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
-            EncryptedSharedPreferences.create(
-                context,
-                ENCRYPTED_PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }.getOrElse {
+        val encrypted = runCatching { createEncryptedPreferences(context) }
+            .recoverCatching {
+                // The common permanent failure is a corrupted keyset inside the
+                // encrypted prefs file (e.g. after a backup restore). Its values
+                // are unreadable anyway, so delete the file and retry with a
+                // fresh keyset instead of silently switching to plaintext.
+                context.deleteSharedPreferences(ENCRYPTED_PREFS_NAME)
+                createEncryptedPreferences(context)
+            }
+            .getOrNull()
             // Fallback keeps the app usable on devices where encrypted prefs cannot initialize.
-            context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
+            ?: return context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
+        migrateFallbackInto(encrypted, context)
+        return encrypted
+    }
+
+    private fun createEncryptedPreferences(context: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+
+        return EncryptedSharedPreferences.create(
+            context,
+            ENCRYPTED_PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    /**
+     * Moves any values written to the plaintext fallback (during a session where
+     * encrypted init failed) into the encrypted store, then wipes the fallback so
+     * no plaintext credentials linger on disk. Fallback values win: they were
+     * entered while the encrypted store was unreadable, so they are the freshest.
+     */
+    private fun migrateFallbackInto(encrypted: SharedPreferences, context: Context) {
+        val fallback = context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
+        val entries = fallback.all
+        if (entries.isEmpty()) return
+        val editor = encrypted.edit()
+        for ((key, value) in entries) {
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Long -> editor.putLong(key, value)
+                is Int -> editor.putInt(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Float -> editor.putFloat(key, value)
+            }
+        }
+        // commit() (not apply()) so the plaintext copy is only cleared once the
+        // encrypted values are safely persisted.
+        if (editor.commit()) {
+            fallback.edit().clear().commit()
         }
     }
 
