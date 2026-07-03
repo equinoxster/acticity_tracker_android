@@ -268,6 +268,64 @@ class XmlBackupService(context: Context) {
                 converted.put("move_id", values.getAsString("move_id")?.toLongOrNull())
                 converted.put("duration_seconds", values.getAsString("duration_seconds")?.toIntOrNull() ?: 0)
             }
+
+            "regime_templates" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("name", values.getAsString("name") ?: "")
+                converted.put("total_loops", values.getAsString("total_loops")?.toIntOrNull() ?: 0)
+                converted.put("loop_gap_days", values.getAsString("loop_gap_days")?.toIntOrNull() ?: 0)
+                converted.put("created_at", values.getAsString("created_at")?.toLongOrNull() ?: 0L)
+            }
+
+            "regime_template_slots" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("regime_template_id", values.getAsString("regime_template_id")?.toLongOrNull() ?: 0L)
+                converted.put("slot_index", values.getAsString("slot_index")?.toIntOrNull() ?: 0)
+                converted.put("template_kind", values.getAsString("template_kind") ?: "STRENGTH")
+                converted.put("template_id", values.getAsString("template_id")?.toLongOrNull() ?: 0L)
+                converted.put("gap_days", values.getAsString("gap_days")?.toIntOrNull() ?: 0)
+            }
+
+            "active_regime" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("regime_template_id", values.getAsString("regime_template_id")?.toLongOrNull())
+                converted.put("name", values.getAsString("name") ?: "")
+                converted.put("total_loops", values.getAsString("total_loops")?.toIntOrNull() ?: 0)
+                converted.put("loop_gap_days", values.getAsString("loop_gap_days")?.toIntOrNull() ?: 0)
+                converted.put("started_at", values.getAsString("started_at")?.toLongOrNull() ?: 0L)
+                converted.put("current_loop", values.getAsString("current_loop")?.toIntOrNull() ?: 0)
+                converted.put("current_slot_index", values.getAsString("current_slot_index")?.toIntOrNull() ?: 0)
+                converted.put("current_slot_due_at", values.getAsString("current_slot_due_at")?.toLongOrNull() ?: 0L)
+                converted.put("status", values.getAsString("status") ?: "ACTIVE")
+                // Nullable enum/text columns: export writes NULL as "" — restore NULL so
+                // RegimeSlotKind.valueOf() is never fed an empty string on read.
+                converted.put("in_progress_kind", values.getAsString("in_progress_kind")?.takeIf { it.isNotEmpty() })
+                converted.put("in_progress_label", values.getAsString("in_progress_label")?.takeIf { it.isNotEmpty() })
+                converted.put("in_progress_workout_id", values.getAsString("in_progress_workout_id")?.toLongOrNull())
+                converted.put("in_progress_hiit_workout_id", values.getAsString("in_progress_hiit_workout_id")?.toLongOrNull())
+            }
+
+            "active_regime_slots" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("active_regime_id", values.getAsString("active_regime_id")?.toLongOrNull() ?: 0L)
+                converted.put("slot_index", values.getAsString("slot_index")?.toIntOrNull() ?: 0)
+                converted.put("template_kind", values.getAsString("template_kind") ?: "STRENGTH")
+                converted.put("template_id", values.getAsString("template_id")?.toLongOrNull())
+                converted.put("template_name", values.getAsString("template_name") ?: "")
+                converted.put("gap_days", values.getAsString("gap_days")?.toIntOrNull() ?: 0)
+            }
+
+            "regime_log" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("active_regime_id", values.getAsString("active_regime_id")?.toLongOrNull() ?: 0L)
+                converted.put("loop_no", values.getAsString("loop_no")?.toIntOrNull() ?: 0)
+                converted.put("slot_index", values.getAsString("slot_index")?.toIntOrNull() ?: 0)
+                converted.put("fulfilled_kind", values.getAsString("fulfilled_kind") ?: "STRENGTH")
+                converted.put("workout_id", values.getAsString("workout_id")?.toLongOrNull())
+                converted.put("hiit_workout_id", values.getAsString("hiit_workout_id")?.toLongOrNull())
+                converted.put("label", values.getAsString("label") ?: "")
+                converted.put("completed_at", values.getAsString("completed_at")?.toLongOrNull() ?: 0L)
+            }
         }
         return converted
     }
@@ -283,10 +341,21 @@ class XmlBackupService(context: Context) {
             "hiit_templates",
             "hiit_template_rounds",
             "hiit_workouts",
-            "hiit_workout_phases"
+            "hiit_workout_phases",
+            "regime_templates",
+            "regime_template_slots",
+            "active_regime",
+            "active_regime_slots",
+            "regime_log"
         )
 
+        // Regime tables first: they reference workouts/templates (soft refs) and each other.
         private val TABLES_DELETE_ORDER = listOf(
+            "regime_log",
+            "active_regime_slots",
+            "active_regime",
+            "regime_template_slots",
+            "regime_templates",
             "workout_entries",
             "workout_sets",
             "workouts",
@@ -309,7 +378,12 @@ class XmlBackupService(context: Context) {
             "hiit_workout_phases",
             "workouts",
             "workout_sets",
-            "workout_entries"
+            "workout_entries",
+            "regime_templates",
+            "regime_template_slots",
+            "active_regime",
+            "active_regime_slots",
+            "regime_log"
         )
     }
 }
