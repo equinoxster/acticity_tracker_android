@@ -107,32 +107,25 @@ class MovesViewModel(
         )
     }
 
+    /** Editor fields reset to create-new defaults; caller decides editor visibility. */
+    private fun clearedEditorState(isEditorVisible: Boolean): MovesUiState = uiState.copy(
+        editingMoveId = null,
+        inputName = "",
+        inputWeightNote = "",
+        isEditorVisible = isEditorVisible,
+        selectedHeight = MovementHeight.LOWER,
+        selectedGroup = MovementGroup.LEGS,
+        selectedLaterality = Laterality.BILATERAL,
+        selectedTrackingMode = TrackingMode.WEIGHT,
+        inlineError = null
+    )
+
     fun showCreateEditor() {
-        uiState = uiState.copy(
-            editingMoveId = null,
-            inputName = "",
-            inputWeightNote = "",
-            isEditorVisible = true,
-            selectedHeight = MovementHeight.LOWER,
-            selectedGroup = MovementGroup.LEGS,
-            selectedLaterality = Laterality.BILATERAL,
-            selectedTrackingMode = TrackingMode.WEIGHT,
-            inlineError = null
-        )
+        uiState = clearedEditorState(isEditorVisible = true)
     }
 
     fun cancelEditing() {
-        uiState = uiState.copy(
-            editingMoveId = null,
-            inputName = "",
-            inputWeightNote = "",
-            isEditorVisible = false,
-            selectedHeight = MovementHeight.LOWER,
-            selectedGroup = MovementGroup.LEGS,
-            selectedLaterality = Laterality.BILATERAL,
-            selectedTrackingMode = TrackingMode.WEIGHT,
-            inlineError = null
-        )
+        uiState = clearedEditorState(isEditorVisible = false)
     }
 
     fun saveMove() {
@@ -178,17 +171,7 @@ class MovesViewModel(
             }
 
             uiState = when (result) {
-                MoveSaveResult.Saved -> uiState.copy(
-                    inputName = "",
-                    inputWeightNote = "",
-                    editingMoveId = null,
-                    isEditorVisible = false,
-                    selectedHeight = MovementHeight.LOWER,
-                    selectedGroup = MovementGroup.LEGS,
-                    selectedLaterality = Laterality.BILATERAL,
-                    selectedTrackingMode = TrackingMode.WEIGHT,
-                    inlineError = null
-                )
+                MoveSaveResult.Saved -> clearedEditorState(isEditorVisible = false)
 
                 MoveSaveResult.EmptyName -> uiState.copy(
                     inlineError = "Move name cannot be empty."
@@ -214,17 +197,7 @@ class MovesViewModel(
             when (withContext(Dispatchers.IO) { repository.deleteMoveIfUnused(move.id) }) {
                 MoveDeleteResult.Deleted -> {
                     if (uiState.editingMoveId == move.id) {
-                        uiState = uiState.copy(
-                            editingMoveId = null,
-                            inputName = "",
-                            inputWeightNote = "",
-                            isEditorVisible = false,
-                            selectedHeight = MovementHeight.LOWER,
-                            selectedGroup = MovementGroup.LEGS,
-                            selectedLaterality = Laterality.BILATERAL,
-                            selectedTrackingMode = TrackingMode.WEIGHT,
-                            inlineError = null
-                        )
+                        uiState = clearedEditorState(isEditorVisible = false)
                     }
                     refreshMoves()
                 }
