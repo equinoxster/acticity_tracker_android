@@ -65,6 +65,7 @@ import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
+import fi.okko.training_calculator.ui.common.formatWeightKg
 
 @Composable
 fun WorkoutScreen(
@@ -386,7 +387,7 @@ private fun StandardWorkoutContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 val weightText = if (hint.avgWeight != null) {
-                    "%.1f kg".format(hint.avgWeight)
+                    formatWeightKg(hint.avgWeight)
                 } else {
                     "bodyweight"
                 }
@@ -504,7 +505,12 @@ private fun StandardWorkoutContent(
     }
 
     Spacer(modifier = Modifier.height(16.dp))
-    val loggedSetCount = uiState.entries.map { it.moveIdx to it.setNo }.distinct().size
+    // Remembered on the entries list: the per-second timer recomposes this
+    // composable, and these would otherwise be recomputed every tick.
+    val loggedSetCount = remember(uiState.entries) {
+        uiState.entries.map { it.moveIdx to it.setNo }.distinct().size
+    }
+    val reversedEntries = remember(uiState.entries) { uiState.entries.asReversed() }
     Text(
         "Logged sets ($loggedSetCount)",
         style = MaterialTheme.typography.titleSmall,
@@ -516,7 +522,7 @@ private fun StandardWorkoutContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(uiState.entries.reversed()) { entry ->
+        items(reversedEntries) { entry ->
             LoggedSetCard(
                 moveIdx = entry.moveIdx,
                 setNo = entry.setNo,
@@ -583,7 +589,7 @@ private fun LoggedSetCard(
             Text(
                 buildString {
                     if (side != MoveSide.BOTH) append("${side.name.first()} ")
-                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × $weight kg")
+                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × ${formatWeightKg(weight)}")
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
