@@ -5,6 +5,7 @@ import fi.okko.training_calculator.data.RemoteHiitPhase
 import fi.okko.training_calculator.data.RemoteHiitRound
 import fi.okko.training_calculator.data.RemoteTemplateEntry
 import fi.okko.training_calculator.data.RemoteWorkoutEntry
+import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.settings.SyncSettingsStore
 import org.json.JSONArray
@@ -67,6 +68,20 @@ class RestApiSyncService(
     companion object {
         const val SYNC_PATH = "/sync"
         const val MOVES_PATH = "/moves"
+
+        // Single serializer for workout entries so the per-workout upload and the
+        // bulk /sync upload cannot drift apart: the pull side defaults a missing
+        // "side" to BOTH, which silently flattens unilateral LEFT/RIGHT history.
+        fun workoutEntryJson(e: WorkoutEntryItem): JSONObject = JSONObject().apply {
+            put("move_name", e.moveName)
+            put("move_idx", e.moveIdx)
+            put("set_no", e.setNo)
+            put("reps", e.reps)
+            put("weight", e.weight)
+            put("performed_at", e.performedAtMillis)
+            put("side", e.side.name)
+            put("duration_seconds", e.durationSeconds)
+        }
     }
 
     // ── Upload workout (called after standard workout completion) ──────────────
@@ -84,18 +99,7 @@ class RestApiSyncService(
             put("ended_at", summary.endedAtMillis)
             put("duration_seconds", summary.durationSeconds)
             put("entries", JSONArray().also { arr ->
-                entries.forEach { e ->
-                    arr.put(JSONObject().apply {
-                        put("move_name", e.moveName)
-                        put("move_idx", e.moveIdx)
-                        put("set_no", e.setNo)
-                        put("reps", e.reps)
-                        put("weight", e.weight)
-                        put("performed_at", e.performedAtMillis)
-                        put("side", e.side.name)
-                        put("duration_seconds", e.durationSeconds)
-                    })
-                }
+                entries.forEach { e -> arr.put(workoutEntryJson(e)) }
             })
         }
 
@@ -267,17 +271,7 @@ class RestApiSyncService(
                             put("ended_at", workout.endedAtMillis)
                             put("duration_seconds", workout.durationSeconds)
                             put("entries", JSONArray().also { entriesArray ->
-                                entries.forEach { entry ->
-                                    entriesArray.put(JSONObject().apply {
-                                        put("move_name", entry.moveName)
-                                        put("move_idx", entry.moveIdx)
-                                        put("set_no", entry.setNo)
-                                        put("reps", entry.reps)
-                                        put("weight", entry.weight)
-                                        put("performed_at", entry.performedAtMillis)
-                                        put("duration_seconds", entry.durationSeconds)
-                                    })
-                                }
+                                entries.forEach { entry -> entriesArray.put(workoutEntryJson(entry)) }
                             })
                         })
                     }
