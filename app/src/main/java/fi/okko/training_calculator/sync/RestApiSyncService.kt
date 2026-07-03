@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.sync
 
+import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RemoteHiitPhase
 import fi.okko.training_calculator.data.RemoteHiitRound
@@ -82,6 +83,25 @@ class RestApiSyncService(
             put("side", e.side.name)
             put("duration_seconds", e.durationSeconds)
         }
+
+        // Single serializer for moves so pushMoves and the bulk /sync upload
+        // cannot drift apart.
+        fun moveJson(m: MoveItem): JSONObject = JSONObject().apply {
+            put("name", m.name)
+            put("movement_height", m.movementHeight.name)
+            put("movement_group", m.movementGroup.name)
+            put("weight_note", m.weightNote)
+            put("is_enabled", m.isEnabled)
+            put("laterality", m.laterality.name)
+            put("tracking_mode", m.trackingMode.name)
+        }
+
+        // Android's org.json optString() coerces a JSON null value to the
+        // literal string "null" (unlike the reference JSON-java used in unit
+        // tests), so string reads on the import path must go through this
+        // isNull guard.
+        fun optStringOrDefault(json: JSONObject, key: String, fallback: String = ""): String =
+            if (json.isNull(key)) fallback else json.optString(key, fallback)
     }
 
     // ── Upload workout (called after standard workout completion) ──────────────
@@ -156,17 +176,7 @@ class RestApiSyncService(
         if (movesToPush.isEmpty()) return RestApiResult.Failure("No moves to push.")
 
         val json = JSONArray().also { arr ->
-            movesToPush.forEach { m ->
-                arr.put(JSONObject().apply {
-                    put("name", m.name)
-                    put("movement_height", m.movementHeight.name)
-                    put("movement_group", m.movementGroup.name)
-                    put("weight_note", m.weightNote)
-                    put("is_enabled", m.isEnabled)
-                    put("laterality", m.laterality.name)
-                    put("tracking_mode", m.trackingMode.name)
-                })
-            }
+            movesToPush.forEach { m -> arr.put(moveJson(m)) }
         }
 
         return doPost(joinUrl(baseUrl, MOVES_PATH), apiKey, json.toString())
@@ -201,22 +211,13 @@ class RestApiSyncService(
             val moves = moveRepository.getMoves(includeDisabled = true)
             val templates = workoutRepository.getTemplates()
             val hiitTemplates = workoutRepository.getHiitTemplates()
-            val workouts = workoutRepository.getWorkoutHistory()
+            // The upload payload never uses workout composition; skip computing it.
+            val workouts = workoutRepository.getWorkoutHistory(includeComposition = false)
             val hiitWorkouts = workoutRepository.getHiitWorkoutHistory()
 
             val payload = JSONObject().apply {
                 put("moves", JSONArray().also { arr ->
-                    moves.forEach { move ->
-                        arr.put(JSONObject().apply {
-                            put("name", move.name)
-                            put("movement_height", move.movementHeight.name)
-                            put("movement_group", move.movementGroup.name)
-                            put("weight_note", move.weightNote)
-                            put("is_enabled", move.isEnabled)
-                            put("laterality", move.laterality.name)
-                            put("tracking_mode", move.trackingMode.name)
-                        })
-                    }
+                    moves.forEach { move -> arr.put(moveJson(move)) }
                 })
 
                 put("workout_templates", JSONArray().also { arr ->
@@ -337,30 +338,33 @@ class RestApiSyncService(
         val movesArray = json.optJSONArray("moves") ?: JSONArray()
         for (i in 0 until movesArray.length()) {
             val m = movesArray.getJSONObject(i)
-            val name = m.optString("name", "")
+            val name = optStringOrDefault(m, "name").trim()
             if (name.isBlank()) continue
             val newId = moveRepository.addMoveIfNotExists(
                 name = name,
-                movementHeight = m.optString("movement_height", "LOWER"),
-                movementGroup = m.optString("movement_group", "LEGS"),
-                weightNote = m.optString("weight_note", ""),
+                movementHeight = optStringOrDefault(m, "movement_height", "LOWER"),
+                movementGroup = optStringOrDefault(m, "movement_group", "LEGS"),
+                weightNote = optStringOrDefault(m, "weight_note"),
                 isEnabled = m.optBoolean("is_enabled", true),
-                laterality = m.optString("laterality", "BILATERAL"),
-                trackingMode = m.optString("tracking_mode", "WEIGHT")
+                laterality = optStringOrDefault(m, "laterality", "BILATERAL"),
+                trackingMode = optStringOrDefault(m, "tracking_mode", "WEIGHT")
             )
             if (newId != null) importedMoves++
         }
 
-        // Build move name -> ID lookup (case-insensitive)
+        // Build move name -> ID lookup (case-insensitive). Keys must come from
+        // normalizeMoveKey, and remote move names are trimmed at parse time,
+        // because WorkoutRepository's insert*FromRemote consumers probe this
+        // map with moveName.lowercase() without trimming.
         val moveIdByName: MutableMap<String, Long> = moveRepository.getMoves(includeDisabled = true)
-            .associate { it.name.lowercase() to it.id }
+            .associate { normalizeMoveKey(it.name) to it.id }
             .toMutableMap()
 
         // 2. Import workout templates
         val templatesArray = json.optJSONArray("workout_templates") ?: JSONArray()
         for (i in 0 until templatesArray.length()) {
             val t = templatesArray.getJSONObject(i)
-            val name = t.optString("name", "")
+            val name = optStringOrDefault(t, "name").trim()
             if (name.isBlank()) continue
             if (workoutRepository.templateExistsByName(name)) continue
             val createdAt = t.optLong("created_at", System.currentTimeMillis())
@@ -368,7 +372,7 @@ class RestApiSyncService(
             val entries = (0 until entriesArr.length()).map { j ->
                 val e = entriesArr.getJSONObject(j)
                 RemoteTemplateEntry(
-                    moveName = e.optString("move_name", ""),
+                    moveName = optStringOrDefault(e, "move_name").trim(),
                     moveIdx = e.optInt("move_idx", 1),
                     setNo = e.optInt("set_no", 1),
                     reps = e.optInt("reps", 0),
@@ -390,7 +394,7 @@ class RestApiSyncService(
         val hiitTemplatesArray = json.optJSONArray("hiit_templates") ?: JSONArray()
         for (i in 0 until hiitTemplatesArray.length()) {
             val t = hiitTemplatesArray.getJSONObject(i)
-            val name = t.optString("name", "")
+            val name = optStringOrDefault(t, "name").trim()
             if (name.isBlank()) continue
             if (workoutRepository.hiitTemplateExistsByName(name)) continue
             val warmupSeconds = t.optInt("warmup_seconds", 0)
@@ -401,7 +405,7 @@ class RestApiSyncService(
                 val r = roundsArr.getJSONObject(j)
                 RemoteHiitRound(
                     roundIndex = r.optInt("round_index", j + 1),
-                    moveName = r.optString("move_name", ""),
+                    moveName = optStringOrDefault(r, "move_name").trim(),
                     activitySeconds = r.optInt("activity_seconds", 30),
                     restSeconds = r.optInt("rest_seconds", 15)
                 )
@@ -430,13 +434,13 @@ class RestApiSyncService(
             val entries = (0 until entriesArr.length()).map { j ->
                 val e = entriesArr.getJSONObject(j)
                 RemoteWorkoutEntry(
-                    moveName = e.optString("move_name", ""),
+                    moveName = optStringOrDefault(e, "move_name").trim(),
                     moveIdx = e.optInt("move_idx", 1),
                     setNo = e.optInt("set_no", 1),
                     reps = e.optInt("reps", 0),
                     weight = e.optDouble("weight", 0.0),
                     performedAt = e.optLong("performed_at", startedAt),
-                    side = e.optString("side", "BOTH"),
+                    side = optStringOrDefault(e, "side", "BOTH"),
                     durationSeconds = e.optInt("duration_seconds", 0)
                 )
             }
@@ -464,16 +468,16 @@ class RestApiSyncService(
             val roundCount = w.optInt("round_count", 0)
             val totalActivitySeconds = w.optInt("total_activity_seconds", 0)
             val totalRestSeconds = w.optInt("total_rest_seconds", 0)
-            val templateName = w.optString("template_name", "")
+            val templateName = optStringOrDefault(w, "template_name").trim()
             val templateId = workoutRepository.findOrCreateHiitTemplateByName(templateName) ?: continue
             val phasesArr = w.optJSONArray("phases") ?: JSONArray()
             val phases = (0 until phasesArr.length()).map { j ->
                 val p = phasesArr.getJSONObject(j)
                 RemoteHiitPhase(
                     phaseIndex = p.optInt("phase_index", j + 1),
-                    phaseType = p.optString("phase_type", "WORK"),
+                    phaseType = optStringOrDefault(p, "phase_type", "WORK"),
                     roundIndex = if (p.isNull("round_index")) null else p.optInt("round_index"),
-                    moveName = if (p.isNull("move_name")) null else p.optString("move_name"),
+                    moveName = if (p.isNull("move_name")) null else p.optString("move_name").trim(),
                     durationSeconds = p.optInt("duration_seconds", 30)
                 )
             }
@@ -514,10 +518,12 @@ class RestApiSyncService(
         return RestConfig(baseUrl, apiKey, postPath)
     }
 
+    private fun normalizeMoveKey(name: String): String = name.trim().lowercase()
+
     private fun resolveMove(moveName: String?, moveIdByName: MutableMap<String, Long>): MoveResolution? {
         val normalizedName = moveName?.trim().orEmpty()
         if (normalizedName.isEmpty()) return null
-        val key = normalizedName.lowercase()
+        val key = normalizeMoveKey(normalizedName)
         val existing = moveIdByName[key]
         if (existing != null) {
             return MoveResolution(moveId = existing, inserted = false)
