@@ -495,20 +495,36 @@ private val routeTitles = mapOf(
 
 internal fun NavHostController.navigateTopLevel(route: String) {
     val startDestination = graph.findStartDestination()
-    // When the tapped tab IS the start destination, popUpTo(start, inclusive = false)
-    // leaves the existing start entry on the stack and launchSingleTop reuses it, which
-    // fails to bring that tab to the foreground (so e.g. the Regime tab appears dead once
-    // Regime is the start destination). Pop the start entry inclusively in that case so a
-    // fresh entry is created and shown. Every other tab keeps the standard save/restore
-    // multi-back-stack behaviour.
     val targetIsStart = route == startDestination.route
-    navigate(route) {
-        popUpTo(startDestination.id) {
-            inclusive = targetIsStart
-            saveState = !targetIsStart
+    if (targetIsStart) {
+        // Tapping the tab that IS the start destination needs special handling, or the tab
+        // appears dead (see BottomNavStartDestinationTest): the start entry must be popped
+        // inclusively and recreated to reliably come to the foreground.
+        //
+        // First save the current tab's stack with a plain non-inclusive pop — the same pop a
+        // normal tab switch performs — so the saved state is keyed by the popped tab and a
+        // later restoreState = true switch back to it can find it. Folding this into the
+        // inclusive popUpTo below (saveState = true) would key the chunk by the start
+        // destination instead, leaving the tab's state unreachable, so e.g. History scroll
+        // position would be lost whenever the user passes through Regime.
+        popBackStack(startDestination.id, inclusive = false, saveState = true)
+        navigate(route) {
+            // saveState/restoreState deliberately stay false here: NavController maps the
+            // popUpTo anchor (the start destination) to the last popped tab's saved chunk,
+            // or to a null placeholder, so restoreState = true would either re-show the tab
+            // the user just left (the dead tab again) or restore nothing and leave the
+            // NavHost without a current entry. That also means the fresh start entry cannot
+            // restore Regime's own prior state — an accepted trade-off of the dead-tab fix.
+            popUpTo(startDestination.id) { inclusive = true }
+            launchSingleTop = true
         }
-        launchSingleTop = true
-        restoreState = !targetIsStart
+    } else {
+        // Standard multi-back-stack tab switch: save the outgoing tab, restore the target.
+        navigate(route) {
+            popUpTo(startDestination.id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 }
 
