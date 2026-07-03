@@ -157,6 +157,16 @@ private fun TrainingTrackerApp() {
         }
     }
 
+    // A discarded workout must not leave the regime's armed fulfillment behind — a later
+    // unrelated workout would be matched to the slot and silently advance the regime. The
+    // notice is consumed before acting so post-recreation re-runs are no-ops.
+    LaunchedEffect(workoutViewModel.uiState.discardedWorkoutVersion) {
+        if (workoutViewModel.uiState.hasPendingDiscardNotice) {
+            workoutViewModel.consumeDiscardNotice()
+            regimeViewModel.onWorkoutDiscarded()
+        }
+    }
+
     // Record the freshly-started workout id so completion can be matched to the regime slot.
     LaunchedEffect(workoutViewModel.uiState.activeWorkoutId) {
         workoutViewModel.uiState.activeWorkoutId?.let { regimeViewModel.recordInProgressWorkoutId(it) }

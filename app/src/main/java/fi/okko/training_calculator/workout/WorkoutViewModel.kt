@@ -56,6 +56,10 @@ data class WorkoutUiState(
     val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
     val completedWorkoutVersion: Int = 0,
     val lastCompletedWorkoutId: Long? = null,
+    // Discard signal for MainActivity: version triggers the effect, the flag is consumed
+    // before acting so re-runs after activity recreation are no-ops.
+    val discardedWorkoutVersion: Int = 0,
+    val hasPendingDiscardNotice: Boolean = false,
     val hiitTemplates: List<HiitTemplate> = emptyList(),
     val selectedHiitTemplateId: Long? = null,
     val isHiitTemplateEditorOpen: Boolean = false,
@@ -1200,11 +1204,17 @@ class WorkoutViewModel(
                 copiedFromWorkoutId = null,
                 copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
-                moveOverloadHint = null
+                moveOverloadHint = null,
+                discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
+                hasPendingDiscardNotice = true
             )
             refreshMoves()
             refreshTemplates()
         }
+    }
+
+    fun consumeDiscardNotice() {
+        uiState = uiState.copy(hasPendingDiscardNotice = false)
     }
 
     private fun endHiitWorkout() {
@@ -1271,7 +1281,9 @@ class WorkoutViewModel(
                 hiitPhaseRemainingSeconds = 0,
                 hiitTotalRemainingSeconds = 0,
                 hiitSessionMessage = "HIIT workout discarded.",
-                selectedWorkoutMode = WorkoutMode.HIIT
+                selectedWorkoutMode = WorkoutMode.HIIT,
+                discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
+                hasPendingDiscardNotice = true
             )
             refreshHiitTemplates()
         }

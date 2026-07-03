@@ -208,6 +208,13 @@ class RegimeViewModel(
         }
     }
 
+    fun onWorkoutDiscarded() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.cancelInProgressFulfillment() }
+            refresh()
+        }
+    }
+
     fun onWorkoutCompleted(workoutId: Long, completedAtMillis: Long) {
         viewModelScope.launch {
             val advanced = withContext(Dispatchers.IO) {

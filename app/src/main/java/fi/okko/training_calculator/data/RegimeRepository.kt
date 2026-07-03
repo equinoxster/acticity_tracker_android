@@ -246,6 +246,28 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         )
     }
 
+    /**
+     * Clears an armed fulfillment without logging or advancing, e.g. when the launched
+     * workout is discarded. Left armed, a later unrelated workout of the same kind would
+     * be recorded into the slot and silently advance the regime.
+     */
+    fun cancelInProgressFulfillment() {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind == null) return
+        db.update(
+            "active_regime",
+            ContentValues().apply {
+                putNull("in_progress_kind")
+                putNull("in_progress_label")
+                putNull("in_progress_workout_id")
+                putNull("in_progress_hiit_workout_id")
+            },
+            "id = ?",
+            arrayOf(active.id.toString())
+        )
+    }
+
     fun recordInProgressWorkoutId(workoutId: Long) {
         val db = dbHelper.writableDatabase
         val active = readActiveRegime(db) ?: return
