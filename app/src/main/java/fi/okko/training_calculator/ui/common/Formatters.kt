@@ -29,3 +29,8 @@ fun formatSetDuration(seconds: Int): String {
     val safe = seconds.coerceAtLeast(0)
     return if (safe < 60) "$safe s" else "%d:%02d".format(safe / 60, safe % 60)
 }
+
+/** Suggested name for a template created from a workout, e.g. "Workout 2026-07-03 14:15". */
+fun suggestedWorkoutTemplateName(startedAtMillis: Long): String {
+    return "Workout ${formatDateTime(startedAtMillis)}"
+}
