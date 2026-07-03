@@ -3,15 +3,27 @@
 package fi.okko.training_calculator.data
 
 import android.content.ContentValues
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
-    private fun calculateWorkoutComposition(db: SQLiteDatabase, workoutId: Long): MoveComposition? {
+    /**
+     * Move-type composition of every completed workout matching the started_at filter,
+     * keyed by workout id. One grouped query so getWorkoutHistory does not pay a
+     * per-workout composition query.
+     */
+    private fun calculateWorkoutCompositions(
+        db: SQLiteDatabase,
+        startedAtRangeClause: String,
+        args: Array<String>
+    ): Map<Long, MoveComposition> {
+        val compositions = mutableMapOf<Long, MoveComposition>()
         db.rawQuery(
             """
             SELECT
+                w.id,
                 COUNT(DISTINCT CASE WHEN m.movement_height = 'UPPER' THEN ws.move_id ELSE NULL END) as upper_count,
                 COUNT(DISTINCT CASE WHEN m.movement_height = 'LOWER' THEN ws.move_id ELSE NULL END) as lower_count,
                 COUNT(DISTINCT CASE WHEN m.movement_group = 'LEGS' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as legs_count,
@@ -19,27 +31,28 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 COUNT(DISTINCT CASE WHEN m.movement_group = 'PULL' AND m.movement_height != 'CORE' THEN ws.move_id ELSE NULL END) as pull_count,
                 COUNT(DISTINCT ws.move_id) as total_moves,
                 COUNT(DISTINCT CASE WHEN m.movement_height = 'CORE' THEN ws.move_id ELSE NULL END) as core_count
-            FROM workout_sets ws
+            FROM workouts w
+            INNER JOIN workout_sets ws ON ws.workout_id = w.id
             INNER JOIN moves m ON m.id = ws.move_id
-            WHERE ws.workout_id = ?
+            WHERE w.ended_at IS NOT NULL$startedAtRangeClause
+            GROUP BY w.id
             """.trimIndent(),
-            arrayOf(workoutId.toString())
+            args
         ).use { cursor ->
-            if (cursor.moveToFirst()) {
-                val totalMoves = cursor.getInt(5)
-                if (totalMoves == 0) return null
-
-                return MoveComposition(
-                    upperPercentage = (cursor.getInt(0).toDouble() / totalMoves) * 100,
-                    lowerPercentage = (cursor.getInt(1).toDouble() / totalMoves) * 100,
-                    corePercentage = (cursor.getInt(6).toDouble() / totalMoves) * 100,
-                    legsPercentage = (cursor.getInt(2).toDouble() / totalMoves) * 100,
-                    pushPercentage = (cursor.getInt(3).toDouble() / totalMoves) * 100,
-                    pullPercentage = (cursor.getInt(4).toDouble() / totalMoves) * 100
+            while (cursor.moveToNext()) {
+                val totalMoves = cursor.getInt(6)
+                if (totalMoves == 0) continue
+                compositions[cursor.getLong(0)] = MoveComposition(
+                    upperPercentage = (cursor.getInt(1).toDouble() / totalMoves) * 100,
+                    lowerPercentage = (cursor.getInt(2).toDouble() / totalMoves) * 100,
+                    corePercentage = (cursor.getInt(7).toDouble() / totalMoves) * 100,
+                    legsPercentage = (cursor.getInt(3).toDouble() / totalMoves) * 100,
+                    pushPercentage = (cursor.getInt(4).toDouble() / totalMoves) * 100,
+                    pullPercentage = (cursor.getInt(5).toDouble() / totalMoves) * 100
                 )
             }
-            return null
         }
+        return compositions
     }
 
     fun startWorkout(startedAtMillis: Long = System.currentTimeMillis()): Long {
@@ -312,11 +325,18 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun getWorkoutHistory(
         startedAtMinInclusive: Long? = null,
-        startedAtMaxExclusive: Long? = null
+        startedAtMaxExclusive: Long? = null,
+        includeComposition: Boolean = true
     ): List<WorkoutSummary> {
         val db = dbHelper.readableDatabase
         val args = mutableListOf<String>()
         val startedAtRangeClause = buildStartedAtRangeClause(startedAtMinInclusive, startedAtMaxExclusive, args)
+        val queryArgs = args.toTypedArray()
+        val compositions = if (includeComposition) {
+            calculateWorkoutCompositions(db, startedAtRangeClause, queryArgs)
+        } else {
+            emptyMap()
+        }
         db.rawQuery(
             """
             SELECT w.id,
@@ -334,12 +354,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                           WHERE w.ended_at IS NOT NULL$startedAtRangeClause
             ORDER BY w.started_at DESC
             """.trimIndent(),
-                          args.toTypedArray()
+                          queryArgs
         ).use { cursor ->
             val items = mutableListOf<WorkoutSummary>()
             while (cursor.moveToNext()) {
                 val workoutId = cursor.getLong(0)
-                val composition = calculateWorkoutComposition(db, workoutId)
                 items += WorkoutSummary(
                     id = workoutId,
                     startedAtMillis = cursor.getLong(1),
@@ -347,7 +366,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     durationSeconds = cursor.getLong(3),
                     moveCount = cursor.getInt(4),
                     setCount = cursor.getInt(5),
-                    composition = composition
+                    composition = compositions[workoutId]
                 )
             }
             return items
@@ -852,9 +871,17 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     fun deleteHiitTemplate(templateId: Long): Boolean {
         val db = dbHelper.writableDatabase
         // hiit_workouts.template_id is ON DELETE RESTRICT: a bare delete throws
-        // SQLiteConstraintException once the template has logged workouts.
-        if (hiitTemplateHasWorkouts(db, templateId)) return false
-        return db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
+        // SQLiteConstraintException once the template has logged workouts. The check and
+        // delete share a transaction so a workout logged in between cannot break the delete;
+        // the catch covers writers outside this connection.
+        return try {
+            db.transaction {
+                if (hiitTemplateHasWorkouts(db, templateId)) return@transaction false
+                db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
+            }
+        } catch (_: SQLiteConstraintException) {
+            false
+        }
     }
 
     fun getHiitWorkoutStartMillis(workoutId: Long): Long? {
@@ -930,7 +957,6 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     fun getHiitWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): HiitWorkoutStats? {
         val db = dbHelper.readableDatabase
         val nowMillis = System.currentTimeMillis()
-        val dayMillis = 24L * 60L * 60L * 1000L
         val (rangeClause, rangeArgs) = dateRangeSqlForHiitEndedAt(dateRange, nowMillis)
         db.rawQuery(
             """
@@ -955,31 +981,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             if (totalWorkouts == 0) return null
 
             val lastWorkoutAt = if (cursor.isNull(10)) null else cursor.getLong(10)
-            val workoutEndTimes = mutableListOf<Long>()
-            db.rawQuery(
-                """
-                SELECT ended_at
-                FROM hiit_workouts h
-                WHERE h.ended_at IS NOT NULL$rangeClause
-                ORDER BY ended_at ASC
-                """.trimIndent(),
-                rangeArgs
-            ).use { endedCursor ->
-                while (endedCursor.moveToNext()) {
-                    workoutEndTimes += endedCursor.getLong(0)
-                }
-            }
-
-            val daysSinceLastWorkout = lastWorkoutAt?.let {
-                ((nowMillis - it).coerceAtLeast(0L) / dayMillis).toInt()
-            }
-            val avgDaysBetweenWorkouts = if (workoutEndTimes.size >= 2) {
-                workoutEndTimes.zipWithNext { previous, next ->
-                    (next - previous).coerceAtLeast(0L).toDouble() / dayMillis
-                }.average()
-            } else {
-                null
-            }
+            val cadence = calculateWorkoutCadence(db, "hiit_workouts h", rangeClause, rangeArgs, nowMillis, lastWorkoutAt)
 
             return HiitWorkoutStats(
                 totalWorkouts = totalWorkouts,
@@ -992,8 +994,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 avgCooldownSeconds = cursor.getDouble(7),
                 totalActivitySeconds = cursor.getLong(8),
                 totalRestSeconds = cursor.getLong(9),
-                daysSinceLastWorkout = daysSinceLastWorkout,
-                avgDaysBetweenWorkouts = avgDaysBetweenWorkouts
+                daysSinceLastWorkout = cadence.daysSinceLastWorkout,
+                avgDaysBetweenWorkouts = cadence.avgDaysBetweenWorkouts
             )
         }
     }
@@ -1188,7 +1190,6 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     fun getWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): WorkoutStats? {
         val db = dbHelper.readableDatabase
         val nowMillis = System.currentTimeMillis()
-        val dayMillis = 24L * 60L * 60L * 1000L
         val (rangeClause, rangeArgs) = dateRangeSql(dateRange, nowMillis)
 
         // Calculate overall composition
@@ -1320,31 +1321,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 val totalReps = cursor.getInt(19)
                 val firstWorkoutAt = if (cursor.isNull(20)) null else cursor.getLong(20)
 
-                val workoutEndTimes = mutableListOf<Long>()
-                db.rawQuery(
-                    """
-                    SELECT ended_at
-                    FROM workouts w
-                    WHERE ended_at IS NOT NULL$rangeClause
-                    ORDER BY ended_at ASC
-                    """.trimIndent(),
-                    rangeArgs
-                ).use { endedCursor ->
-                    while (endedCursor.moveToNext()) {
-                        workoutEndTimes += endedCursor.getLong(0)
-                    }
-                }
-
-                val daysSinceLastWorkout = lastWorkoutAt?.let {
-                    ((nowMillis - it).coerceAtLeast(0L) / dayMillis).toInt()
-                }
-                val avgDaysBetweenWorkouts = if (workoutEndTimes.size >= 2) {
-                    workoutEndTimes.zipWithNext { previous, next ->
-                        (next - previous).coerceAtLeast(0L).toDouble() / dayMillis
-                    }.average()
-                } else {
-                    null
-                }
+                val cadence = calculateWorkoutCadence(db, "workouts w", rangeClause, rangeArgs, nowMillis, lastWorkoutAt)
 
                 return WorkoutStats(
                     totalWorkouts = totalWorkouts,
@@ -1364,13 +1341,13 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     avgComposition = avgComposition,
                     totalTrainingVolume = totalTrainingVolume,
                     avgTrainingVolumePerWorkout = avgTrainingVolumePerWorkout,
-                    daysSinceLastWorkout = daysSinceLastWorkout,
-                    avgDaysBetweenWorkouts = avgDaysBetweenWorkouts,
+                    daysSinceLastWorkout = cadence.daysSinceLastWorkout,
+                    avgDaysBetweenWorkouts = cadence.avgDaysBetweenWorkouts,
                     totalDurationSeconds = totalDurationSeconds,
                     totalSets = totalSets,
                     totalReps = totalReps,
                     workoutsPerWeek = firstWorkoutAt?.let {
-                        val spanDays = (nowMillis - it).coerceAtLeast(dayMillis).toDouble() / dayMillis
+                        val spanDays = (nowMillis - it).coerceAtLeast(RegimeSchedule.DAY_MILLIS).toDouble() / RegimeSchedule.DAY_MILLIS
                         totalWorkouts * 7.0 / spanDays
                     }
                 )
@@ -1866,6 +1843,51 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     // ── end REST API helpers ─────────────────────────────────────────────────────
+
+    private data class WorkoutCadence(
+        val daysSinceLastWorkout: Int?,
+        val avgDaysBetweenWorkouts: Double?
+    )
+
+    /**
+     * Cadence figures shared by getWorkoutStats and getHiitWorkoutStats, computed from
+     * the ascending ended_at list of the in-range [workoutTable] rows. [workoutTable]
+     * must carry the alias that [rangeClause] references ("workouts w" / "hiit_workouts h").
+     */
+    private fun calculateWorkoutCadence(
+        db: SQLiteDatabase,
+        workoutTable: String,
+        rangeClause: String,
+        rangeArgs: Array<String>,
+        nowMillis: Long,
+        lastWorkoutAt: Long?
+    ): WorkoutCadence {
+        val workoutEndTimes = mutableListOf<Long>()
+        db.rawQuery(
+            """
+            SELECT ended_at
+            FROM $workoutTable
+            WHERE ended_at IS NOT NULL$rangeClause
+            ORDER BY ended_at ASC
+            """.trimIndent(),
+            rangeArgs
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                workoutEndTimes += cursor.getLong(0)
+            }
+        }
+        val daysSinceLastWorkout = lastWorkoutAt?.let {
+            ((nowMillis - it).coerceAtLeast(0L) / RegimeSchedule.DAY_MILLIS).toInt()
+        }
+        val avgDaysBetweenWorkouts = if (workoutEndTimes.size >= 2) {
+            workoutEndTimes.zipWithNext { previous, next ->
+                (next - previous).coerceAtLeast(0L).toDouble() / RegimeSchedule.DAY_MILLIS
+            }.average()
+        } else {
+            null
+        }
+        return WorkoutCadence(daysSinceLastWorkout, avgDaysBetweenWorkouts)
+    }
 
     private fun dateRangeSql(dateRange: DateRange, nowMillis: Long): Pair<String, Array<String>> {
         val startMillis = dateRange.startMillis(nowMillis) ?: return "" to emptyArray<String>()
