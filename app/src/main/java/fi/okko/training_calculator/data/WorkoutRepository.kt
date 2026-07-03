@@ -548,15 +548,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun getWorkoutTemplateEntries(workoutId: Long): List<WorkoutTemplateEntry> {
         val db = dbHelper.readableDatabase
+        // One unilateral set is stored as two rows (LEFT + RIGHT sharing set_no, see
+        // nextSetNoForSide); collapse each (group, set_no) into a single planned entry
+        // taking the max reps/weight/duration across sides. Bilateral BOTH sets are one
+        // row per set_no and pass through unchanged.
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.duration_seconds
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name,
+                   MAX(we.reps), MAX(we.weight), MAX(we.duration_seconds)
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ? AND w.ended_at IS NOT NULL
-            ORDER BY ws.move_index ASC, we.set_no ASC, we.id ASC
+            GROUP BY ws.id, we.set_no
+            ORDER BY ws.move_index ASC, we.set_no ASC
             """.trimIndent(),
             arrayOf(workoutId.toString())
         ).use { cursor ->
@@ -752,7 +758,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
 
-            if (shouldDeleteOriginalTemplate(templateId, conflictingId)) {
+            // Keep the original template when logged HIIT workouts still reference it
+            // (template_id is ON DELETE RESTRICT); deleting would abort the whole overwrite.
+            if (templateId != null &&
+                shouldDeleteOriginalTemplate(templateId, conflictingId) &&
+                !hiitTemplateHasWorkouts(db, templateId)
+            ) {
                 db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString()))
             }
 
@@ -765,6 +776,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteHiitTemplate(templateId: Long): Boolean {
         val db = dbHelper.writableDatabase
+        // hiit_workouts.template_id is ON DELETE RESTRICT: a bare delete throws
+        // SQLiteConstraintException once the template has logged workouts.
+        if (hiitTemplateHasWorkouts(db, templateId)) return false
         return db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
     }
 
@@ -1335,6 +1349,15 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(templateId.toString())
         ).use { cursor ->
             return cursor.moveToFirst()
+        }
+    }
+
+    private fun hiitTemplateHasWorkouts(db: SQLiteDatabase, templateId: Long): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM hiit_workouts WHERE template_id = ?)",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
         }
     }
 
