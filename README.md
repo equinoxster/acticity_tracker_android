@@ -116,6 +116,7 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - `hiit_templates`
     - `workouts`
     - `hiit_workouts`
+  - The document shape is the same as the pull JSON below; workout entries include `side` and `duration_seconds` just like the per-workout upload
 - `POST <baseUrl>/moves`
   - Uploads all moves
 

@@ -25,6 +25,12 @@ data class RegimeSlotDraft(
     val gapDays: String
 )
 
+/** One-shot request to start today's workout; consumed by MainActivity when handled. */
+data class RegimeLaunchRequest(
+    val kind: RegimeSlotKind,
+    val templateId: Long?
+)
+
 data class RegimeUiState(
     val timeline: RegimeTimeline? = null,
     val regimeTemplates: List<RegimeTemplate> = emptyList(),
@@ -48,8 +54,7 @@ data class RegimeUiState(
     val isEndRegimeConfirmOpen: Boolean = false,
     val message: String? = null,
     val launchWorkoutVersion: Int = 0,
-    val launchKind: RegimeSlotKind? = null,
-    val launchTemplateId: Long? = null,
+    val pendingLaunch: RegimeLaunchRequest? = null,
     val regimeChangedVersion: Int = 0
 )
 
@@ -60,6 +65,14 @@ class RegimeViewModel(
 
     var uiState by mutableStateOf(RegimeUiState())
         private set
+
+    init {
+        // Once per process, before any launch can arm this session: drop an armed
+        // fulfillment orphaned by process death so it cannot capture the next workout.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.reconcileInProgressFulfillment() }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -171,14 +184,30 @@ class RegimeViewModel(
 
     private fun launchFulfillment(kind: RegimeSlotKind, templateId: Long?, label: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
-            uiState = uiState.copy(
-                launchKind = kind,
-                launchTemplateId = templateId,
-                launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
-                isSubstitutePickerOpen = false
-            )
+            val armed = withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
+            uiState = if (armed) {
+                uiState.copy(
+                    pendingLaunch = RegimeLaunchRequest(kind, templateId),
+                    launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
+                    isSubstitutePickerOpen = false
+                )
+            } else {
+                // The slot workout is already running; re-arming would sever its binding.
+                uiState.copy(
+                    message = "Finish or discard the active workout first.",
+                    isSubstitutePickerOpen = false
+                )
+            }
         }
+    }
+
+    /**
+     * Clears the pending launch once MainActivity has acted on it. The version counter
+     * survives activity recreation in the ViewModel, so without this the launch effect
+     * would re-run after rotation and start a duplicate workout.
+     */
+    fun consumeLaunchRequest() {
+        uiState = uiState.copy(pendingLaunch = null)
     }
 
     // ---- Workout completion linkage (called from MainActivity) ----
@@ -192,6 +221,26 @@ class RegimeViewModel(
     fun recordInProgressHiitWorkoutId(workoutId: Long) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { regimeRepository.recordInProgressHiitWorkoutId(workoutId) }
+        }
+    }
+
+    /**
+     * Called when a launch request could not start a workout (one is already active, e.g.
+     * a recovered interrupted session). The fulfillment armed by launchFulfillment must be
+     * cancelled, or a later unrelated workout would silently fulfill and advance the slot.
+     */
+    fun onLaunchBlocked() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.cancelInProgressFulfillment() }
+            uiState = uiState.copy(message = "Finish or discard the active workout first.")
+            refresh()
+        }
+    }
+
+    fun onWorkoutDiscarded() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { regimeRepository.cancelInProgressFulfillment() }
+            refresh()
         }
     }
 

@@ -50,6 +50,81 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return db.insertOrThrow("workouts", null, values)
     }
 
+    data class OpenWorkout(val workoutId: Long, val startedAtMillis: Long)
+
+    /**
+     * Recovers workouts left open (ended_at NULL) by process death. The newest one inside
+     * the resume window is returned for the caller to adopt as the active workout; every
+     * other open row is finalized in place — rows with logged entries get ended_at set to
+     * their last entry time so the data reappears in history, empty rows are deleted.
+     * Unfinished HIIT rows hold no user-entered data (phases are written on completion)
+     * and are deleted outright.
+     */
+    fun recoverOpenWorkouts(nowMillis: Long = System.currentTimeMillis()): OpenWorkout? {
+        val db = dbHelper.writableDatabase
+        db.delete("hiit_workouts", "ended_at IS NULL", null)
+        val open = mutableListOf<OpenWorkout>()
+        db.rawQuery(
+            "SELECT id, started_at FROM workouts WHERE ended_at IS NULL ORDER BY started_at DESC, id DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                open += OpenWorkout(cursor.getLong(0), cursor.getLong(1))
+            }
+        }
+        val newest = open.firstOrNull() ?: return null
+        val resume = WorkoutRecovery.shouldResume(newest.startedAtMillis, nowMillis)
+        val toFinalize = if (resume) open.drop(1) else open
+        toFinalize.forEach { finalizeOrphanWorkout(db, it.workoutId) }
+        return if (resume) newest else null
+    }
+
+    private fun finalizeOrphanWorkout(db: SQLiteDatabase, workoutId: Long) {
+        val lastEntryAt = db.rawQuery(
+            """
+            SELECT MAX(we.performed_at)
+            FROM workout_entries we
+            INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+            WHERE ws.workout_id = ?
+            """.trimIndent(),
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+        if (lastEntryAt == null) {
+            deleteWorkout(workoutId)
+            return
+        }
+        val startedAt = getWorkoutStart(db, workoutId) ?: lastEntryAt
+        val values = ContentValues().apply {
+            put("ended_at", lastEntryAt)
+            put("duration_seconds", ((lastEntryAt - startedAt) / 1000L).coerceAtLeast(0))
+        }
+        db.update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
+    }
+
+    /** True while the workout row exists and has not been ended. */
+    fun isWorkoutOpen(workoutId: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM workouts WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    /** True while the HIIT workout row exists and has not been ended. */
+    fun isHiitWorkoutOpen(workoutId: Long): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM hiit_workouts WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
     fun endWorkout(workoutId: Long) {
         val db = dbHelper.writableDatabase
         val startedAt = getWorkoutStart(db, workoutId) ?: return
@@ -548,15 +623,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun getWorkoutTemplateEntries(workoutId: Long): List<WorkoutTemplateEntry> {
         val db = dbHelper.readableDatabase
+        // One unilateral set is stored as two rows (LEFT + RIGHT sharing set_no, see
+        // nextSetNoForSide); collapse each (group, set_no) into a single planned entry
+        // taking the max reps/weight/duration across sides. Bilateral BOTH sets are one
+        // row per set_no and pass through unchanged.
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, we.reps, we.weight, we.duration_seconds
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name,
+                   MAX(we.reps), MAX(we.weight), MAX(we.duration_seconds)
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
             INNER JOIN moves m ON m.id = ws.move_id
             WHERE ws.workout_id = ? AND w.ended_at IS NOT NULL
-            ORDER BY ws.move_index ASC, we.set_no ASC, we.id ASC
+            GROUP BY ws.id, we.set_no
+            ORDER BY ws.move_index ASC, we.set_no ASC
             """.trimIndent(),
             arrayOf(workoutId.toString())
         ).use { cursor ->
@@ -752,7 +833,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
 
-            if (shouldDeleteOriginalTemplate(templateId, conflictingId)) {
+            // Keep the original template when logged HIIT workouts still reference it
+            // (template_id is ON DELETE RESTRICT); deleting would abort the whole overwrite.
+            if (templateId != null &&
+                shouldDeleteOriginalTemplate(templateId, conflictingId) &&
+                !hiitTemplateHasWorkouts(db, templateId)
+            ) {
                 db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString()))
             }
 
@@ -765,6 +851,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteHiitTemplate(templateId: Long): Boolean {
         val db = dbHelper.writableDatabase
+        // hiit_workouts.template_id is ON DELETE RESTRICT: a bare delete throws
+        // SQLiteConstraintException once the template has logged workouts.
+        if (hiitTemplateHasWorkouts(db, templateId)) return false
         return db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
     }
 
@@ -1335,6 +1424,15 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(templateId.toString())
         ).use { cursor ->
             return cursor.moveToFirst()
+        }
+    }
+
+    private fun hiitTemplateHasWorkouts(db: SQLiteDatabase, templateId: Long): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM hiit_workouts WHERE template_id = ?)",
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
         }
     }
 

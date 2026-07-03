@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.workout
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +23,7 @@ import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.sync.RestApiSyncService
+import fi.okko.training_calculator.ui.common.parseDecimalInput
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +56,10 @@ data class WorkoutUiState(
     val remainingTemplateEntries: List<WorkoutTemplateEntry> = emptyList(),
     val completedWorkoutVersion: Int = 0,
     val lastCompletedWorkoutId: Long? = null,
+    // Discard signal for MainActivity: version triggers the effect, the flag is consumed
+    // before acting so re-runs after activity recreation are no-ops.
+    val discardedWorkoutVersion: Int = 0,
+    val hasPendingDiscardNotice: Boolean = false,
     val hiitTemplates: List<HiitTemplate> = emptyList(),
     val selectedHiitTemplateId: Long? = null,
     val isHiitTemplateEditorOpen: Boolean = false,
@@ -140,9 +146,33 @@ class WorkoutViewModel(
     private var hiitPhaseIndex: Int = 0
 
     init {
+        recoverOpenWorkout()
         refreshMoves()
         refreshTemplates()
         refreshHiitTemplates()
+    }
+
+    /**
+     * The active workout id lives only in this ViewModel, so process death mid-workout
+     * used to orphan the row (ended_at NULL) and its logged sets forever — history and
+     * stats filter on ended_at IS NOT NULL. Re-adopt a recently interrupted workout on
+     * startup; the repository finalizes or discards anything older.
+     */
+    private fun recoverOpenWorkout() {
+        viewModelScope.launch {
+            val open = withContext(Dispatchers.IO) { workoutRepository.recoverOpenWorkouts() }
+            if (open != null && !uiState.isAnyWorkoutActive) {
+                uiState = uiState.copy(
+                    selectedWorkoutMode = WorkoutMode.STANDARD,
+                    activeWorkoutId = open.workoutId,
+                    workoutStartMillis = open.startedAtMillis,
+                    inlineError = "Resumed a workout interrupted by an app restart.",
+                    nowMillis = System.currentTimeMillis()
+                )
+                refreshEntries()
+                startTimer()
+            }
+        }
     }
 
     data class HiitPhasePlan(
@@ -627,7 +657,7 @@ class WorkoutViewModel(
                 }
             } else {
                 val reps = entry.repsInput.toIntOrNull()
-                val weight = entry.weightInput.toDoubleOrNull()
+                val weight = parseDecimalInput(entry.weightInput)
                 if (reps == null || reps <= 0 || weight == null || weight < 0) {
                     null
                 } else {
@@ -1048,7 +1078,7 @@ class WorkoutViewModel(
             }
             else -> {
                 val r = uiState.repsInput.toIntOrNull()
-                val w = uiState.weightInput.toDoubleOrNull()
+                val w = parseDecimalInput(uiState.weightInput)
                 if (r == null || r <= 0) {
                     uiState = uiState.copy(inlineError = "Reps must be a positive number.")
                     return
@@ -1198,10 +1228,65 @@ class WorkoutViewModel(
                 copiedFromWorkoutId = null,
                 copiedFromTemplateId = null,
                 remainingTemplateEntries = emptyList(),
-                moveOverloadHint = null
+                moveOverloadHint = null,
+                discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
+                hasPendingDiscardNotice = true
             )
             refreshMoves()
             refreshTemplates()
+        }
+    }
+
+    fun consumeDiscardNotice() {
+        uiState = uiState.copy(hasPendingDiscardNotice = false)
+    }
+
+    /**
+     * After an external data change (local reset, XML/SMB import) the active session's row
+     * may be gone — or replaced by imported history under the same id. Logging into it would
+     * crash on the workouts FK or append sets to a restored historical workout, so drop the
+     * in-memory session when its open row no longer exists. Safe to call anytime: it only
+     * acts when the database disagrees with the in-memory state.
+     */
+    fun validateActiveWorkout() {
+        val workoutId = uiState.activeWorkoutId
+        val hiitWorkoutId = uiState.activeHiitWorkoutId
+        if (workoutId == null && hiitWorkoutId == null) return
+        viewModelScope.launch {
+            val stillOpen = withContext(Dispatchers.IO) {
+                if (workoutId != null) workoutRepository.isWorkoutOpen(workoutId)
+                else workoutRepository.isHiitWorkoutOpen(hiitWorkoutId!!)
+            }
+            if (stillOpen) return@launch
+            stopTimer()
+            hiitPhasePlans = emptyList()
+            hiitPhaseIndex = 0
+            uiState = uiState.copy(
+                activeWorkoutId = null,
+                workoutStartMillis = null,
+                selectedMoveId = null,
+                repsInput = "",
+                weightInput = "",
+                durationInput = "",
+                entries = emptyList(),
+                copiedFromWorkoutId = null,
+                copiedFromTemplateId = null,
+                remainingTemplateEntries = emptyList(),
+                moveOverloadHint = null,
+                activeHiitWorkoutId = null,
+                activeHiitTemplateId = null,
+                activeHiitWorkoutStartMillis = null,
+                activeHiitTemplateName = "",
+                hiitCurrentPhaseType = null,
+                hiitCurrentMoveName = null,
+                hiitNextMoveName = null,
+                hiitCurrentRoundIndex = null,
+                hiitPhaseRemainingSeconds = 0,
+                hiitTotalRemainingSeconds = 0,
+                // The idle HIIT view renders hiitSessionMessage, not inlineError.
+                inlineError = if (workoutId != null) "The active workout was removed by the data reset/import." else uiState.inlineError,
+                hiitSessionMessage = if (hiitWorkoutId != null) "The active HIIT workout was removed by the data reset/import." else uiState.hiitSessionMessage
+            )
         }
     }
 
@@ -1269,7 +1354,9 @@ class WorkoutViewModel(
                 hiitPhaseRemainingSeconds = 0,
                 hiitTotalRemainingSeconds = 0,
                 hiitSessionMessage = "HIIT workout discarded.",
-                selectedWorkoutMode = WorkoutMode.HIIT
+                selectedWorkoutMode = WorkoutMode.HIIT,
+                discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
+                hasPendingDiscardNotice = true
             )
             refreshHiitTemplates()
         }
@@ -1324,11 +1411,27 @@ class WorkoutViewModel(
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
+            // Anchor HIIT ticking to the monotonic clock: every delay(1000) takes a little
+            // over a second (and stops entirely while the process is cached or Doze-throttled),
+            // so counting one second per iteration drifts. Ticking by the whole seconds that
+            // actually elapsed keeps phase timing and recorded durations honest, and catches
+            // up after the process is unfrozen.
+            var hiitTickAnchor = SystemClock.elapsedRealtime()
             while (uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null) {
                 uiState = uiState.copy(nowMillis = System.currentTimeMillis())
                 delay(1000)
                 if (uiState.activeHiitWorkoutId != null) {
-                    tickHiitSession()
+                    val ticks = HiitTimer.elapsedWholeSeconds(hiitTickAnchor, SystemClock.elapsedRealtime())
+                    hiitTickAnchor += ticks * 1000L
+                    var remainingTicks = ticks
+                    // The synchronous index/plans guard stops a catch-up burst at the end of
+                    // the session; the finalize path clears its state in a coroutine, so
+                    // relying on uiState alone could complete the workout twice.
+                    while (remainingTicks-- > 0 && hiitPhasePlans.isNotEmpty() && hiitPhaseIndex < hiitPhasePlans.size) {
+                        tickHiitSession()
+                    }
+                } else {
+                    hiitTickAnchor = SystemClock.elapsedRealtime()
                 }
             }
         }

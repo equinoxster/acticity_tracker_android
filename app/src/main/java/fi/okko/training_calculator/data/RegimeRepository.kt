@@ -175,11 +175,15 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
 
     fun startRegime(regimeTemplateId: Long, startDayMillis: Long): StartRegimeResult {
         val db = dbHelper.writableDatabase
-        if (readActiveRegime(db) != null) return StartRegimeResult.AlreadyActive
+        // Only a genuinely in-progress regime blocks starting; a terminal (COMPLETED) row is
+        // cleared below so "Start new" works from the completed-regime screen.
+        val existing = readActiveRegime(db)
+        if (existing != null && existing.status == RegimeStatus.ACTIVE) return StartRegimeResult.AlreadyActive
         val item = getRegimeTemplateItem(regimeTemplateId) ?: return StartRegimeResult.TemplateNotFound
         val startDay = RegimeSchedule.startOfDay(startDayMillis)
         return try {
             db.transaction {
+                if (existing != null) clearActiveRegime(db)
                 val activeId = db.insertOrThrow(
                     "active_regime",
                     null,
@@ -218,17 +222,80 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     fun endRegime() {
-        dbHelper.writableDatabase.delete("active_regime", null, null)
+        clearActiveRegime(dbHelper.writableDatabase)
     }
 
-    fun beginFulfillment(kind: RegimeSlotKind, label: String) {
+    /** Removes the active-regime row; slots and log rows follow via ON DELETE CASCADE. */
+    private fun clearActiveRegime(db: SQLiteDatabase) {
+        db.delete("active_regime", null, null)
+    }
+
+    /**
+     * Arms the current slot for fulfillment. Returns false without touching anything when
+     * the armed state is already bound to a workout that is still open: re-arming nulls the
+     * binding, so a stray second Start tap would sever the in-progress slot workout from
+     * its slot and completing it would no longer advance the regime.
+     */
+    fun beginFulfillment(kind: RegimeSlotKind, label: String): Boolean {
         val db = dbHelper.writableDatabase
-        val active = readActiveRegime(db) ?: return
+        val active = readActiveRegime(db) ?: return false
+        if (active.inProgressKind != null && isBoundWorkoutOpen(db, active)) return false
         db.update(
             "active_regime",
             ContentValues().apply {
                 put("in_progress_kind", kind.name)
                 put("in_progress_label", label)
+                putNull("in_progress_workout_id")
+                putNull("in_progress_hiit_workout_id")
+            },
+            "id = ?",
+            arrayOf(active.id.toString())
+        )
+        return true
+    }
+
+    /**
+     * Startup reconciliation: an armed fulfillment whose bound workout is not open belongs
+     * to a session that died — process death between arming and starting, or an interrupted
+     * workout that recovery finalized. Left armed, the next manual workout of the matching
+     * kind would be captured into the slot. Callers run this before any launch in the
+     * current process, so an unbound armed state seen here is always stale.
+     */
+    fun reconcileInProgressFulfillment() {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind == null || isBoundWorkoutOpen(db, active)) return
+        cancelInProgressFulfillment()
+    }
+
+    private fun isBoundWorkoutOpen(db: SQLiteDatabase, active: ActiveRegime): Boolean {
+        val (table, boundId) = when {
+            active.inProgressWorkoutId != null -> "workouts" to active.inProgressWorkoutId
+            active.inProgressHiitWorkoutId != null -> "hiit_workouts" to active.inProgressHiitWorkoutId
+            else -> return false
+        }
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM $table WHERE id = ? AND ended_at IS NULL)",
+            arrayOf(boundId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    /**
+     * Clears an armed fulfillment without logging or advancing, e.g. when the launched
+     * workout is discarded. Left armed, a later unrelated workout of the same kind would
+     * be recorded into the slot and silently advance the regime.
+     */
+    fun cancelInProgressFulfillment() {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.inProgressKind == null) return
+        db.update(
+            "active_regime",
+            ContentValues().apply {
+                putNull("in_progress_kind")
+                putNull("in_progress_label")
                 putNull("in_progress_workout_id")
                 putNull("in_progress_hiit_workout_id")
             },

@@ -13,6 +13,8 @@ import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
+import fi.okko.training_calculator.ui.common.parseDecimalInput
+import fi.okko.training_calculator.ui.common.suggestedWorkoutTemplateName
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -144,7 +146,7 @@ class HistoryViewModel(
         }
         uiState = uiState.copy(
             saveTemplateWorkoutId = workoutId,
-            saveTemplateNameInput = suggestedTemplateName(workout.startedAtMillis),
+            saveTemplateNameInput = suggestedWorkoutTemplateName(workout.startedAtMillis),
             saveTemplateStatus = null
         )
     }
@@ -297,7 +299,7 @@ class HistoryViewModel(
                 }
             } else {
                 val reps = draft.repsInput.toIntOrNull()
-                val weight = draft.weightInput.toDoubleOrNull()
+                val weight = parseDecimalInput(draft.weightInput)
                 if (reps == null || reps <= 0) {
                     uiState = uiState.copy(
                         editStatus = "${draft.moveName} set #${draft.setNo}: reps must be a positive number."
@@ -329,7 +331,7 @@ class HistoryViewModel(
                         repository.updateWorkoutEntry(
                             entryId = draft.entryId,
                             reps = draft.repsInput.toIntOrNull() ?: return@forEach,
-                            weight = draft.weightInput.toDoubleOrNull() ?: return@forEach
+                            weight = parseDecimalInput(draft.weightInput) ?: return@forEach
                         )
                     }
                 }
@@ -373,11 +375,6 @@ class HistoryViewModel(
         val moveStats: List<MoveStats>,
         val trendPointsByMove: Map<Long, List<MoveTrendPoint>>
     )
-
-    private fun suggestedTemplateName(startedAtMillis: Long): String {
-        val formatter = SimpleDateFormat("Workout yyyy-MM-dd HH:mm", Locale.getDefault())
-        return formatter.format(Date(startedAtMillis))
-    }
 
     private companion object {
         fun startOfMonthMillis(timeMillis: Long): Long {

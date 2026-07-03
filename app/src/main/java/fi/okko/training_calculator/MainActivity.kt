@@ -4,15 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.BarChart
@@ -26,19 +19,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -148,18 +140,37 @@ private fun TrainingTrackerApp() {
         }
     }
 
-    // When the regime launches today's workout, start it in the WorkoutViewModel and jump to the tab.
+    // When the regime launches today's workout, start it in the WorkoutViewModel and jump to
+    // the tab. The request is consumed before acting so re-runs of this effect after activity
+    // recreation (the version counter survives in the ViewModel) are no-ops.
     LaunchedEffect(regimeViewModel.uiState.launchWorkoutVersion) {
-        if (regimeViewModel.uiState.launchWorkoutVersion > 0) {
-            val s = regimeViewModel.uiState
-            val templateId = s.launchTemplateId
-            when {
-                s.launchKind == RegimeSlotKind.HIIT && templateId != null ->
-                    workoutViewModel.startHiitWorkoutFromTemplate(templateId)
-                templateId != null -> workoutViewModel.startWorkoutFromTemplate(templateId)
-                else -> workoutViewModel.startWorkout()
+        val launch = regimeViewModel.uiState.pendingLaunch
+        if (launch != null) {
+            regimeViewModel.consumeLaunchRequest()
+            if (workoutViewModel.uiState.isAnyWorkoutActive) {
+                // The start would be refused (e.g. a recovered interrupted workout is
+                // active); cancel the already-armed fulfillment so it cannot bind to a
+                // later unrelated workout.
+                regimeViewModel.onLaunchBlocked()
+            } else {
+                when {
+                    launch.kind == RegimeSlotKind.HIIT && launch.templateId != null ->
+                        workoutViewModel.startHiitWorkoutFromTemplate(launch.templateId)
+                    launch.templateId != null -> workoutViewModel.startWorkoutFromTemplate(launch.templateId)
+                    else -> workoutViewModel.startWorkout()
+                }
+                navController.navigate(Route.WORKOUT)
             }
-            navController.navigate(Route.WORKOUT)
+        }
+    }
+
+    // A discarded workout must not leave the regime's armed fulfillment behind — a later
+    // unrelated workout would be matched to the slot and silently advance the regime. The
+    // notice is consumed before acting so post-recreation re-runs are no-ops.
+    LaunchedEffect(workoutViewModel.uiState.discardedWorkoutVersion) {
+        if (workoutViewModel.uiState.hasPendingDiscardNotice) {
+            workoutViewModel.consumeDiscardNotice()
+            regimeViewModel.onWorkoutDiscarded()
         }
     }
 
@@ -179,6 +190,9 @@ private fun TrainingTrackerApp() {
 
     LaunchedEffect(settingsViewModel.uiState.dataReloadVersion) {
         if (settingsViewModel.uiState.dataReloadVersion > 0) {
+            // A reset/import may have deleted or replaced the active workout's row;
+            // drop the in-memory session before anything can log into it.
+            workoutViewModel.validateActiveWorkout()
             movesViewModel.refreshMoves()
             workoutViewModel.refreshMoves()
             workoutViewModel.refreshEntries()
@@ -190,13 +204,16 @@ private fun TrainingTrackerApp() {
         }
     }
 
-    // Hide the top/bottom chrome during an active workout (standard, copy, or HIIT) for a focus mode.
-    val workoutActive = workoutViewModel.uiState.isAnyWorkoutActive
+    // Hide the top/bottom chrome for a focus mode only while actually ON the workout screen
+    // with an active workout (standard, copy, or HIIT). Other destinations keep the chrome:
+    // system back pops to the start destination, and without the bottom bar there would be
+    // no way to navigate back to the in-progress workout.
+    val focusMode = workoutViewModel.uiState.isAnyWorkoutActive && currentRoute == Route.WORKOUT
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            if (!workoutActive) {
+            if (!focusMode) {
                 AppTopBar(
                     currentRoute = currentRoute,
                     onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
@@ -204,7 +221,7 @@ private fun TrainingTrackerApp() {
             }
         },
         bottomBar = {
-            if (!workoutActive) {
+            if (!focusMode) {
                 AppBottomBar(navController = navController, currentRoute = currentRoute)
             }
         }
@@ -532,34 +549,29 @@ private fun AppBottomBar(
     navController: NavHostController,
     currentRoute: String?
 ) {
-    // The fixed NavigationBar squeezes labels (e.g. "Templates" wraps) once there are six tabs,
-    // so use a horizontally scrollable bar with roomy, single-line items instead.
-    Surface(
-        color = NavigationBarDefaults.containerColor,
-        tonalElevation = NavigationBarDefaults.Elevation
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                .horizontalScroll(rememberScrollState())
-                .height(80.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            bottomBarDestinations.forEach { destination ->
-                NavigationBarItem(
-                    modifier = Modifier.width(96.dp),
-                    selected = currentRoute == destination.route,
-                    onClick = { navController.navigateTopLevel(destination.route) },
-                    icon = {
-                        Icon(
-                            imageVector = destination.icon,
-                            contentDescription = destination.label
-                        )
-                    },
-                    label = { Text(destination.label, maxLines = 1, softWrap = false) }
-                )
-            }
+    // All six tabs must stay visible at once — a scrolling bar hides the trailing tabs
+    // with no affordance that they exist. Let NavigationBar distribute the width and keep
+    // labels to a single ellipsized line so they can't wrap on narrow screens.
+    NavigationBar {
+        bottomBarDestinations.forEach { destination ->
+            NavigationBarItem(
+                selected = currentRoute == destination.route,
+                onClick = { navController.navigateTopLevel(destination.route) },
+                icon = {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label
+                    )
+                },
+                label = {
+                    Text(
+                        destination.label,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
         }
     }
 }

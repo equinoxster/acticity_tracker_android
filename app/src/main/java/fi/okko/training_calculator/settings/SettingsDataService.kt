@@ -45,6 +45,11 @@ class SettingsDataService(context: Context) {
 
     companion object {
         private val TABLES_DELETE_ORDER = listOf(
+            "regime_log",
+            "active_regime_slots",
+            "active_regime",
+            "regime_template_slots",
+            "regime_templates",
             "workout_entries",
             "workout_sets",
             "workouts",
