@@ -93,7 +93,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         val normalizedWeightNote = weightNote.trim()
         val db = dbHelper.writableDatabase
         val previous = currentLaterality(db, moveId)
-        if (currentTrackingMode(db, moveId) != trackingMode && isMoveUsed(db, moveId)) {
+        if (currentTrackingMode(db, moveId) != trackingMode && hasLoggedWorkoutSets(db, moveId)) {
             return MoveSaveResult.TrackingModeLocked
         }
         return try {
@@ -194,7 +194,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteMoveIfUnused(moveId: Long): MoveDeleteResult {
         val db = dbHelper.writableDatabase
-        if (isMoveUsed(db, moveId)) {
+        if (isMoveReferencedAnywhere(db, moveId)) {
             return MoveDeleteResult.UsedCannotDelete
         }
         val deleted = db.delete("moves", "id = ?", arrayOf(moveId.toString()))
@@ -252,10 +252,29 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    private fun isMoveUsed(db: SQLiteDatabase, moveId: Long): Boolean {
+    /** Narrow check: the move has logged workout data. Gates edits (e.g. tracking mode)
+     * that would reinterpret existing entries — not sufficient as a delete guard. */
+    private fun hasLoggedWorkoutSets(db: SQLiteDatabase, moveId: Long): Boolean {
         db.rawQuery(
             "SELECT EXISTS(SELECT 1 FROM workout_sets WHERE move_id = ? LIMIT 1)",
             arrayOf(moveId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    /** Broad check covering every table with an ON DELETE RESTRICT FK to moves;
+     * deleting a move referenced by any of them would throw SQLiteConstraintException. */
+    private fun isMoveReferencedAnywhere(db: SQLiteDatabase, moveId: Long): Boolean {
+        val arg = moveId.toString()
+        db.rawQuery(
+            """
+            SELECT EXISTS(SELECT 1 FROM workout_sets WHERE move_id = ?)
+                OR EXISTS(SELECT 1 FROM workout_template_entries WHERE move_id = ?)
+                OR EXISTS(SELECT 1 FROM hiit_template_rounds WHERE move_id = ?)
+                OR EXISTS(SELECT 1 FROM hiit_workout_phases WHERE move_id = ?)
+            """.trimIndent(),
+            arrayOf(arg, arg, arg, arg)
         ).use { cursor ->
             return cursor.moveToFirst() && cursor.getInt(0) == 1
         }
