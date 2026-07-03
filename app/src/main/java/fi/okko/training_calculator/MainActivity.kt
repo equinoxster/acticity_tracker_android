@@ -140,15 +140,17 @@ private fun TrainingTrackerApp() {
         }
     }
 
-    // When the regime launches today's workout, start it in the WorkoutViewModel and jump to the tab.
+    // When the regime launches today's workout, start it in the WorkoutViewModel and jump to
+    // the tab. The request is consumed before acting so re-runs of this effect after activity
+    // recreation (the version counter survives in the ViewModel) are no-ops.
     LaunchedEffect(regimeViewModel.uiState.launchWorkoutVersion) {
-        if (regimeViewModel.uiState.launchWorkoutVersion > 0) {
-            val s = regimeViewModel.uiState
-            val templateId = s.launchTemplateId
+        val launch = regimeViewModel.uiState.pendingLaunch
+        if (launch != null) {
+            regimeViewModel.consumeLaunchRequest()
             when {
-                s.launchKind == RegimeSlotKind.HIIT && templateId != null ->
-                    workoutViewModel.startHiitWorkoutFromTemplate(templateId)
-                templateId != null -> workoutViewModel.startWorkoutFromTemplate(templateId)
+                launch.kind == RegimeSlotKind.HIIT && launch.templateId != null ->
+                    workoutViewModel.startHiitWorkoutFromTemplate(launch.templateId)
+                launch.templateId != null -> workoutViewModel.startWorkoutFromTemplate(launch.templateId)
                 else -> workoutViewModel.startWorkout()
             }
             navController.navigate(Route.WORKOUT)

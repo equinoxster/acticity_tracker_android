@@ -25,6 +25,12 @@ data class RegimeSlotDraft(
     val gapDays: String
 )
 
+/** One-shot request to start today's workout; consumed by MainActivity when handled. */
+data class RegimeLaunchRequest(
+    val kind: RegimeSlotKind,
+    val templateId: Long?
+)
+
 data class RegimeUiState(
     val timeline: RegimeTimeline? = null,
     val regimeTemplates: List<RegimeTemplate> = emptyList(),
@@ -48,8 +54,7 @@ data class RegimeUiState(
     val isEndRegimeConfirmOpen: Boolean = false,
     val message: String? = null,
     val launchWorkoutVersion: Int = 0,
-    val launchKind: RegimeSlotKind? = null,
-    val launchTemplateId: Long? = null,
+    val pendingLaunch: RegimeLaunchRequest? = null,
     val regimeChangedVersion: Int = 0
 )
 
@@ -173,12 +178,20 @@ class RegimeViewModel(
         viewModelScope.launch {
             withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
             uiState = uiState.copy(
-                launchKind = kind,
-                launchTemplateId = templateId,
+                pendingLaunch = RegimeLaunchRequest(kind, templateId),
                 launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
                 isSubstitutePickerOpen = false
             )
         }
+    }
+
+    /**
+     * Clears the pending launch once MainActivity has acted on it. The version counter
+     * survives activity recreation in the ViewModel, so without this the launch effect
+     * would re-run after rotation and start a duplicate workout.
+     */
+    fun consumeLaunchRequest() {
+        uiState = uiState.copy(pendingLaunch = null)
     }
 
     // ---- Workout completion linkage (called from MainActivity) ----
