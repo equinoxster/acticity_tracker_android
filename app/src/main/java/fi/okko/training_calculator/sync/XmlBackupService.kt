@@ -21,14 +21,6 @@ class XmlBackupService(context: Context) {
 
     private val appContext = context.applicationContext
     private val dbHelper = TrainingDbHelper(context.applicationContext)
-    private val importFromBytesAction: (ByteArray) -> Result<Unit> = { bytes ->
-        runCatching {
-            val parsedRows = ByteArrayInputStream(bytes).use { input ->
-                parseBackup(input)
-            }
-            overwriteAllData(parsedRows)
-        }
-    }
 
     fun exportToUri(uri: Uri): Result<Unit> = runCatching {
         val resolver = appContext.contentResolver
@@ -52,7 +44,12 @@ class XmlBackupService(context: Context) {
         overwriteAllData(parsedRows)
     }
 
-    fun importFromBytes(bytes: ByteArray): Result<Unit> = importFromBytesAction(bytes)
+    fun importFromBytes(bytes: ByteArray): Result<Unit> = runCatching {
+        val parsedRows = ByteArrayInputStream(bytes).use { input ->
+            parseBackup(input)
+        }
+        overwriteAllData(parsedRows)
+    }
 
     private fun writeBackup(stream: OutputStream) {
         val serializer = Xml.newSerializer()
