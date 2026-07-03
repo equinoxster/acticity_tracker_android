@@ -53,6 +53,8 @@ import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.data.RegimeStatus
 import fi.okko.training_calculator.data.RegimeTimeline
 import fi.okko.training_calculator.ui.common.formatDate
+import java.util.Calendar
+import java.util.TimeZone
 
 @Composable
 fun RegimeScreen(
@@ -390,7 +392,9 @@ private fun StartRegimeDialog(
     )
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = startMillis)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = pickerUtcMidnightFromLocal(startMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
@@ -447,3 +451,18 @@ private fun SubstituteDialog(
 
 private fun kindLabel(kind: RegimeSlotKind): String =
     if (kind == RegimeSlotKind.HIIT) "HIIT" else "Strength"
+
+/**
+ * Inverse of [RegimeSchedule.localStartOfDayFromPicker]: the Material3 DatePicker interprets
+ * initialSelectedDateMillis as UTC midnight of the day to highlight, so a local millis must be
+ * re-expressed as UTC midnight of the same local calendar date. Feeding local millis directly
+ * shows the previous day in UTC+ timezones, shifting the start date on every reopen+confirm.
+ */
+private fun pickerUtcMidnightFromLocal(localMillis: Long): Long {
+    val local = Calendar.getInstance()
+    local.timeInMillis = localMillis
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.clear()
+    utc.set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+    return utc.timeInMillis
+}
