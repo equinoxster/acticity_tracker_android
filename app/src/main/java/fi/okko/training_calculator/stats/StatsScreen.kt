@@ -54,6 +54,7 @@ import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
+import fi.okko.training_calculator.ui.common.formatWeightKg
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -333,8 +334,8 @@ private fun WorkoutTabContent(uiState: StatsUiState) {
                         "Unique moves",
                         String.format(Locale.US, "%.1f (%d–%d)", stats.avgUniqueMoves, stats.minUniqueMoves, stats.maxUniqueMoves)
                     )
-                    StatRow("Avg set weight", stats.avgWeightPerWorkout?.let { formatWeight(it) } ?: "—")
-                    StatRow("Heaviest set", stats.maxWeightPerWorkout?.let { formatWeight(it) } ?: "—")
+                    StatRow("Avg set weight", stats.avgWeightPerWorkout?.let { formatWeightKg(it) } ?: "—")
+                    StatRow("Heaviest set", stats.maxWeightPerWorkout?.let { formatWeightKg(it) } ?: "—")
                 }
             }
         }
@@ -521,7 +522,7 @@ private fun AsymmetrySideColumn(label: String, s: MoveSideStats) {
         Text(label, style = MaterialTheme.typography.labelSmall)
         Text("${s.totalSets} sets · ${s.totalReps} reps")
         Text(
-            s.heaviestWeight?.let { "best ${formatWeight(it)} kg" } ?: "bodyweight",
+            s.heaviestWeight?.let { "best ${formatWeightKg(it)}" } ?: "bodyweight",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -588,11 +589,11 @@ private fun MoveStatCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatTile(
-                        value = stat.heaviestWeight?.let { formatWeight(it) } ?: "—",
+                        value = stat.heaviestWeight?.let { formatWeightKg(it) } ?: "—",
                         label = "Heaviest set"
                     )
                     StatTile(
-                        value = stat.bestEstimatedOneRepMax?.let { formatWeight(it) } ?: "—",
+                        value = stat.bestEstimatedOneRepMax?.let { formatWeightKg(it) } ?: "—",
                         label = "Est. 1RM"
                     )
                     StatTile(
@@ -834,14 +835,6 @@ private fun MoveTrendChart(points: List<MoveTrendPoint>) {
 }
 
 // ---------- Formatting ----------
-
-private fun formatWeight(value: Double): String {
-    return if (value % 1.0 == 0.0) {
-        String.format(Locale.US, "%.0f kg", value)
-    } else {
-        String.format(Locale.US, "%.1f kg", value)
-    }
-}
 
 private fun formatVolume(value: Double): String {
     return if (value >= 10_000) {

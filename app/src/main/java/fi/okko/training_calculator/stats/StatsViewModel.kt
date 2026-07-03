@@ -1,5 +1,3 @@
-@file:Suppress("unused", "UNUSED_PARAMETER")
-
 package fi.okko.training_calculator.stats
 
 import androidx.compose.runtime.getValue
@@ -41,7 +39,6 @@ data class StatsUiState(
     val isLoading: Boolean = false
 )
 
-@Suppress("unused")
 class StatsViewModel(
     private val repository: WorkoutRepository
 ) : ViewModel() {
@@ -119,15 +116,6 @@ class StatsViewModel(
             selectedHiitMoveId = moveId,
             hiitSelectionMessage = null
         )
-    }
-
-    @Suppress("unused")
-    private fun keepCallbackReferences() {
-        // Kept for IDE false-positive suppression compatibility.
-        onTabSelected(uiState.selectedTab)
-        uiState.selectedMoveId?.let { onMoveSelected(it) }
-        uiState.selectedHiitMoveId?.let { onHiitMoveSelected(it) }
-        refreshStats()
     }
 
     private fun resolveSelectedMove(
