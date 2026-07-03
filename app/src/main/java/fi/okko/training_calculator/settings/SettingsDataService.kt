@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.settings
 
 import android.content.Context
+import androidx.core.database.sqlite.transaction
 import fi.okko.training_calculator.data.MovementGroup
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MoveRepository
@@ -13,16 +14,15 @@ class SettingsDataService(context: Context) {
 
     fun clearTrainingData(): Result<Unit> = runCatching {
         val db = dbHelper.writableDatabase
-        db.beginTransaction()
+        // PRAGMA foreign_keys is a no-op inside a transaction, so toggle it outside.
+        db.execSQL("PRAGMA foreign_keys=OFF")
         try {
-            db.execSQL("PRAGMA foreign_keys=OFF")
-            TABLES_DELETE_ORDER.forEach { table ->
-                db.delete(table, null, null)
+            db.transaction {
+                TABLES_DELETE_ORDER.forEach { table ->
+                    db.delete(table, null, null)
+                }
             }
-            db.execSQL("PRAGMA foreign_keys=ON")
-            db.setTransactionSuccessful()
         } finally {
-            db.endTransaction()
             db.execSQL("PRAGMA foreign_keys=ON")
         }
     }
