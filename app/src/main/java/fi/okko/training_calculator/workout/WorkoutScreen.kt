@@ -430,6 +430,15 @@ private fun StandardWorkoutContent(
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
         )
     } else {
+        val lastLoop = uiState.currentLastLoopSet
+        if (lastLoop != null) {
+            Text(
+                "Last loop: ${lastLoop.reps} × ${formatWeightKg(lastLoop.weight)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = uiState.repsInput,
