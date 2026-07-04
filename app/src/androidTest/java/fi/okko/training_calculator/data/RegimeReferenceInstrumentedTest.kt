@@ -17,6 +17,7 @@ class RegimeReferenceInstrumentedTest {
     private lateinit var moveRepository: MoveRepository
     private lateinit var workoutRepository: WorkoutRepository
     private lateinit var regimeRepository: RegimeRepository
+    private lateinit var backupService: fi.okko.training_calculator.sync.XmlBackupService
 
     @Before
     fun setup() {
@@ -26,6 +27,7 @@ class RegimeReferenceInstrumentedTest {
         moveRepository = MoveRepository(dbHelper)
         workoutRepository = WorkoutRepository(dbHelper)
         regimeRepository = RegimeRepository(dbHelper)
+        backupService = fi.okko.training_calculator.sync.XmlBackupService(context, dbHelper)
     }
 
     private fun createMove(name: String): Long {
@@ -79,6 +81,31 @@ class RegimeReferenceInstrumentedTest {
         // Now on loop 2, slot 0: same template t1 matches, other template t2 does not.
         assertEquals(loop1Workout, regimeRepository.findPreviousLoopStrengthWorkoutId(t1))
         assertNull(regimeRepository.findPreviousLoopStrengthWorkoutId(t2))
+    }
+
+    @Test
+    fun backup_round_trip_preserves_fulfilled_template_id() {
+        val moveId = createMove("Deadlift")
+        val entries = listOf(WorkoutTemplateEntry(1, 1, moveId, "Deadlift", reps = 3, weight = 100.0))
+        val t1 = (workoutRepository.upsertTemplate(null, "Legs", entries) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            id = null, name = "Solo", totalLoops = 2, loopGapDays = 1,
+            slots = listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, t1, gapDays = 0))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+        regimeRepository.startRegime(regimeId, startDayMillis = 1_000)
+        regimeRepository.beginFulfillment(RegimeSlotKind.STRENGTH, t1, "Legs")
+        val w = workoutRepository.startWorkout(startedAtMillis = 2_000)
+        regimeRepository.recordInProgressWorkoutId(w)
+        workoutRepository.addWorkoutEntry(w, moveId, reps = 3, weight = 100.0)
+        workoutRepository.endWorkout(w)
+        regimeRepository.onWorkoutCompleted(w, completedAtMillis = 3_000)
+
+        val bytes = backupService.exportToBytes().getOrThrow()
+        backupService.importFromBytes(bytes).getOrThrow()
+
+        // After restore, the active regime is on loop 2 again; the like-for-like lookup only
+        // works if fulfilled_template_id round-tripped.
+        assertEquals(w, regimeRepository.findPreviousLoopStrengthWorkoutId(t1))
     }
 
     companion object {

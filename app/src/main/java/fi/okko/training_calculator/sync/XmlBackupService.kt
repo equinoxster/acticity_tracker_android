@@ -303,6 +303,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 // advance the regime. Always restore it cleared.
                 converted.putNull("in_progress_kind")
                 converted.putNull("in_progress_label")
+                converted.putNull("in_progress_template_id")
                 converted.putNull("in_progress_workout_id")
                 converted.putNull("in_progress_hiit_workout_id")
             }
@@ -325,6 +326,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 converted.put("fulfilled_kind", values.getAsString("fulfilled_kind") ?: "STRENGTH")
                 converted.put("workout_id", values.getAsString("workout_id")?.toLongOrNull())
                 converted.put("hiit_workout_id", values.getAsString("hiit_workout_id")?.toLongOrNull())
+                converted.put("fulfilled_template_id", values.getAsString("fulfilled_template_id")?.toLongOrNull())
                 converted.put("label", values.getAsString("label") ?: "")
                 converted.put("completed_at", values.getAsString("completed_at")?.toLongOrNull() ?: 0L)
             }
