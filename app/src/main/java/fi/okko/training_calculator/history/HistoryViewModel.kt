@@ -88,9 +88,9 @@ class HistoryViewModel(
     var uiState by mutableStateOf(HistoryUiState())
         private set
 
-    init {
-        refreshHistory()
-    }
+    // No init-time refresh: the History tab's composable refreshes on entry
+    // (MainActivity LaunchedEffect), so loading here would run the queries at
+    // app startup even when the tab is never opened.
 
     fun refreshHistory() {
         val selectedMonthStart = uiState.selectedMonthStartMillis

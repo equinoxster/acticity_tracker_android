@@ -43,12 +43,11 @@ class StatsViewModel(
     private val repository: WorkoutRepository
 ) : ViewModel() {
 
+    // isLoading starts true so the screen shows a spinner until the first
+    // refresh (triggered on tab entry by MainActivity) completes; there is no
+    // init-time refresh, so app startup skips these queries entirely.
     var uiState by mutableStateOf(StatsUiState(isLoading = true))
         private set
-
-    init {
-        refreshStats()
-    }
 
     fun refreshStats() {
         val selectedRange = uiState.selectedDateRange
