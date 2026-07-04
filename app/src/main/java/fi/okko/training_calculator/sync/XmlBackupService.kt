@@ -150,6 +150,10 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
 
     private fun overwriteAllData(tableRows: Map<String, List<ContentValues>>) {
         val db = dbHelper.writableDatabase
+        // Known limitation: the pragma is connection-wide on the shared helper, so a
+        // writer queued behind this transaction can briefly run before the finally
+        // re-enables enforcement. Harmless for well-formed writes; the alternative
+        // (app-level locking around every write) is not worth it.
         db.execSQL("PRAGMA foreign_keys=OFF")
         try {
             db.transaction {
