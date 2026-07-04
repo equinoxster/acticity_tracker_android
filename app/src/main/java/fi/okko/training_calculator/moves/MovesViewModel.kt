@@ -184,6 +184,10 @@ class MovesViewModel(
                 MoveSaveResult.TrackingModeLocked -> uiState.copy(
                     inlineError = "Can't change tracking type on a move that's already been used."
                 )
+
+                MoveSaveResult.Failed -> uiState.copy(
+                    inlineError = "Could not save the move."
+                )
             }
 
             if (result == MoveSaveResult.Saved) {

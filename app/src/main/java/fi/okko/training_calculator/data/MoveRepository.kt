@@ -76,8 +76,11 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             }
             db.insertOrThrow("moves", null, values)
             MoveSaveResult.Saved
-        } catch (_: Exception) {
+        } catch (_: SQLiteConstraintException) {
+            // The unique name index is the only realistic constraint on this insert.
             MoveSaveResult.DuplicateName
+        } catch (_: Exception) {
+            MoveSaveResult.Failed
         }
     }
 
@@ -121,6 +124,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             // The only realistic constraint inside this transaction is the unique name
             // index (the history-split inserts copy rows read within the same transaction).
             MoveSaveResult.DuplicateName
+        } catch (_: Exception) {
+            MoveSaveResult.Failed
         } finally {
             if (db.inTransaction()) db.endTransaction()
         }
@@ -265,7 +270,11 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("tracking_mode", trackingMode)
             }
             db.insertOrThrow("moves", null, values)
-        } catch (_: Exception) {
+        } catch (_: SQLiteConstraintException) {
+            // Lost a race with a concurrent insert of the same name — genuinely
+            // "already existed". Unexpected failures propagate to the caller
+            // (RestApiSyncService import paths run inside try/catch) instead of
+            // being mislabeled as a duplicate.
             null
         }
     }

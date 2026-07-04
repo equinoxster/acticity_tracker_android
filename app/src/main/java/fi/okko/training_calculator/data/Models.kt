@@ -258,6 +258,7 @@ sealed interface MoveSaveResult {
     data object EmptyName : MoveSaveResult
     data object DuplicateName : MoveSaveResult
     data object TrackingModeLocked : MoveSaveResult
+    data object Failed : MoveSaveResult
 }
 
 sealed interface MoveDeleteResult {
