@@ -290,6 +290,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    /**
+     * Builds a lookup of the reps/weight performed in [workoutId], keyed by (move, set number,
+     * side), for seeding "what you did last loop" prefill in a later regime workout. Time-tracked
+     * entries are skipped (no reps/weight). On the rare duplicate key — the same move used in two
+     * groups with the same set number — the later entry wins.
+     */
+    fun getLastLoopSetReference(workoutId: Long): Map<LastLoopSetKey, LastLoopSet> {
+        return getWorkoutEntries(workoutId)
+            .filter { it.trackingMode == TrackingMode.WEIGHT }
+            .associate { entry ->
+                LastLoopSetKey(entry.moveId, entry.setNo, entry.side) to
+                    LastLoopSet(entry.reps, entry.weight)
+            }
+    }
+
     fun updateWorkoutEntry(entryId: Long, reps: Int, weight: Double, durationSeconds: Int = 0): Boolean {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {

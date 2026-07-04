@@ -375,6 +375,20 @@ class WorkoutRepositoryInstrumentedTest {
         assertTrue(historyAfterDelete.isEmpty())
     }
 
+    @Test
+    fun last_loop_reference_maps_move_and_set_to_reps_and_weight() {
+        val squatId = createMove("Back Squat")
+        val workout = workoutRepository.startWorkout(startedAtMillis = 1_000)
+        workoutRepository.addWorkoutEntry(workout, squatId, reps = 5, weight = 60.0)
+        workoutRepository.addWorkoutEntry(workout, squatId, reps = 5, weight = 62.5)
+        workoutRepository.endWorkout(workout)
+
+        val reference = workoutRepository.getLastLoopSetReference(workout)
+
+        assertEquals(LastLoopSet(5, 60.0), reference[LastLoopSetKey(squatId, 1, MoveSide.BOTH)])
+        assertEquals(LastLoopSet(5, 62.5), reference[LastLoopSetKey(squatId, 2, MoveSide.BOTH)])
+    }
+
     private fun createMove(name: String): Long {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)

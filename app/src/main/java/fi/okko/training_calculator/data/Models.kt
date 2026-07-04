@@ -253,6 +253,19 @@ data class MoveOverloadHint(
     val avgWeight: Double?   // null when all recorded entries have weight = 0
 )
 
+/** Reps × weight performed for one set, used to seed progressive-overload prefill from a prior loop. */
+data class LastLoopSet(
+    val reps: Int,
+    val weight: Double
+)
+
+/** Identifies one performed set within a workout: exercise, set number, and side. */
+data class LastLoopSetKey(
+    val moveId: Long,
+    val setNo: Int,
+    val side: MoveSide
+)
+
 sealed interface MoveSaveResult {
     data object Saved : MoveSaveResult
     data object EmptyName : MoveSaveResult
