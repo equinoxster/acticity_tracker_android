@@ -20,14 +20,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -36,10 +32,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +41,7 @@ import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.data.WorkoutTemplate
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 
 @Composable
 fun TemplateManagementScreen(
@@ -147,12 +140,13 @@ fun TemplateManagementScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         if (uiState.selectedWorkoutMode == WorkoutMode.STANDARD) {
-            TemplateDropdown(
+            ReadOnlyDropdownPicker(
                 label = "Template",
-                placeholder = "Select template",
-                names = uiState.templates.map { it.id to it.name },
-                selectedId = uiState.selectedTemplateId,
-                onSelect = onSelectTemplate
+                options = uiState.templates,
+                selected = uiState.templates.firstOrNull { it.id == uiState.selectedTemplateId },
+                optionLabel = { it.name },
+                onSelect = { onSelectTemplate(it.id) },
+                placeholder = "Select template"
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -165,12 +159,13 @@ fun TemplateManagementScreen(
                 onDelete = onDeleteSelectedTemplate
             )
         } else {
-            TemplateDropdown(
+            ReadOnlyDropdownPicker(
                 label = "HIIT template",
-                placeholder = "Select HIIT template",
-                names = uiState.hiitTemplates.map { it.id to it.name },
-                selectedId = uiState.selectedHiitTemplateId,
-                onSelect = onSelectHiitTemplate
+                options = uiState.hiitTemplates,
+                selected = uiState.hiitTemplates.firstOrNull { it.id == uiState.selectedHiitTemplateId },
+                optionLabel = { it.name },
+                onSelect = { onSelectHiitTemplate(it.id) },
+                placeholder = "Select HIIT template"
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -358,10 +353,14 @@ private fun HiitTemplateEditor(
                             )
                         }
                     }
-                    TemplateMovePicker(
-                        moves = uiState.activeMoves,
-                        selectedMoveId = round.moveId,
-                        onSelectMove = { onHiitTemplateDraftMoveChanged(round.rowId, it) }
+                    ReadOnlyDropdownPicker(
+                        label = "Move",
+                        options = uiState.activeMoves,
+                        selected = uiState.activeMoves.firstOrNull { it.id == round.moveId },
+                        optionLabel = { it.name },
+                        onSelect = { onHiitTemplateDraftMoveChanged(round.rowId, it.id) },
+                        placeholder = "Select move",
+                        enabled = true
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -600,10 +599,14 @@ private fun TemplateDraftEntryCard(
                     }
                 }
             }
-            TemplateMovePicker(
-                moves = moves,
-                selectedMoveId = entry.moveId,
-                onSelectMove = onMoveChanged
+            ReadOnlyDropdownPicker(
+                label = "Move",
+                options = moves,
+                selected = moves.firstOrNull { it.id == entry.moveId },
+                optionLabel = { it.name },
+                onSelect = { onMoveChanged(it.id) },
+                placeholder = "Select move",
+                enabled = true
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (isTimeTracked) {
@@ -634,93 +637,6 @@ private fun TemplateDraftEntryCard(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TemplateDropdown(
-    label: String,
-    placeholder: String,
-    names: List<Pair<Long, String>>,
-    selectedId: Long?,
-    onSelect: (Long) -> Unit
-) {
-    val selectedName = names.firstOrNull { it.first == selectedId }?.second ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (names.isNotEmpty()) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = names.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = names.isNotEmpty())
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            names.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(id)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TemplateMovePicker(
-    moves: List<MoveItem>,
-    selectedMoveId: Long?,
-    onSelectMove: (Long) -> Unit
-) {
-    val selectedName = moves.firstOrNull { it.id == selectedMoveId }?.name ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Move") },
-            placeholder = { Text("Select move") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            moves.forEach { move ->
-                DropdownMenuItem(
-                    text = { Text(move.name) },
-                    onClick = {
-                        expanded = false
-                        onSelectMove(move.id)
-                    }
-                )
             }
         }
     }

@@ -18,13 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -55,6 +50,7 @@ import fi.okko.training_calculator.data.WorkoutStats
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
 import fi.okko.training_calculator.ui.common.formatWeightKg
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -759,7 +755,6 @@ private fun HiitMoveStatCard(stat: HiitMoveStats) {
 
 // ---------- Shared pickers and chart ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatsMovePicker(
     label: String,
@@ -767,39 +762,13 @@ private fun StatsMovePicker(
     selectedId: Long?,
     onSelect: (Long) -> Unit
 ) {
-    val selectedName = names.firstOrNull { it.first == selectedId }?.second ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (names.isNotEmpty()) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = names.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = names.isNotEmpty())
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            names.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(id)
-                    }
-                )
-            }
-        }
-    }
+    ReadOnlyDropdownPicker(
+        label = label,
+        options = names,
+        selected = names.firstOrNull { it.first == selectedId },
+        optionLabel = { it.second },
+        onSelect = { onSelect(it.first) }
+    )
 }
 
 @Composable
