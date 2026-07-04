@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.LastEntryInfo
+import fi.okko.training_calculator.data.LastLoopSet
+import fi.okko.training_calculator.data.LastLoopSetKey
 import fi.okko.training_calculator.data.Laterality
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSide
@@ -83,7 +85,8 @@ data class WorkoutUiState(
     val hiitSessionMessage: String? = null,
     val completedHiitWorkoutVersion: Int = 0,
     val lastCompletedHiitWorkoutId: Long? = null,
-    val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null
+    val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null,
+    val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
@@ -100,6 +103,13 @@ data class WorkoutUiState(
         }
     val isCopyModeActive: Boolean
         get() = (copiedFromWorkoutId != null || copiedFromTemplateId != null) && remainingTemplateEntries.isNotEmpty()
+
+    /** Previous-loop performance for the set currently being logged in copy mode, if any. */
+    val currentLastLoopSet: LastLoopSet?
+        get() {
+            val planned = remainingTemplateEntries.firstOrNull() ?: return null
+            return WorkoutSetPlanner.lastLoopSetFor(lastLoopReference, planned.moveId, planned.setNo, selectedSide)
+        }
     val isHiitActive: Boolean
         get() = activeHiitWorkoutId != null
     val isAnyWorkoutActive: Boolean
@@ -858,8 +868,19 @@ class WorkoutViewModel(
         copiedFromTemplateId = null,
         remainingTemplateEntries = emptyList(),
         moveOverloadHint = null,
+        lastLoopReference = null,
         nowMillis = System.currentTimeMillis()
     )
+
+    /** Reps/weight strings for [entry], seeded from [reference] when a like-for-like set exists. */
+    private fun seededPrefill(
+        entry: WorkoutTemplateEntry,
+        side: MoveSide,
+        reference: Map<LastLoopSetKey, LastLoopSet>?
+    ): Pair<String, String> {
+        val ref = WorkoutSetPlanner.lastLoopSetFor(reference, entry.moveId, entry.setNo, side)
+        return (ref?.reps ?: entry.reps).toString() to (ref?.weight ?: entry.weight).toString()
+    }
 
     /** Baseline for every HIIT session transition: session tracking and phase progress cleared. */
     private fun WorkoutUiState.clearedHiitSession(): WorkoutUiState = copy(
@@ -911,7 +932,7 @@ class WorkoutViewModel(
         }
     }
 
-    fun startWorkoutFromTemplate(templateId: Long) {
+    fun startWorkoutFromTemplate(templateId: Long, lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null) {
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the current workout before starting from template.")
             return
@@ -925,29 +946,36 @@ class WorkoutViewModel(
                 uiState = uiState.copy(inlineError = "Selected template has no entries.")
                 return@launch
             }
-            startCopyModeWorkout(templateEntries, copiedFromTemplateId = templateId)
+            startCopyModeWorkout(
+                templateEntries,
+                copiedFromTemplateId = templateId,
+                lastLoopReference = lastLoopReference
+            )
         }
     }
 
     private suspend fun startCopyModeWorkout(
         entries: List<WorkoutTemplateEntry>,
         copiedFromWorkoutId: Long? = null,
-        copiedFromTemplateId: Long? = null
+        copiedFromTemplateId: Long? = null,
+        lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
     ) {
         val startMillis = System.currentTimeMillis()
         val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout(startMillis) }
         val first = entries.first()
+        val (firstReps, firstWeight) = seededPrefill(first, MoveSide.LEFT, lastLoopReference)
         uiState = uiState.clearedStandardSession().copy(
             selectedWorkoutMode = WorkoutMode.STANDARD,
             activeWorkoutId = workoutId,
             workoutStartMillis = startMillis,
             selectedMoveId = first.moveId,
-            repsInput = first.reps.toString(),
-            weightInput = first.weight.toString(),
+            repsInput = firstReps,
+            weightInput = firstWeight,
             durationInput = if (first.durationSeconds > 0) first.durationSeconds.toString() else "",
             copiedFromWorkoutId = copiedFromWorkoutId,
             copiedFromTemplateId = copiedFromTemplateId,
-            remainingTemplateEntries = entries
+            remainingTemplateEntries = entries,
+            lastLoopReference = lastLoopReference
         )
         startTimer()
     }
@@ -1124,9 +1152,10 @@ class WorkoutViewModel(
                 val advance = !unilateral || side == MoveSide.RIGHT
                 if (!advance) {
                     val planned = uiState.remainingTemplateEntries.first()
+                    val (reps, weight) = seededPrefill(planned, uiState.selectedSide, uiState.lastLoopReference)
                     uiState = uiState.copy(
-                        repsInput = planned.reps.toString(),
-                        weightInput = planned.weight.toString(),
+                        repsInput = reps,
+                        weightInput = weight,
                         durationInput = if (planned.durationSeconds > 0) planned.durationSeconds.toString() else "",
                         inlineError = null
                     )
@@ -1146,11 +1175,12 @@ class WorkoutViewModel(
                         )
                     } else {
                         val next = remaining.first()
+                        val (reps, weight) = seededPrefill(next, MoveSide.LEFT, uiState.lastLoopReference)
                         uiState = uiState.copy(
                             remainingTemplateEntries = remaining,
                             selectedMoveId = next.moveId,
-                            repsInput = next.reps.toString(),
-                            weightInput = next.weight.toString(),
+                            repsInput = reps,
+                            weightInput = weight,
                             durationInput = if (next.durationSeconds > 0) next.durationSeconds.toString() else "",
                             selectedSide = MoveSide.LEFT,
                             inlineError = null
