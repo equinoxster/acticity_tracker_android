@@ -81,21 +81,26 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TrainingTrackerApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val moveRepository = remember {
-        MoveRepository(TrainingDbHelper(context.applicationContext))
+    // Single shared helper: multiple SQLiteOpenHelpers over the same file each hold
+    // their own connection and risk lock contention (e.g. SMB import vs. workout write).
+    val dbHelper = remember {
+        TrainingDbHelper(context.applicationContext)
     }
-    val workoutRepository = remember {
-        WorkoutRepository(TrainingDbHelper(context.applicationContext))
+    val moveRepository = remember(dbHelper) {
+        MoveRepository(dbHelper)
     }
-    val regimeRepository = remember {
-        RegimeRepository(TrainingDbHelper(context.applicationContext))
+    val workoutRepository = remember(dbHelper) {
+        WorkoutRepository(dbHelper)
+    }
+    val regimeRepository = remember(dbHelper) {
+        RegimeRepository(dbHelper)
     }
     val factory = remember(moveRepository, workoutRepository, regimeRepository) {
         val appContext = context.applicationContext
-        val backupService = XmlBackupService(appContext)
+        val backupService = XmlBackupService(appContext, dbHelper)
         val smbSyncService = SmbSyncService(backupService)
         val syncSettingsStore = SyncSettingsStore(appContext)
-        val settingsDataService = SettingsDataService(appContext)
+        val settingsDataService = SettingsDataService(dbHelper)
         val restApiSyncService = RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository)
         AppViewModelFactory(
             moveRepository = moveRepository,

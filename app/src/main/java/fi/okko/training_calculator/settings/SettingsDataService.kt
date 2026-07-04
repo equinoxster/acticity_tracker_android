@@ -1,15 +1,13 @@
 package fi.okko.training_calculator.settings
 
-import android.content.Context
 import androidx.core.database.sqlite.transaction
 import fi.okko.training_calculator.data.MovementGroup
 import fi.okko.training_calculator.data.MovementHeight
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.TrainingDbHelper
 
-class SettingsDataService(context: Context) {
+class SettingsDataService(private val dbHelper: TrainingDbHelper) {
 
-    private val dbHelper = TrainingDbHelper(context.applicationContext)
     private val moveRepository = MoveRepository(dbHelper)
 
     fun clearTrainingData(): Result<Unit> = runCatching {

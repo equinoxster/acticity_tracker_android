@@ -17,10 +17,9 @@ import java.io.OutputStream
 import org.xmlpull.v1.XmlPullParser
 
 @Suppress("unused")
-class XmlBackupService(context: Context) {
+class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper) {
 
     private val appContext = context.applicationContext
-    private val dbHelper = TrainingDbHelper(context.applicationContext)
 
     fun exportToUri(uri: Uri): Result<Unit> = runCatching {
         val resolver = appContext.contentResolver
