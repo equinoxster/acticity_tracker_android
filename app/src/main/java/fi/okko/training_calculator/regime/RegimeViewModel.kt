@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitTemplate
+import fi.okko.training_calculator.data.LastLoopSet
+import fi.okko.training_calculator.data.LastLoopSetKey
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RegimeSlot
 import fi.okko.training_calculator.data.RegimeSlotKind
@@ -28,7 +30,8 @@ data class RegimeSlotDraft(
 /** One-shot request to start today's workout; consumed by MainActivity when handled. */
 data class RegimeLaunchRequest(
     val kind: RegimeSlotKind,
-    val templateId: Long?
+    val templateId: Long?,
+    val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
 )
 
 data class RegimeUiState(
@@ -184,10 +187,19 @@ class RegimeViewModel(
 
     private fun launchFulfillment(kind: RegimeSlotKind, templateId: Long?, label: String) {
         viewModelScope.launch {
-            val armed = withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, templateId, label) }
+            val (armed, reference) = withContext(Dispatchers.IO) {
+                val didArm = regimeRepository.beginFulfillment(kind, templateId, label)
+                val ref = if (didArm && kind == RegimeSlotKind.STRENGTH && templateId != null) {
+                    regimeRepository.findPreviousLoopStrengthWorkoutId(templateId)
+                        ?.let { workoutRepository.getLastLoopSetReference(it) }
+                } else {
+                    null
+                }
+                didArm to ref
+            }
             uiState = if (armed) {
                 uiState.copy(
-                    pendingLaunch = RegimeLaunchRequest(kind, templateId),
+                    pendingLaunch = RegimeLaunchRequest(kind, templateId, reference),
                     launchWorkoutVersion = uiState.launchWorkoutVersion + 1,
                     isSubstitutePickerOpen = false
                 )

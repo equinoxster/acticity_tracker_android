@@ -161,7 +161,8 @@ private fun TrainingTrackerApp() {
                 when {
                     launch.kind == RegimeSlotKind.HIIT && launch.templateId != null ->
                         workoutViewModel.startHiitWorkoutFromTemplate(launch.templateId)
-                    launch.templateId != null -> workoutViewModel.startWorkoutFromTemplate(launch.templateId)
+                    launch.templateId != null ->
+                        workoutViewModel.startWorkoutFromTemplate(launch.templateId, launch.lastLoopReference)
                     else -> workoutViewModel.startWorkout()
                 }
                 navController.navigate(Route.WORKOUT)
