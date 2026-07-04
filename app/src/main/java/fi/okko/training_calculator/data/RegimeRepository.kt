@@ -236,7 +236,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
      * binding, so a stray second Start tap would sever the in-progress slot workout from
      * its slot and completing it would no longer advance the regime.
      */
-    fun beginFulfillment(kind: RegimeSlotKind, label: String): Boolean {
+    fun beginFulfillment(kind: RegimeSlotKind, templateId: Long?, label: String): Boolean {
         val db = dbHelper.writableDatabase
         val active = readActiveRegime(db) ?: return false
         if (active.inProgressKind != null && isBoundWorkoutOpen(db, active)) return false
@@ -245,6 +245,8 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             ContentValues().apply {
                 put("in_progress_kind", kind.name)
                 put("in_progress_label", label)
+                if (templateId != null) put("in_progress_template_id", templateId)
+                else putNull("in_progress_template_id")
                 putNull("in_progress_workout_id")
                 putNull("in_progress_hiit_workout_id")
             },
@@ -296,6 +298,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             ContentValues().apply {
                 putNull("in_progress_kind")
                 putNull("in_progress_label")
+                putNull("in_progress_template_id")
                 putNull("in_progress_workout_id")
                 putNull("in_progress_hiit_workout_id")
             },
@@ -403,6 +406,8 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                         put("fulfilled_kind", kind.name)
                         if (workoutId != null) put("workout_id", workoutId) else putNull("workout_id")
                         if (hiitWorkoutId != null) put("hiit_workout_id", hiitWorkoutId) else putNull("hiit_workout_id")
+                        if (active.inProgressTemplateId != null) put("fulfilled_template_id", active.inProgressTemplateId)
+                        else putNull("fulfilled_template_id")
                         put("label", label)
                         put("completed_at", completedAtMillis)
                     }
@@ -418,6 +423,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                 val values = ContentValues().apply {
                     putNull("in_progress_kind")
                     putNull("in_progress_label")
+                    putNull("in_progress_template_id")
                     putNull("in_progress_workout_id")
                     putNull("in_progress_hiit_workout_id")
                 }
@@ -442,7 +448,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             """
             SELECT id, name, total_loops, loop_gap_days, started_at, current_loop, current_slot_index,
                    current_slot_due_at, status, in_progress_kind, in_progress_label,
-                   in_progress_workout_id, in_progress_hiit_workout_id
+                   in_progress_workout_id, in_progress_hiit_workout_id, in_progress_template_id
             FROM active_regime LIMIT 1
             """.trimIndent(),
             null
@@ -461,7 +467,8 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                 inProgressKind = cursor.getString(9)?.let { RegimeSlotKind.valueOf(it) },
                 inProgressLabel = cursor.getString(10),
                 inProgressWorkoutId = if (cursor.isNull(11)) null else cursor.getLong(11),
-                inProgressHiitWorkoutId = if (cursor.isNull(12)) null else cursor.getLong(12)
+                inProgressHiitWorkoutId = if (cursor.isNull(12)) null else cursor.getLong(12),
+                inProgressTemplateId = if (cursor.isNull(13)) null else cursor.getLong(13)
             )
         }
         val slots = db.rawQuery(
@@ -502,8 +509,40 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             inProgressLabel = base.inProgressLabel,
             inProgressWorkoutId = base.inProgressWorkoutId,
             inProgressHiitWorkoutId = base.inProgressHiitWorkoutId,
+            inProgressTemplateId = base.inProgressTemplateId,
             slots = slots
         )
+    }
+
+    /**
+     * The workout id from the most recent prior loop that fulfilled the current slot with the same
+     * template as [templateId]. Returns null when there was no like-for-like prior loop (first loop,
+     * a substituted session, or an unguided workout) — the caller then shows no reference.
+     */
+    fun findPreviousLoopStrengthWorkoutId(templateId: Long): Long? {
+        val db = dbHelper.readableDatabase
+        val active = readActiveRegime(db) ?: return null
+        db.rawQuery(
+            """
+            SELECT workout_id FROM regime_log
+            WHERE active_regime_id = ?
+              AND slot_index = ?
+              AND fulfilled_kind = 'STRENGTH'
+              AND fulfilled_template_id = ?
+              AND loop_no < ?
+              AND workout_id IS NOT NULL
+            ORDER BY loop_no DESC, id DESC
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(
+                active.id.toString(),
+                active.currentSlotIndex.toString(),
+                templateId.toString(),
+                active.currentLoop.toString()
+            )
+        ).use { cursor ->
+            return if (cursor.moveToNext()) cursor.getLong(0) else null
+        }
     }
 
     private fun getRegimeLog(db: SQLiteDatabase, activeRegimeId: Long): List<RegimeLogEntry> {
@@ -559,7 +598,8 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         val inProgressKind: RegimeSlotKind?,
         val inProgressLabel: String?,
         val inProgressWorkoutId: Long?,
-        val inProgressHiitWorkoutId: Long?
+        val inProgressHiitWorkoutId: Long?,
+        val inProgressTemplateId: Long?
     )
 
     private fun regimeTemplateExists(db: SQLiteDatabase, id: Long): Boolean {

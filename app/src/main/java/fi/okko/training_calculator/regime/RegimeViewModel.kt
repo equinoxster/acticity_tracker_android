@@ -184,7 +184,7 @@ class RegimeViewModel(
 
     private fun launchFulfillment(kind: RegimeSlotKind, templateId: Long?, label: String) {
         viewModelScope.launch {
-            val armed = withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, label) }
+            val armed = withContext(Dispatchers.IO) { regimeRepository.beginFulfillment(kind, templateId, label) }
             uiState = if (armed) {
                 uiState.copy(
                     pendingLaunch = RegimeLaunchRequest(kind, templateId),

@@ -354,6 +354,7 @@ data class ActiveRegime(
     val inProgressLabel: String?,
     val inProgressWorkoutId: Long?,
     val inProgressHiitWorkoutId: Long?,
+    val inProgressTemplateId: Long?,
     val slots: List<RegimeSlotView>
 )
 
