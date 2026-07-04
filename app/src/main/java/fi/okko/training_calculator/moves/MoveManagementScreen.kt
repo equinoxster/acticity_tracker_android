@@ -254,7 +254,7 @@ fun MoveManagementScreen(
             onDismissRequest = onDismissUsedMoveDialog,
             title = { Text("Cannot delete used move") },
             text = {
-                Text("${pendingDisable.name} is used in existing workouts. Disable it so it is hidden from workout selection?")
+                Text("${pendingDisable.name} is used in existing workouts or templates (including HIIT). Disable it so it is hidden from workout selection?")
             },
             confirmButton = {
                 TextButton(onClick = onConfirmDisableUsedMove) {

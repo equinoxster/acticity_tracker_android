@@ -32,11 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,12 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.HiitPhaseType
-import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
+import fi.okko.training_calculator.ui.common.formatWeightKg
 
 @Composable
 fun WorkoutScreen(
@@ -361,10 +359,13 @@ private fun StandardWorkoutContent(
     if (!uiState.isCopyModeActive) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        MovePicker(
-            moves = uiState.activeMoves,
-            selectedMoveId = uiState.selectedMoveId,
-            onSelectMove = onSelectMove,
+        ReadOnlyDropdownPicker(
+            label = "Move",
+            options = uiState.activeMoves,
+            selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
+            optionLabel = { it.name },
+            onSelect = { onSelectMove(it.id) },
+            placeholder = "Select move",
             enabled = true
         )
     }
@@ -386,7 +387,7 @@ private fun StandardWorkoutContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 val weightText = if (hint.avgWeight != null) {
-                    "%.1f kg".format(hint.avgWeight)
+                    formatWeightKg(hint.avgWeight)
                 } else {
                     "bodyweight"
                 }
@@ -504,7 +505,12 @@ private fun StandardWorkoutContent(
     }
 
     Spacer(modifier = Modifier.height(16.dp))
-    val loggedSetCount = uiState.entries.map { it.moveIdx to it.setNo }.distinct().size
+    // Remembered on the entries list: the per-second timer recomposes this
+    // composable, and these would otherwise be recomputed every tick.
+    val loggedSetCount = remember(uiState.entries) {
+        uiState.entries.map { it.moveIdx to it.setNo }.distinct().size
+    }
+    val reversedEntries = remember(uiState.entries) { uiState.entries.asReversed() }
     Text(
         "Logged sets ($loggedSetCount)",
         style = MaterialTheme.typography.titleSmall,
@@ -516,7 +522,7 @@ private fun StandardWorkoutContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(uiState.entries.reversed()) { entry ->
+        items(reversedEntries) { entry ->
             LoggedSetCard(
                 moveIdx = entry.moveIdx,
                 setNo = entry.setNo,
@@ -583,7 +589,7 @@ private fun LoggedSetCard(
             Text(
                 buildString {
                     if (side != MoveSide.BOTH) append("${side.name.first()} ")
-                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × $weight kg")
+                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × ${formatWeightKg(weight)}")
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -606,10 +612,13 @@ private fun HiitWorkoutContent(
             title = "No active HIIT workout",
             subtitle = "Pick a HIIT template to get started."
         )
-        HiitTemplatePicker(
-            templates = uiState.hiitTemplates,
-            selectedTemplateId = uiState.selectedHiitTemplateId,
-            onSelectTemplate = onSelectHiitTemplate
+        ReadOnlyDropdownPicker(
+            label = "HIIT template",
+            options = uiState.hiitTemplates,
+            selected = uiState.hiitTemplates.firstOrNull { it.id == uiState.selectedHiitTemplateId },
+            optionLabel = { it.name },
+            onSelect = { onSelectHiitTemplate(it.id) },
+            placeholder = "Select HIIT template"
         )
         Spacer(modifier = Modifier.height(12.dp))
         Button(
@@ -784,91 +793,4 @@ private fun SaveDiscardWorkoutDialog(
             }
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HiitTemplatePicker(
-    templates: List<fi.okko.training_calculator.data.HiitTemplate>,
-    selectedTemplateId: Long?,
-    onSelectTemplate: (Long) -> Unit
-) {
-    val selectedName = templates.firstOrNull { it.id == selectedTemplateId }?.name ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (templates.isNotEmpty()) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("HIIT template") },
-            placeholder = { Text("Select HIIT template") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = templates.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = templates.isNotEmpty())
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            templates.forEach { template ->
-                DropdownMenuItem(
-                    text = { Text(template.name) },
-                    onClick = {
-                        expanded = false
-                        onSelectTemplate(template.id)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MovePicker(
-    moves: List<MoveItem>,
-    selectedMoveId: Long?,
-    onSelectMove: (Long) -> Unit,
-    enabled: Boolean
-) {
-    val selectedName = moves.firstOrNull { it.id == selectedMoveId }?.name ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (enabled) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Move") },
-            placeholder = { Text("Select move") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = enabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = enabled)
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            moves.forEach { move ->
-                DropdownMenuItem(
-                    text = { Text(move.name) },
-                    onClick = {
-                        expanded = false
-                        onSelectMove(move.id)
-                    }
-                )
-            }
-        }
-    }
 }

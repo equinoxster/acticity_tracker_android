@@ -1,5 +1,3 @@
-@file:Suppress("unused", "UNUSED_PARAMETER")
-
 package fi.okko.training_calculator.stats
 
 import androidx.compose.runtime.getValue
@@ -41,17 +39,15 @@ data class StatsUiState(
     val isLoading: Boolean = false
 )
 
-@Suppress("unused")
 class StatsViewModel(
     private val repository: WorkoutRepository
 ) : ViewModel() {
 
+    // isLoading starts true so the screen shows a spinner until the first
+    // refresh (triggered on tab entry by MainActivity) completes; there is no
+    // init-time refresh, so app startup skips these queries entirely.
     var uiState by mutableStateOf(StatsUiState(isLoading = true))
         private set
-
-    init {
-        refreshStats()
-    }
 
     fun refreshStats() {
         val selectedRange = uiState.selectedDateRange
@@ -119,15 +115,6 @@ class StatsViewModel(
             selectedHiitMoveId = moveId,
             hiitSelectionMessage = null
         )
-    }
-
-    @Suppress("unused")
-    private fun keepCallbackReferences() {
-        // Kept for IDE false-positive suppression compatibility.
-        onTabSelected(uiState.selectedTab)
-        uiState.selectedMoveId?.let { onMoveSelected(it) }
-        uiState.selectedHiitMoveId?.let { onHiitMoveSelected(it) }
-        refreshStats()
     }
 
     private fun resolveSelectedMove(

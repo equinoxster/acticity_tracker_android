@@ -834,6 +834,47 @@ class WorkoutViewModel(
         uiState = uiState.copy(pendingHiitTemplateOverwrite = null)
     }
 
+    /**
+     * Baseline for every standard-workout session transition (start/end/discard/copy-start):
+     * no active session, logging inputs and copy-mode state cleared, template editor closed,
+     * side back to LEFT so a unilateral move never inherits the previous session's side.
+     */
+    private fun WorkoutUiState.clearedStandardSession(): WorkoutUiState = copy(
+        activeWorkoutId = null,
+        workoutStartMillis = null,
+        selectedMoveId = null,
+        selectedSide = MoveSide.LEFT,
+        repsInput = "",
+        weightInput = "",
+        durationInput = "",
+        inlineError = null,
+        entries = emptyList(),
+        templateNameInput = "",
+        isTemplateEditorOpen = false,
+        editingTemplateId = null,
+        templateDraftEntries = emptyList(),
+        pendingTemplateOverwrite = null,
+        copiedFromWorkoutId = null,
+        copiedFromTemplateId = null,
+        remainingTemplateEntries = emptyList(),
+        moveOverloadHint = null,
+        nowMillis = System.currentTimeMillis()
+    )
+
+    /** Baseline for every HIIT session transition: session tracking and phase progress cleared. */
+    private fun WorkoutUiState.clearedHiitSession(): WorkoutUiState = copy(
+        activeHiitWorkoutId = null,
+        activeHiitTemplateId = null,
+        activeHiitWorkoutStartMillis = null,
+        activeHiitTemplateName = "",
+        hiitCurrentPhaseType = null,
+        hiitCurrentMoveName = null,
+        hiitNextMoveName = null,
+        hiitCurrentRoundIndex = null,
+        hiitPhaseRemainingSeconds = 0,
+        hiitTotalRemainingSeconds = 0
+    )
+
     fun startWorkout() {
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the active workout before starting a new one.")
@@ -844,26 +885,10 @@ class WorkoutViewModel(
             val startMillis = withContext(Dispatchers.IO) {
                 workoutRepository.getWorkoutStartMillis(workoutId)
             }
-            uiState = uiState.copy(
+            uiState = uiState.clearedStandardSession().copy(
                 selectedWorkoutMode = WorkoutMode.STANDARD,
                 activeWorkoutId = workoutId,
-                workoutStartMillis = startMillis,
-                selectedMoveId = null,
-                repsInput = "",
-                weightInput = "",
-                durationInput = "",
-                inlineError = null,
-                entries = emptyList(),
-                templateNameInput = "",
-                isTemplateEditorOpen = false,
-                editingTemplateId = null,
-                templateDraftEntries = emptyList(),
-                pendingTemplateOverwrite = null,
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = emptyList(),
-                nowMillis = System.currentTimeMillis(),
-                moveOverloadHint = null
+                workoutStartMillis = startMillis
             )
             startTimer()
         }
@@ -882,29 +907,7 @@ class WorkoutViewModel(
                 uiState = uiState.copy(inlineError = "Selected workout has no entries to copy.")
                 return@launch
             }
-
-            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
-            val startMillis = withContext(Dispatchers.IO) {
-                workoutRepository.getWorkoutStartMillis(workoutId)
-            }
-            val firstEntry = templateEntries.first()
-
-            uiState = uiState.copy(
-                selectedWorkoutMode = WorkoutMode.STANDARD,
-                activeWorkoutId = workoutId,
-                workoutStartMillis = startMillis,
-                selectedMoveId = firstEntry.moveId,
-                repsInput = firstEntry.reps.toString(),
-                weightInput = firstEntry.weight.toString(),
-                durationInput = if (firstEntry.durationSeconds > 0) firstEntry.durationSeconds.toString() else "",
-                inlineError = null,
-                entries = emptyList(),
-                copiedFromWorkoutId = workoutIdToCopy,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = templateEntries,
-                nowMillis = System.currentTimeMillis()
-            )
-            startTimer()
+            startCopyModeWorkout(templateEntries, copiedFromWorkoutId = workoutIdToCopy)
         }
     }
 
@@ -922,31 +925,31 @@ class WorkoutViewModel(
                 uiState = uiState.copy(inlineError = "Selected template has no entries.")
                 return@launch
             }
-
-            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
-            val startMillis = withContext(Dispatchers.IO) {
-                workoutRepository.getWorkoutStartMillis(workoutId)
-            }
-            val first = templateEntries.first()
-
-            uiState = uiState.copy(
-                selectedWorkoutMode = WorkoutMode.STANDARD,
-                activeWorkoutId = workoutId,
-                workoutStartMillis = startMillis,
-                selectedMoveId = first.moveId,
-                repsInput = first.reps.toString(),
-                weightInput = first.weight.toString(),
-                durationInput = if (first.durationSeconds > 0) first.durationSeconds.toString() else "",
-                inlineError = null,
-                entries = emptyList(),
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = templateId,
-                remainingTemplateEntries = templateEntries,
-                templateNameInput = "",
-                nowMillis = System.currentTimeMillis()
-            )
-            startTimer()
+            startCopyModeWorkout(templateEntries, copiedFromTemplateId = templateId)
         }
+    }
+
+    private suspend fun startCopyModeWorkout(
+        entries: List<WorkoutTemplateEntry>,
+        copiedFromWorkoutId: Long? = null,
+        copiedFromTemplateId: Long? = null
+    ) {
+        val startMillis = System.currentTimeMillis()
+        val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout(startMillis) }
+        val first = entries.first()
+        uiState = uiState.clearedStandardSession().copy(
+            selectedWorkoutMode = WorkoutMode.STANDARD,
+            activeWorkoutId = workoutId,
+            workoutStartMillis = startMillis,
+            selectedMoveId = first.moveId,
+            repsInput = first.reps.toString(),
+            weightInput = first.weight.toString(),
+            durationInput = if (first.durationSeconds > 0) first.durationSeconds.toString() else "",
+            copiedFromWorkoutId = copiedFromWorkoutId,
+            copiedFromTemplateId = copiedFromTemplateId,
+            remainingTemplateEntries = entries
+        )
+        startTimer()
     }
 
     fun startHiitWorkoutFromTemplate(templateId: Long) {
@@ -1174,26 +1177,9 @@ class WorkoutViewModel(
                 restApiSyncService?.uploadWorkout(workoutId)
             }
             stopTimer()
-            uiState = uiState.copy(
-                activeWorkoutId = null,
-                workoutStartMillis = null,
-                selectedMoveId = null,
-                repsInput = "",
-                weightInput = "",
-                durationInput = "",
-                inlineError = null,
-                entries = emptyList(),
-                templateNameInput = "",
-                isTemplateEditorOpen = false,
-                editingTemplateId = null,
-                templateDraftEntries = emptyList(),
-                pendingTemplateOverwrite = null,
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = emptyList(),
+            uiState = uiState.clearedStandardSession().copy(
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1,
-                lastCompletedWorkoutId = workoutId,
-                moveOverloadHint = null
+                lastCompletedWorkoutId = workoutId
             )
             refreshMoves()
             refreshTemplates()
@@ -1211,24 +1197,7 @@ class WorkoutViewModel(
             withContext(Dispatchers.IO) {
                 workoutRepository.deleteWorkout(workoutId)
             }
-            uiState = uiState.copy(
-                activeWorkoutId = null,
-                workoutStartMillis = null,
-                selectedMoveId = null,
-                repsInput = "",
-                weightInput = "",
-                durationInput = "",
-                inlineError = null,
-                entries = emptyList(),
-                templateNameInput = "",
-                isTemplateEditorOpen = false,
-                editingTemplateId = null,
-                templateDraftEntries = emptyList(),
-                pendingTemplateOverwrite = null,
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = emptyList(),
-                moveOverloadHint = null,
+            uiState = uiState.clearedStandardSession().copy(
                 discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
                 hasPendingDiscardNotice = true
             )
@@ -1261,28 +1230,9 @@ class WorkoutViewModel(
             stopTimer()
             hiitPhasePlans = emptyList()
             hiitPhaseIndex = 0
-            uiState = uiState.copy(
-                activeWorkoutId = null,
-                workoutStartMillis = null,
-                selectedMoveId = null,
-                repsInput = "",
-                weightInput = "",
-                durationInput = "",
-                entries = emptyList(),
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = emptyList(),
-                moveOverloadHint = null,
-                activeHiitWorkoutId = null,
-                activeHiitTemplateId = null,
-                activeHiitWorkoutStartMillis = null,
-                activeHiitTemplateName = "",
-                hiitCurrentPhaseType = null,
-                hiitCurrentMoveName = null,
-                hiitNextMoveName = null,
-                hiitCurrentRoundIndex = null,
-                hiitPhaseRemainingSeconds = 0,
-                hiitTotalRemainingSeconds = 0,
+            // uiState in the copy arguments still reads the pre-reset state, preserving
+            // whichever message the reset should not clobber.
+            uiState = uiState.clearedStandardSession().clearedHiitSession().copy(
                 // The idle HIIT view renders hiitSessionMessage, not inlineError.
                 inlineError = if (workoutId != null) "The active workout was removed by the data reset/import." else uiState.inlineError,
                 hiitSessionMessage = if (hiitWorkoutId != null) "The active HIIT workout was removed by the data reset/import." else uiState.hiitSessionMessage
@@ -1290,12 +1240,16 @@ class WorkoutViewModel(
         }
     }
 
+    /** Manual Finish mid-session: record only the phases that actually ran, not the full plan. */
     private fun endHiitWorkout() {
+        finishHiitWorkout(buildHiitPhaseRecords(elapsedHiitPhasePlans()))
+    }
+
+    private fun finishHiitWorkout(phases: List<WorkoutRepository.HiitWorkoutPhaseRecord>) {
         val workoutId = uiState.activeHiitWorkoutId ?: return
         val templateId = uiState.activeHiitTemplateId ?: return
         val startedAt = uiState.activeHiitWorkoutStartMillis ?: System.currentTimeMillis()
         val endedAt = System.currentTimeMillis()
-        val phases = buildHiitPhaseRecords(hiitPhasePlans)
         viewModelScope.launch {
             stopTimer()
             withContext(Dispatchers.IO) {
@@ -1313,17 +1267,7 @@ class WorkoutViewModel(
             }
             hiitPhasePlans = emptyList()
             hiitPhaseIndex = 0
-            uiState = uiState.copy(
-                activeHiitWorkoutId = null,
-                activeHiitTemplateId = null,
-                activeHiitWorkoutStartMillis = null,
-                activeHiitTemplateName = "",
-                hiitCurrentPhaseType = null,
-                hiitCurrentMoveName = null,
-                hiitNextMoveName = null,
-                hiitCurrentRoundIndex = null,
-                hiitPhaseRemainingSeconds = 0,
-                hiitTotalRemainingSeconds = 0,
+            uiState = uiState.clearedHiitSession().copy(
                 hiitSessionMessage = "HIIT workout completed.",
                 completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
                 lastCompletedHiitWorkoutId = workoutId,
@@ -1342,17 +1286,7 @@ class WorkoutViewModel(
             }
             hiitPhasePlans = emptyList()
             hiitPhaseIndex = 0
-            uiState = uiState.copy(
-                activeHiitWorkoutId = null,
-                activeHiitTemplateId = null,
-                activeHiitWorkoutStartMillis = null,
-                activeHiitTemplateName = "",
-                hiitCurrentPhaseType = null,
-                hiitCurrentMoveName = null,
-                hiitNextMoveName = null,
-                hiitCurrentRoundIndex = null,
-                hiitPhaseRemainingSeconds = 0,
-                hiitTotalRemainingSeconds = 0,
+            uiState = uiState.clearedHiitSession().copy(
                 hiitSessionMessage = "HIIT workout discarded.",
                 selectedWorkoutMode = WorkoutMode.HIIT,
                 discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
@@ -1390,6 +1324,7 @@ class WorkoutViewModel(
                     moveId = currentMoveId,
                     reps = previousEntry.reps,
                     weight = previousEntry.weight,
+                    side = previousEntry.side,
                     durationSeconds = previousEntry.durationSeconds
                 )
             }
@@ -1478,46 +1413,8 @@ class WorkoutViewModel(
     }
 
     private fun finalizeHiitWorkoutFromTimer() {
-        val workoutId = uiState.activeHiitWorkoutId ?: return
-        val templateId = uiState.activeHiitTemplateId ?: return
-        val startedAt = uiState.activeHiitWorkoutStartMillis ?: System.currentTimeMillis()
-        val endedAt = System.currentTimeMillis()
-        val phases = buildHiitPhaseRecords(hiitPhasePlans)
-        viewModelScope.launch {
-            stopTimer()
-            withContext(Dispatchers.IO) {
-                workoutRepository.completeHiitWorkout(
-                    workoutId = workoutId,
-                    templateId = templateId,
-                    startedAtMillis = startedAt,
-                    endedAtMillis = endedAt,
-                    phases = phases
-                )
-            }
-            // Upload to REST API in the background
-            launch(Dispatchers.IO) {
-                restApiSyncService?.uploadHiitWorkout(workoutId)
-            }
-            hiitPhasePlans = emptyList()
-            hiitPhaseIndex = 0
-            uiState = uiState.copy(
-                activeHiitWorkoutId = null,
-                activeHiitTemplateId = null,
-                activeHiitTemplateName = "",
-                activeHiitWorkoutStartMillis = null,
-                hiitCurrentPhaseType = null,
-                hiitCurrentMoveName = null,
-                hiitNextMoveName = null,
-                hiitCurrentRoundIndex = null,
-                hiitPhaseRemainingSeconds = 0,
-                hiitTotalRemainingSeconds = 0,
-                hiitSessionMessage = "HIIT workout completed.",
-                completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
-                lastCompletedHiitWorkoutId = workoutId,
-                selectedWorkoutMode = WorkoutMode.HIIT
-            )
-            refreshHiitTemplates()
-        }
+        // The timer walked the whole plan, so record it in full.
+        finishHiitWorkout(buildHiitPhaseRecords(hiitPhasePlans))
     }
 
     private fun stopTimer() {
@@ -1592,6 +1489,19 @@ class WorkoutViewModel(
             )
         }
         return phases
+    }
+
+    /**
+     * The plan truncated to what actually ran: phases before the current one completed in
+     * full, the current phase counts only its elapsed seconds (dropped when none elapsed),
+     * and later phases never started.
+     */
+    private fun elapsedHiitPhasePlans(): List<HiitPhasePlan> {
+        val current = hiitPhasePlans.getOrNull(hiitPhaseIndex) ?: return hiitPhasePlans
+        val completed = hiitPhasePlans.take(hiitPhaseIndex)
+        val elapsedSeconds = (current.durationSeconds - uiState.hiitPhaseRemainingSeconds)
+            .coerceIn(0, current.durationSeconds)
+        return if (elapsedSeconds > 0) completed + current.copy(durationSeconds = elapsedSeconds) else completed
     }
 
     private fun buildHiitPhaseRecords(phases: List<HiitPhasePlan>): List<WorkoutRepository.HiitWorkoutPhaseRecord> {

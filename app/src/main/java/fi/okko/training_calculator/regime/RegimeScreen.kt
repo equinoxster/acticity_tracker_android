@@ -23,17 +23,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -52,6 +47,7 @@ import fi.okko.training_calculator.data.RegimeSchedule
 import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.data.RegimeStatus
 import fi.okko.training_calculator.data.RegimeTimeline
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 import fi.okko.training_calculator.ui.common.formatDate
 
 @Composable
@@ -360,26 +356,14 @@ private fun StartRegimeDialog(
         title = { Text("Start a regime") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                var expanded by remember { mutableStateOf(false) }
-                val selectedName = uiState.regimeTemplates.firstOrNull { it.id == uiState.startPickerTemplateId }?.name ?: ""
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                    OutlinedTextField(
-                        value = selectedName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Regime") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                    )
-                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        uiState.regimeTemplates.forEach { regime ->
-                            DropdownMenuItem(
-                                text = { Text(regime.name) },
-                                onClick = { expanded = false; onTemplateChanged(regime.id) }
-                            )
-                        }
-                    }
-                }
+                ReadOnlyDropdownPicker(
+                    label = "Regime",
+                    options = uiState.regimeTemplates,
+                    selected = uiState.regimeTemplates.firstOrNull { it.id == uiState.startPickerTemplateId },
+                    optionLabel = { it.name },
+                    onSelect = { onTemplateChanged(it.id) },
+                    enabled = true
+                )
                 OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Start day: ${formatDate(startMillis)}")
                 }
@@ -390,7 +374,9 @@ private fun StartRegimeDialog(
     )
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = startMillis)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = RegimeSchedule.pickerUtcMidnightFromLocal(startMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {

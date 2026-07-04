@@ -16,11 +16,18 @@ class FormattersTest {
         assertEquals("Workout ${formatDateTime(millis)}", suggestedWorkoutTemplateName(millis))
     }
 
-    @Test fun template_name_has_expected_shape() {
-        val name = suggestedWorkoutTemplateName(0L)
-        assertTrue(
-            "unexpected suggestion: $name",
-            name.matches(Regex("""Workout \d{4}-\d{2}-\d{2} \d{2}:\d{2}"""))
-        )
+    // No digit-pattern assertion here: formatDateTime uses the default locale, whose
+    // digits need not be ASCII, so a \d regex would fail spuriously on such JVMs.
+    @Test fun template_name_starts_with_workout_prefix() {
+        assertTrue(suggestedWorkoutTemplateName(0L).startsWith("Workout "))
     }
+
+    @Test fun weight_formats_whole_kilos_without_decimals() =
+        assertEquals("80 kg", formatWeightKg(80.0))
+
+    @Test fun weight_formats_fractional_kilos_with_one_decimal() =
+        assertEquals("82.5 kg", formatWeightKg(82.5))
+
+    @Test fun weight_formats_zero_kilos() =
+        assertEquals("0 kg", formatWeightKg(0.0))
 }

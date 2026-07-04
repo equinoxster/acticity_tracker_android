@@ -35,17 +35,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import fi.okko.training_calculator.data.MoveStats
-import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveComposition
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
@@ -53,18 +49,8 @@ import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
-import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
-import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
-import com.patrykandpatrick.vico.compose.chart.Chart
-import com.patrykandpatrick.vico.compose.chart.line.lineChart
-import com.patrykandpatrick.vico.compose.chart.line.lineSpec
-import com.patrykandpatrick.vico.core.entry.FloatEntry
-import com.patrykandpatrick.vico.core.entry.entryModelOf
+import fi.okko.training_calculator.ui.common.formatWeightKg
 import java.util.Locale
-
-private val REPS_SERIES_COLOR = Color(0xFF1E88E5)
-private val SET_SERIES_COLOR = Color(0xFF43A047)
-private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
 
 @Composable
 private fun CompositionDisplay(composition: MoveComposition?) {
@@ -314,12 +300,7 @@ fun HistoryScreen(
 
 private fun formatSetWeight(weight: Double): String {
     if (weight == 0.0) return "bodyweight"
-    val text = if (weight % 1.0 == 0.0) {
-        String.format(Locale.US, "%.0f", weight)
-    } else {
-        String.format(Locale.US, "%.1f", weight)
-    }
-    return "$text kg"
+    return formatWeightKg(weight)
 }
 
 @Composable
@@ -531,75 +512,6 @@ private fun EditWorkoutEntryRow(
             }
         }
     }
-}
-
-@Composable
-private fun MoveStatCard(
-    stat: MoveStats,
-    trendPoints: List<MoveTrendPoint>
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stat.moveName, fontWeight = FontWeight.SemiBold)
-            Text("Used in workouts: ${stat.usedInWorkoutsCount}")
-            Text("Total sets: ${stat.totalSets}")
-            Text("Total reps: ${stat.totalReps}")
-            Text(
-                "Heaviest weight: ${stat.heaviestWeight?.let { "$it kg" } ?: "No weighted entries"}"
-            )
-            Text(
-                "Max load per set (reps x weight): ${stat.maxLoadPerSet?.let { "$it" } ?: "No weighted entries"}"
-            )
-            if (stat.bodyweightEntryCount > 0) {
-                Text(
-                    "Includes ${stat.bodyweightEntryCount} bodyweight entries (weight 0), excluded from max-load metrics.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (trendPoints.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Rep / set # / weight history", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Reps", color = REPS_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Set #", color = SET_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                    Text("Weight", color = WEIGHT_SERIES_COLOR, style = MaterialTheme.typography.labelSmall)
-                }
-                MoveTrendChart(points = trendPoints)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoveTrendChart(points: List<MoveTrendPoint>) {
-    val repsSeries = remember(points) {
-        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.reps.toFloat()) }
-    }
-    val setSeries = remember(points) {
-        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.setNo.toFloat()) }
-    }
-    val weightSeries = remember(points) {
-        points.mapIndexed { index, point -> FloatEntry(index.toFloat(), point.weight.toFloat()) }
-    }
-    val chartModel = remember(repsSeries, setSeries, weightSeries) {
-        entryModelOf(repsSeries, setSeries, weightSeries)
-    }
-
-    Chart(
-        chart = lineChart(
-            lines = listOf(
-                lineSpec(lineColor = REPS_SERIES_COLOR),
-                lineSpec(lineColor = SET_SERIES_COLOR),
-                lineSpec(lineColor = WEIGHT_SERIES_COLOR)
-            )
-        ),
-        model = chartModel,
-        startAxis = rememberStartAxis(),
-        bottomAxis = rememberBottomAxis(),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(180.dp)
-    )
 }
 
 

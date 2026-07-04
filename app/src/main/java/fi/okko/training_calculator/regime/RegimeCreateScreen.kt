@@ -19,13 +19,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -34,16 +29,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.RegimeSlotKind
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 
 @Composable
 fun RegimeCreateScreen(
@@ -196,10 +188,13 @@ private fun RegimeSlotEditorRow(
             }
 
             val templates = if (slot.kind == RegimeSlotKind.HIIT) hiitTemplates else strengthTemplates
-            RegimeTemplatePicker(
-                templates = templates,
-                selectedTemplateId = slot.templateId,
-                onSelect = onTemplateChanged
+            ReadOnlyDropdownPicker(
+                label = "Template",
+                options = templates,
+                selected = templates.firstOrNull { it.first == slot.templateId },
+                optionLabel = { it.second },
+                onSelect = { onTemplateChanged(it.first) },
+                placeholder = if (templates.isEmpty()) "No templates yet" else "Select template"
             )
 
             if (index == 0) {
@@ -219,46 +214,6 @@ private fun RegimeSlotEditorRow(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RegimeTemplatePicker(
-    templates: List<Pair<Long, String>>,
-    selectedTemplateId: Long?,
-    onSelect: (Long) -> Unit
-) {
-    val selectedName = templates.firstOrNull { it.first == selectedTemplateId }?.second ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (templates.isNotEmpty()) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Template") },
-            placeholder = { Text(if (templates.isEmpty()) "No templates yet" else "Select template") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = templates.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = templates.isNotEmpty())
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            templates.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(id)
-                    }
                 )
             }
         }

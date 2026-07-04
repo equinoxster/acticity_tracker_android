@@ -18,13 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -54,6 +49,8 @@ import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutStats
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
+import fi.okko.training_calculator.ui.common.formatWeightKg
+import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -333,8 +330,8 @@ private fun WorkoutTabContent(uiState: StatsUiState) {
                         "Unique moves",
                         String.format(Locale.US, "%.1f (%d–%d)", stats.avgUniqueMoves, stats.minUniqueMoves, stats.maxUniqueMoves)
                     )
-                    StatRow("Avg set weight", stats.avgWeightPerWorkout?.let { formatWeight(it) } ?: "—")
-                    StatRow("Heaviest set", stats.maxWeightPerWorkout?.let { formatWeight(it) } ?: "—")
+                    StatRow("Avg set weight", stats.avgWeightPerWorkout?.let { formatWeightKg(it) } ?: "—")
+                    StatRow("Heaviest set", stats.maxWeightPerWorkout?.let { formatWeightKg(it) } ?: "—")
                 }
             }
         }
@@ -521,7 +518,7 @@ private fun AsymmetrySideColumn(label: String, s: MoveSideStats) {
         Text(label, style = MaterialTheme.typography.labelSmall)
         Text("${s.totalSets} sets · ${s.totalReps} reps")
         Text(
-            s.heaviestWeight?.let { "best ${formatWeight(it)} kg" } ?: "bodyweight",
+            s.heaviestWeight?.let { "best ${formatWeightKg(it)}" } ?: "bodyweight",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -588,11 +585,11 @@ private fun MoveStatCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatTile(
-                        value = stat.heaviestWeight?.let { formatWeight(it) } ?: "—",
+                        value = stat.heaviestWeight?.let { formatWeightKg(it) } ?: "—",
                         label = "Heaviest set"
                     )
                     StatTile(
-                        value = stat.bestEstimatedOneRepMax?.let { formatWeight(it) } ?: "—",
+                        value = stat.bestEstimatedOneRepMax?.let { formatWeightKg(it) } ?: "—",
                         label = "Est. 1RM"
                     )
                     StatTile(
@@ -758,7 +755,6 @@ private fun HiitMoveStatCard(stat: HiitMoveStats) {
 
 // ---------- Shared pickers and chart ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatsMovePicker(
     label: String,
@@ -766,39 +762,13 @@ private fun StatsMovePicker(
     selectedId: Long?,
     onSelect: (Long) -> Unit
 ) {
-    val selectedName = names.firstOrNull { it.first == selectedId }?.second ?: ""
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (names.isNotEmpty()) expanded = it }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            enabled = names.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = names.isNotEmpty())
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            names.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(id)
-                    }
-                )
-            }
-        }
-    }
+    ReadOnlyDropdownPicker(
+        label = label,
+        options = names,
+        selected = names.firstOrNull { it.first == selectedId },
+        optionLabel = { it.second },
+        onSelect = { onSelect(it.first) }
+    )
 }
 
 @Composable
@@ -834,14 +804,6 @@ private fun MoveTrendChart(points: List<MoveTrendPoint>) {
 }
 
 // ---------- Formatting ----------
-
-private fun formatWeight(value: Double): String {
-    return if (value % 1.0 == 0.0) {
-        String.format(Locale.US, "%.0f kg", value)
-    } else {
-        String.format(Locale.US, "%.1f kg", value)
-    }
-}
 
 private fun formatVolume(value: Double): String {
     return if (value >= 10_000) {

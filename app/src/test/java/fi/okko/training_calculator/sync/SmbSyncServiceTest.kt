@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.sync
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -73,6 +74,36 @@ class SmbSyncServiceTest {
         val fileName = SmbSyncService.buildBackupFileName(1_700_000_000_000)
 
         assertTrue(SmbSyncService.isBackupFileName(fileName))
+    }
+
+    @Test
+    fun build_backup_file_name_matches_pattern_in_non_ascii_digit_locale() {
+        // "u-nu-arab" forces Arabic-Indic digits so the test fails if the formatter
+        // uses the default locale instead of a pinned ASCII-digit locale.
+        withDefaultLocale(Locale.forLanguageTag("ar-EG-u-nu-arab")) {
+            val fileName = SmbSyncService.buildBackupFileName(1_700_000_000_000)
+
+            assertTrue(SmbSyncService.isBackupFileName(fileName))
+        }
+    }
+
+    @Test
+    fun backup_file_name_round_trips_through_parser_in_non_ascii_digit_locale() {
+        withDefaultLocale(Locale.forLanguageTag("ne-NP-u-nu-deva")) {
+            val fileName = SmbSyncService.buildBackupFileName(1_700_000_000_000)
+
+            assertEquals(1_700_000_000_000L, SmbSyncService.parseBackupTimestampMillis(fileName))
+        }
+    }
+
+    private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(locale)
+            block()
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 
     @Test

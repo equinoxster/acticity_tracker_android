@@ -2,6 +2,7 @@ package fi.okko.training_calculator.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Calendar
 import java.util.TimeZone
 
 class RegimeScheduleTest {
@@ -62,5 +63,52 @@ class RegimeScheduleTest {
         val result = RegimeSchedule.localStartOfDayFromPicker(day0, minus5)
         // start-of-day in GMT-5 of the picked date is day0 + 5h (midnight local is 05:00 UTC)
         assertEquals(day0 + 5 * 60 * 60 * 1000L, result)
+    }
+
+    private fun withDefaultTimeZone(tz: TimeZone, block: () -> Unit) {
+        val original = TimeZone.getDefault()
+        TimeZone.setDefault(tz)
+        try {
+            block()
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    @Test fun picker_utc_midnight_from_local_negative_offset_is_utc_midnight_of_same_date() {
+        val minus5 = TimeZone.getTimeZone("GMT-5")
+        // local midnight of the picked date in GMT-5 is 05:00 UTC of that date
+        assertEquals(day0, RegimeSchedule.pickerUtcMidnightFromLocal(day0 + 5 * 60 * 60 * 1000L, minus5))
+    }
+
+    @Test fun picker_utc_midnight_from_local_positive_offset_is_utc_midnight_of_same_date() {
+        val plus3 = TimeZone.getTimeZone("GMT+3")
+        // local midnight of the picked date in GMT+3 is 21:00 UTC of the previous date
+        assertEquals(day0, RegimeSchedule.pickerUtcMidnightFromLocal(day0 - 3 * 60 * 60 * 1000L, plus3))
+    }
+
+    @Test fun picker_round_trip_is_identity_across_fixed_offsets() {
+        for (id in listOf("UTC", "GMT-5", "GMT+5:30", "GMT+13")) {
+            withDefaultTimeZone(TimeZone.getTimeZone(id)) {
+                val localStart = RegimeSchedule.startOfDay(day0 + 12 * 60 * 60 * 1000L)
+                val utcMidnight = RegimeSchedule.pickerUtcMidnightFromLocal(localStart)
+                assertEquals("zone $id", localStart, RegimeSchedule.localStartOfDayFromPicker(utcMidnight))
+            }
+        }
+    }
+
+    @Test fun picker_round_trip_is_identity_on_dst_transition_dates() {
+        val ny = TimeZone.getTimeZone("America/New_York")
+        withDefaultTimeZone(ny) {
+            // US spring-forward (2026-03-08) and fall-back (2026-11-01) days
+            for ((month, dayOfMonth) in listOf(Calendar.MARCH to 8, Calendar.NOVEMBER to 1)) {
+                val cal = Calendar.getInstance(ny)
+                cal.clear()
+                cal.set(2026, month, dayOfMonth, 15, 0)
+                val localStart = RegimeSchedule.startOfDay(cal.timeInMillis)
+                val utcMidnight = RegimeSchedule.pickerUtcMidnightFromLocal(localStart)
+                assertEquals("date $month/$dayOfMonth", localStart, RegimeSchedule.localStartOfDayFromPicker(utcMidnight))
+            }
+        }
     }
 }

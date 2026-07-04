@@ -17,18 +17,9 @@ import java.io.OutputStream
 import org.xmlpull.v1.XmlPullParser
 
 @Suppress("unused")
-class XmlBackupService(context: Context) {
+class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper) {
 
     private val appContext = context.applicationContext
-    private val dbHelper = TrainingDbHelper(context.applicationContext)
-    private val importFromBytesAction: (ByteArray) -> Result<Unit> = { bytes ->
-        runCatching {
-            val parsedRows = ByteArrayInputStream(bytes).use { input ->
-                parseBackup(input)
-            }
-            overwriteAllData(parsedRows)
-        }
-    }
 
     fun exportToUri(uri: Uri): Result<Unit> = runCatching {
         val resolver = appContext.contentResolver
@@ -52,7 +43,12 @@ class XmlBackupService(context: Context) {
         overwriteAllData(parsedRows)
     }
 
-    fun importFromBytes(bytes: ByteArray): Result<Unit> = importFromBytesAction(bytes)
+    fun importFromBytes(bytes: ByteArray): Result<Unit> = runCatching {
+        val parsedRows = ByteArrayInputStream(bytes).use { input ->
+            parseBackup(input)
+        }
+        overwriteAllData(parsedRows)
+    }
 
     private fun writeBackup(stream: OutputStream) {
         val serializer = Xml.newSerializer()
@@ -154,6 +150,10 @@ class XmlBackupService(context: Context) {
 
     private fun overwriteAllData(tableRows: Map<String, List<ContentValues>>) {
         val db = dbHelper.writableDatabase
+        // Known limitation: the pragma is connection-wide on the shared helper, so a
+        // writer queued behind this transaction can briefly run before the finally
+        // re-enables enforcement. Harmless for well-formed writes; the alternative
+        // (app-level locking around every write) is not worth it.
         db.execSQL("PRAGMA foreign_keys=OFF")
         try {
             db.transaction {

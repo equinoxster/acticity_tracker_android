@@ -54,8 +54,7 @@ data class RegimeUiState(
     val isEndRegimeConfirmOpen: Boolean = false,
     val message: String? = null,
     val launchWorkoutVersion: Int = 0,
-    val pendingLaunch: RegimeLaunchRequest? = null,
-    val regimeChangedVersion: Int = 0
+    val pendingLaunch: RegimeLaunchRequest? = null
 )
 
 class RegimeViewModel(
@@ -76,15 +75,18 @@ class RegimeViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            val timeline = withContext(Dispatchers.IO) { regimeRepository.getTimeline() }
-            val regimes = withContext(Dispatchers.IO) { regimeRepository.getRegimeTemplates() }
-            val strength = withContext(Dispatchers.IO) { workoutRepository.getTemplates() }
-            val hiit = withContext(Dispatchers.IO) { workoutRepository.getHiitTemplates() }
+            val data = withContext(Dispatchers.IO) {
+                val timeline = regimeRepository.getTimeline()
+                val regimes = regimeRepository.getRegimeTemplates()
+                val strength = workoutRepository.getTemplates()
+                val hiit = workoutRepository.getHiitTemplates()
+                RegimeBundle(timeline, regimes, strength, hiit)
+            }
             uiState = uiState.copy(
-                timeline = timeline,
-                regimeTemplates = regimes,
-                strengthTemplates = strength,
-                hiitTemplates = hiit
+                timeline = data.timeline,
+                regimeTemplates = data.regimeTemplates,
+                strengthTemplates = data.strengthTemplates,
+                hiitTemplates = data.hiitTemplates
             )
         }
     }
@@ -127,7 +129,6 @@ class RegimeViewModel(
                 is StartRegimeResult.Started -> {
                     uiState = uiState.copy(isStartPickerOpen = false)
                     refresh()
-                    bumpRegimeChanged()
                 }
                 StartRegimeResult.AlreadyActive ->
                     uiState = uiState.copy(message = "A regime is already active.")
@@ -154,7 +155,6 @@ class RegimeViewModel(
             withContext(Dispatchers.IO) { regimeRepository.endRegime() }
             uiState = uiState.copy(isEndRegimeConfirmOpen = false)
             refresh()
-            bumpRegimeChanged()
         }
     }
 
@@ -249,10 +249,7 @@ class RegimeViewModel(
             val advanced = withContext(Dispatchers.IO) {
                 regimeRepository.onWorkoutCompleted(workoutId, completedAtMillis)
             }
-            if (advanced) {
-                refresh()
-                bumpRegimeChanged()
-            }
+            if (advanced) refresh()
         }
     }
 
@@ -261,10 +258,7 @@ class RegimeViewModel(
             val advanced = withContext(Dispatchers.IO) {
                 regimeRepository.onHiitWorkoutCompleted(workoutId, completedAtMillis)
             }
-            if (advanced) {
-                refresh()
-                bumpRegimeChanged()
-            }
+            if (advanced) refresh()
         }
     }
 
@@ -435,7 +429,10 @@ class RegimeViewModel(
         }
     }
 
-    private fun bumpRegimeChanged() {
-        uiState = uiState.copy(regimeChangedVersion = uiState.regimeChangedVersion + 1)
-    }
+    private data class RegimeBundle(
+        val timeline: RegimeTimeline?,
+        val regimeTemplates: List<RegimeTemplate>,
+        val strengthTemplates: List<WorkoutTemplate>,
+        val hiitTemplates: List<HiitTemplate>
+    )
 }

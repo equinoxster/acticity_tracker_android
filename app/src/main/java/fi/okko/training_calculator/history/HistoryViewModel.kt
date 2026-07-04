@@ -6,8 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitWorkoutSummary
-import fi.okko.training_calculator.data.MoveStats
-import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
@@ -69,8 +67,6 @@ data class EditableWorkoutEntry(
 data class HistoryUiState(
     val historyItems: List<HistoryItem> = emptyList(),
     val details: Map<Long, List<WorkoutEntryItem>> = emptyMap(),
-    val moveStats: List<MoveStats> = emptyList(),
-    val trendPointsByMove: Map<Long, List<MoveTrendPoint>> = emptyMap(),
     val expandedWorkoutIds: Set<Long> = emptySet(),
     val selectedMonthStartMillis: Long = historyStartOfMonthMillis(System.currentTimeMillis()),
     val selectedMonthLabel: String = historyMonthLabel(historyStartOfMonthMillis(System.currentTimeMillis())),
@@ -92,9 +88,9 @@ class HistoryViewModel(
     var uiState by mutableStateOf(HistoryUiState())
         private set
 
-    init {
-        refreshHistory()
-    }
+    // No init-time refresh: the History tab's composable refreshes on entry
+    // (MainActivity LaunchedEffect), so loading here would run the queries at
+    // app startup even when the tab is never opened.
 
     fun refreshHistory() {
         val selectedMonthStart = uiState.selectedMonthStartMillis
@@ -103,19 +99,15 @@ class HistoryViewModel(
             val data = withContext(Dispatchers.IO) {
                 val workouts = repository.getWorkoutHistory(selectedMonthStart, selectedMonthEnd)
                 val hiitWorkouts = repository.getHiitWorkoutHistory(selectedMonthStart, selectedMonthEnd)
-                val moveStats = repository.getMoveStats()
-                val trendPointsByMove = repository.getMoveTrendPoints().groupBy { it.moveId }
-                HistoryBundle(workouts, hiitWorkouts, moveStats, trendPointsByMove)
+                HistoryBundle(workouts, hiitWorkouts)
             }
             val mergedHistory = (data.standardWorkouts.map { HistoryItem.Standard(it) } +
                 data.hiitWorkouts.map { HistoryItem.Hiit(it) })
                 .sortedByDescending { it.startedAtMillis }
-            val currentMonthStart = startOfMonthMillis(System.currentTimeMillis())
+            val currentMonthStart = historyStartOfMonthMillis(System.currentTimeMillis())
             uiState = uiState.copy(
                 historyItems = mergedHistory,
-                moveStats = data.moveStats,
-                trendPointsByMove = data.trendPointsByMove,
-                selectedMonthLabel = formatMonthLabel(selectedMonthStart),
+                selectedMonthLabel = historyMonthLabel(selectedMonthStart),
                 canGoToNextMonth = selectedMonthStart < currentMonthStart
             )
         }
@@ -371,23 +363,10 @@ class HistoryViewModel(
 
     private data class HistoryBundle(
         val standardWorkouts: List<WorkoutSummary>,
-        val hiitWorkouts: List<HiitWorkoutSummary>,
-        val moveStats: List<MoveStats>,
-        val trendPointsByMove: Map<Long, List<MoveTrendPoint>>
+        val hiitWorkouts: List<HiitWorkoutSummary>
     )
 
     private companion object {
-        fun startOfMonthMillis(timeMillis: Long): Long {
-            return Calendar.getInstance().apply {
-                timeInMillis = timeMillis
-                set(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-        }
-
         fun shiftMonthMillis(monthStartMillis: Long, months: Int): Long {
             return Calendar.getInstance().apply {
                 timeInMillis = monthStartMillis
@@ -398,10 +377,6 @@ class HistoryViewModel(
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
-        }
-
-        fun formatMonthLabel(monthStartMillis: Long): String {
-            return SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(monthStartMillis))
         }
     }
 }

@@ -33,11 +33,7 @@ enum class DateRange(val label: String, val daysBack: Long?) {
 
     fun startMillis(nowMillis: Long): Long? {
         val days = daysBack ?: return null
-        return nowMillis - days * DAY_MILLIS
-    }
-
-    private companion object {
-        const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+        return nowMillis - days * RegimeSchedule.DAY_MILLIS
     }
 }
 
@@ -262,6 +258,7 @@ sealed interface MoveSaveResult {
     data object EmptyName : MoveSaveResult
     data object DuplicateName : MoveSaveResult
     data object TrackingModeLocked : MoveSaveResult
+    data object Failed : MoveSaveResult
 }
 
 sealed interface MoveDeleteResult {
