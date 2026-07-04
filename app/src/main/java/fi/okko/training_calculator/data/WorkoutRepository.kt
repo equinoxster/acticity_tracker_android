@@ -914,9 +914,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         phases: List<HiitWorkoutPhaseRecord>
     ) {
         val db = dbHelper.writableDatabase
-        val template = getHiitTemplate(db, templateId) ?: return
+        getHiitTemplate(db, templateId) ?: return
+        // Every recorded quantity derives from the phases that actually ran (the caller
+        // truncates them on an early Finish) — taking warmup/cooldown from the template
+        // would claim time that never happened.
         val totalActivitySeconds = phases.filter { it.phaseType == HiitPhaseType.WORK }.sumOf { it.durationSeconds }
         val totalRestSeconds = phases.filter { it.phaseType == HiitPhaseType.REST }.sumOf { it.durationSeconds }
+        val warmupSeconds = phases.filter { it.phaseType == HiitPhaseType.WARMUP }.sumOf { it.durationSeconds }
+        val cooldownSeconds = phases.filter { it.phaseType == HiitPhaseType.COOLDOWN }.sumOf { it.durationSeconds }
         val roundCount = phases.count { it.phaseType == HiitPhaseType.WORK }
         val durationSeconds = ((endedAtMillis - startedAtMillis) / 1000L).coerceAtLeast(0)
 
@@ -929,8 +934,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     put("round_count", roundCount)
                     put("total_activity_seconds", totalActivitySeconds)
                     put("total_rest_seconds", totalRestSeconds)
-                    put("warmup_seconds", template.warmupSeconds)
-                    put("cooldown_seconds", template.cooldownSeconds)
+                    put("warmup_seconds", warmupSeconds)
+                    put("cooldown_seconds", cooldownSeconds)
                 },
                 "id = ?",
                 arrayOf(workoutId.toString())
