@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.settings
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -99,16 +100,15 @@ class SyncSettingsStore(context: Context) {
 
     private fun createPreferences(context: Context): SharedPreferences {
         val encrypted = runCatching { createEncryptedPreferences(context) }
-            .recoverCatching {
-                // The common permanent failure is a corrupted keyset inside the
-                // encrypted prefs file (e.g. after a backup restore). Its values
-                // are unreadable anyway, so delete the file and retry with a
-                // fresh keyset instead of silently switching to plaintext.
-                context.deleteSharedPreferences(ENCRYPTED_PREFS_NAME)
-                createEncryptedPreferences(context)
-            }
+            // Keystore init also fails transiently (daemon busy right after boot, OEM
+            // glitches); one plain retry absorbs those. The encrypted file is never
+            // deleted: wiping it on what might be a transient error would permanently
+            // destroy the stored credentials.
+            .recoverCatching { createEncryptedPreferences(context) }
             .getOrNull()
-            // Fallback keeps the app usable on devices where encrypted prefs cannot initialize.
+            // Session-scoped fallback keeps the app usable when encrypted prefs cannot
+            // initialize; values written here migrate into the encrypted store on the
+            // next launch where it initializes again.
             ?: return context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
         migrateFallbackInto(encrypted, context)
         return encrypted
@@ -134,6 +134,7 @@ class SyncSettingsStore(context: Context) {
      * no plaintext credentials linger on disk. Fallback values win: they were
      * entered while the encrypted store was unreadable, so they are the freshest.
      */
+    @SuppressLint("ApplySharedPref")
     private fun migrateFallbackInto(encrypted: SharedPreferences, context: Context) {
         val fallback = context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
         val entries = fallback.all
