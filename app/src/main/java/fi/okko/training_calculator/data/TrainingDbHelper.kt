@@ -36,6 +36,10 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 9) {
             createRegimeTables(db)
         }
+        if (oldVersion < 10) {
+            db.execSQL("ALTER TABLE active_regime ADD COLUMN in_progress_template_id INTEGER")
+            db.execSQL("ALTER TABLE regime_log ADD COLUMN fulfilled_template_id INTEGER")
+        }
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -238,7 +242,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 in_progress_kind TEXT,
                 in_progress_label TEXT,
                 in_progress_workout_id INTEGER,
-                in_progress_hiit_workout_id INTEGER
+                in_progress_hiit_workout_id INTEGER,
+                in_progress_template_id INTEGER
             )
             """.trimIndent()
         )
@@ -268,6 +273,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 fulfilled_kind TEXT NOT NULL,
                 workout_id INTEGER,
                 hiit_workout_id INTEGER,
+                fulfilled_template_id INTEGER,
                 label TEXT NOT NULL,
                 completed_at INTEGER NOT NULL,
                 FOREIGN KEY(active_regime_id) REFERENCES active_regime(id) ON DELETE CASCADE
@@ -282,7 +288,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 9
+        private const val DB_VERSION = 10
     }
 }
 
