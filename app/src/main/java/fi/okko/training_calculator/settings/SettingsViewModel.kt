@@ -16,8 +16,10 @@ import fi.okko.training_calculator.sync.SmbBackupImportItem
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.SyncFailureReason
 import fi.okko.training_calculator.sync.XmlBackupService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,8 +88,22 @@ class SettingsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val persistDispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    // Deliberately NOT viewModelScope: a write queued right before the user backs
+    // out of the activity must still land, like the synchronous writes it replaced
+    // (and like apply()) did. Writes are short; the scope is never cancelled.
+    private val persistScope = CoroutineScope(SupervisorJob() + persistDispatcher)
+
+    // Set by any user-initiated credential change so a slow first load cannot
+    // clobber values typed (or reset) while the store was still being read.
+    private var credentialsEdited = false
+
     private fun persistAsync(write: () -> Unit) {
-        viewModelScope.launch(persistDispatcher) { write() }
+        persistScope.launch { write() }
+    }
+
+    private fun persistUserEdit(write: () -> Unit) {
+        credentialsEdited = true
+        persistAsync(write)
     }
 
     init {
@@ -116,24 +132,34 @@ class SettingsViewModel(
             }
             // copy() so any state produced meanwhile (isBusy, statusMessage, …)
             // is preserved instead of clobbered by a whole-state replacement.
-            uiState = uiState.copy(
-                smbUsername = loaded.smbUsername,
-                smbHost = loaded.smbHost,
-                smbFolderName = loaded.smbFolderName,
-                smbPassword = loaded.smbPassword,
-                lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
-                syncTargetUrl = loaded.syncTargetUrl,
-                hasMoves = loaded.hasMoves,
-                restApiUrl = loaded.restApiUrl,
-                restApiKey = loaded.restApiKey,
-                restWorkoutPostPath = loaded.restWorkoutPostPath,
-                lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
-            )
+            uiState = if (credentialsEdited) {
+                // The user already edited credential fields during the load; keep
+                // everything typed and merge only the non-credential facts.
+                uiState.copy(
+                    lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
+                    hasMoves = loaded.hasMoves,
+                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
+                )
+            } else {
+                uiState.copy(
+                    smbUsername = loaded.smbUsername,
+                    smbHost = loaded.smbHost,
+                    smbFolderName = loaded.smbFolderName,
+                    smbPassword = loaded.smbPassword,
+                    lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
+                    syncTargetUrl = loaded.syncTargetUrl,
+                    hasMoves = loaded.hasMoves,
+                    restApiUrl = loaded.restApiUrl,
+                    restApiKey = loaded.restApiKey,
+                    restWorkoutPostPath = loaded.restWorkoutPostPath,
+                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
+                )
+            }
         }
     }
 
     fun onSmbUsernameChanged(username: String) {
-        persistAsync { syncSettingsStore.setSmbUsername(username) }
+        persistUserEdit { syncSettingsStore.setSmbUsername(username) }
         uiState = uiState.copy(
             smbUsername = username,
             smbUsernameError = null,
@@ -146,7 +172,7 @@ class SettingsViewModel(
     }
 
     fun onSmbHostChanged(host: String) {
-        persistAsync { syncSettingsStore.setSmbHost(host) }
+        persistUserEdit { syncSettingsStore.setSmbHost(host) }
         uiState = uiState.copy(
             smbHost = host,
             smbHostError = null,
@@ -159,7 +185,7 @@ class SettingsViewModel(
     }
 
     fun onSmbFolderNameChanged(folderName: String) {
-        persistAsync { syncSettingsStore.setSmbFolderName(folderName) }
+        persistUserEdit { syncSettingsStore.setSmbFolderName(folderName) }
         uiState = uiState.copy(
             smbFolderName = folderName,
             smbFolderNameError = null,
@@ -176,7 +202,7 @@ class SettingsViewModel(
             smbPassword = password,
             smbPasswordError = null
         )
-        persistAsync { syncSettingsStore.setSmbPassword(password) }
+        persistUserEdit { syncSettingsStore.setSmbPassword(password) }
     }
 
     fun exportBackup(uri: Uri) {
@@ -236,6 +262,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             // persistDispatcher (not plain IO) so the clear lands after any
             // keystroke writes still queued in the single lane.
+            credentialsEdited = true
             val host = withContext(persistDispatcher) {
                 syncSettingsStore.clearSyncCredentials()
                 syncSettingsStore.getSmbHost()
@@ -381,17 +408,17 @@ class SettingsViewModel(
     // ── REST API ─────────────────────────────────────────────────────────────
 
     fun onRestApiUrlChanged(url: String) {
-        persistAsync { syncSettingsStore.setRestApiUrl(url) }
+        persistUserEdit { syncSettingsStore.setRestApiUrl(url) }
         uiState = uiState.copy(restApiUrl = url)
     }
 
     fun onRestApiKeyChanged(key: String) {
-        persistAsync { syncSettingsStore.setRestApiKey(key) }
+        persistUserEdit { syncSettingsStore.setRestApiKey(key) }
         uiState = uiState.copy(restApiKey = key)
     }
 
     fun onRestWorkoutPostPathChanged(path: String) {
-        persistAsync { syncSettingsStore.setRestWorkoutPostPath(path) }
+        persistUserEdit { syncSettingsStore.setRestWorkoutPostPath(path) }
         uiState = uiState.copy(restWorkoutPostPath = path)
     }
 
@@ -457,6 +484,7 @@ class SettingsViewModel(
 
     fun resetRestApiCredentials() {
         viewModelScope.launch {
+            credentialsEdited = true
             withContext(persistDispatcher) { syncSettingsStore.clearRestApiCredentials() }
             uiState = uiState.copy(
                 restApiUrl = "",
