@@ -2,6 +2,8 @@ package fi.okko.training_calculator.sync
 
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.BodyWeightRepository
+import fi.okko.training_calculator.data.RunRepository
+import fi.okko.training_calculator.run.TrackPoint
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RegimeSlotKind
@@ -36,7 +38,8 @@ data class RestImportStats(
     val importedHiitWorkouts: Int = 0,
     val importedTemplates: Int = 0,
     val importedHiitTemplates: Int = 0,
-    val importedBodyWeights: Int = 0
+    val importedBodyWeights: Int = 0,
+    val importedRunWorkouts: Int = 0
 )
 
 data class RestUploadStats(
@@ -45,7 +48,8 @@ data class RestUploadStats(
     val uploadedHiitWorkouts: Int = 0,
     val uploadedTemplates: Int = 0,
     val uploadedHiitTemplates: Int = 0,
-    val uploadedBodyWeights: Int = 0
+    val uploadedBodyWeights: Int = 0,
+    val uploadedRunWorkouts: Int = 0
 )
 
 /** Result of the two-way full sync (push all, then pull + LWW merge). */
@@ -71,7 +75,8 @@ class RestApiSyncService(
     private val workoutRepository: WorkoutRepository,
     private val regimeRepository: RegimeRepository? = null,
     private val dbHelper: TrainingDbHelper? = null,
-    private val bodyWeightRepository: BodyWeightRepository? = null
+    private val bodyWeightRepository: BodyWeightRepository? = null,
+    private val runRepository: RunRepository? = null
 ) {
 
     companion object {
@@ -247,7 +252,8 @@ class RestApiSyncService(
             uploadedHiitWorkouts = local.hiitWorkouts.size,
             uploadedTemplates = local.workoutTemplates.size,
             uploadedHiitTemplates = local.hiitTemplates.size,
-            uploadedBodyWeights = local.bodyWeights.size
+            uploadedBodyWeights = local.bodyWeights.size,
+            uploadedRunWorkouts = local.runWorkouts.size
         )
 
         when (val postResult = doPost(joinUrl(baseUrl, SYNC_PATH), token, local.toJson().toString())) {
@@ -373,6 +379,27 @@ class RestApiSyncService(
                 )
             }
         }
+        val runWorkouts = requireNotNull(runRepository).exportFinishedRuns().map { (summary, points) ->
+            val splits = org.json.JSONArray(summary.splitsJson).let { arr ->
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    SyncRunSplitDto(km = o.optInt("km"), seconds = o.optInt("seconds"))
+                }
+            }
+            SyncRunWorkoutDto(
+                startedAt = summary.startedAtMillis,
+                endedAt = summary.endedAtMillis ?: summary.startedAtMillis,
+                activityType = summary.activityType,
+                routeTag = summary.routeTag,
+                distanceM = summary.distanceM,
+                durationS = summary.durationS,
+                avgPaceSPerKm = summary.avgPaceSPerKm,
+                maxSpeedMps = summary.maxSpeedMps,
+                splits = splits,
+                points = points.map { SyncRunPointDto(lat = it.latDeg, lon = it.lonDeg, t = it.epochMs) },
+                updatedAt = summary.updatedAtMillis
+            )
+        }
         val bodyWeights = requireNotNull(bodyWeightRepository).list().map { b ->
             SyncBodyWeightDto(date = b.dateKey, grams = b.grams, updatedAt = b.updatedAtMillis)
         }
@@ -388,6 +415,7 @@ class RestApiSyncService(
                 workoutStartedAtResolver = workoutRepository::getWorkoutStartedAt,
                 hiitWorkoutStartedAtResolver = workoutRepository::getHiitWorkoutStartedAt
             ),
+            runWorkouts = runWorkouts,
             bodyWeights = bodyWeights,
             tombstones = tombstones
         )
@@ -412,6 +440,37 @@ class RestApiSyncService(
         remote.tombstones.forEach { t ->
             SyncMeta.mergeTombstone(db, t.entity, t.key, t.deletedAt)
             applyRemoteTombstone(db, t)
+        }
+
+        // Run workouts: LWW by started_at (finished runs only on the wire).
+        var importedRunWorkouts = 0
+        remote.runWorkouts.forEach { r ->
+            if (r.startedAt <= 0) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.RUN_WORKOUT, SyncMeta.startedAtKey(r.startedAt), r.updatedAt)) {
+                return@forEach
+            }
+            val splitsJson = org.json.JSONArray().also { arr ->
+                r.splits.forEach { split ->
+                    arr.put(org.json.JSONObject().apply {
+                        put("km", split.km)
+                        put("seconds", split.seconds)
+                    })
+                }
+            }.toString()
+            val applied = requireNotNull(runRepository).applyRemoteRun(
+                startedAt = r.startedAt,
+                endedAt = r.endedAt,
+                activityType = r.activityType,
+                routeTag = r.routeTag,
+                distanceM = r.distanceM,
+                durationS = r.durationS,
+                avgPaceSPerKm = r.avgPaceSPerKm,
+                maxSpeedMps = r.maxSpeedMps,
+                splitsJson = splitsJson,
+                points = r.points.map { TrackPoint(it.lat, it.lon, it.t) },
+                updatedAtMillis = r.updatedAt
+            )
+            if (applied) importedRunWorkouts++
         }
 
         // Body weights: LWW by date key.
@@ -596,7 +655,8 @@ class RestApiSyncService(
             importedHiitWorkouts = importedHiitWorkouts,
             importedTemplates = importedTemplates,
             importedHiitTemplates = importedHiitTemplates,
-            importedBodyWeights = importedBodyWeights
+            importedBodyWeights = importedBodyWeights,
+            importedRunWorkouts = importedRunWorkouts
         )
     }
 
@@ -639,6 +699,13 @@ class RestApiSyncService(
                     regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.REGIME_TEMPLATE, t.deletedAt, t.key)
                 SyncMeta.ACTIVE_REGIME ->
                     regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.ACTIVE_REGIME, t.deletedAt, t.key)
+                SyncMeta.RUN_WORKOUT ->
+                    t.key.toLongOrNull()?.let { startedAt ->
+                        db.execSQL(
+                            "DELETE FROM run_workouts WHERE started_at = ? AND updated_at < ? AND ended_at IS NOT NULL",
+                            arrayOf<Any>(startedAt, t.deletedAt)
+                        )
+                    }
                 SyncMeta.BODY_WEIGHT ->
                     db.execSQL(
                         "DELETE FROM body_weights WHERE date_key = ? AND updated_at < ?",

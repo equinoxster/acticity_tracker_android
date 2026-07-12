@@ -83,6 +83,37 @@ class SyncContractTest {
                 )
             )
         ),
+        runWorkouts = listOf(
+            SyncRunWorkoutDto(
+                startedAt = 1720002000000,
+                endedAt = 1720003800000,
+                activityType = "running",
+                routeTag = "lake loop",
+                distanceM = 5210.4,
+                durationS = 1712,
+                avgPaceSPerKm = 328.6,
+                maxSpeedMps = 4.9,
+                splits = listOf(SyncRunSplitDto(km = 1, seconds = 331)),
+                points = listOf(
+                    SyncRunPointDto(lat = 60.1699, lon = 24.9384, t = 1720002000000),
+                    SyncRunPointDto(lat = 60.171, lon = 24.94, t = 1720002060000)
+                ),
+                updatedAt = 1720000000002
+            ),
+            SyncRunWorkoutDto(
+                startedAt = 1720005000000,
+                endedAt = 1720005600000,
+                activityType = "walking",
+                routeTag = "",
+                distanceM = 900.0,
+                durationS = 600,
+                avgPaceSPerKm = null,
+                maxSpeedMps = 2.1,
+                splits = emptyList(),
+                points = emptyList(),
+                updatedAt = 1720000000003
+            )
+        ),
         bodyWeights = listOf(
             SyncBodyWeightDto(date = "2026-07-10", grams = 84600, updatedAt = 1720000000001)
         ),
@@ -149,6 +180,12 @@ class SyncContractTest {
         val json = fullDataset().toJson().toString()
         assertFalse(json.contains("\"round_index\":null"))
         assertFalse(json.contains("\"move_name\":null"))
+    }
+
+    @Test
+    fun missing_run_workouts_array_parses_to_empty_list() {
+        val parsed = parseSyncDataset(JSONObject("{}"))
+        assertEquals(emptyList<SyncRunWorkoutDto>(), parsed.runWorkouts)
     }
 
     @Test

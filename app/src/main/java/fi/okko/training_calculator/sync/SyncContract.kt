@@ -141,6 +141,24 @@ data class SyncTombstoneDto(
     val deletedAt: Long
 )
 
+data class SyncRunSplitDto(val km: Int, val seconds: Int)
+
+data class SyncRunPointDto(val lat: Double, val lon: Double, val t: Long)
+
+data class SyncRunWorkoutDto(
+    val startedAt: Long,
+    val endedAt: Long,
+    val activityType: String,
+    val routeTag: String,
+    val distanceM: Double,
+    val durationS: Long,
+    val avgPaceSPerKm: Double?,
+    val maxSpeedMps: Double,
+    val splits: List<SyncRunSplitDto>,
+    val points: List<SyncRunPointDto>,
+    val updatedAt: Long
+)
+
 data class SyncBodyWeightDto(
     val date: String,
     val grams: Long,
@@ -155,6 +173,7 @@ data class SyncDataset(
     val hiitWorkouts: List<SyncHiitWorkoutDto>,
     val regimeTemplates: List<SyncRegimeTemplateDto>,
     val activeRegime: SyncActiveRegimeDto?,
+    val runWorkouts: List<SyncRunWorkoutDto>,
     val bodyWeights: List<SyncBodyWeightDto>,
     val tombstones: List<SyncTombstoneDto>
 )
@@ -316,6 +335,34 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
             })
         }
     } ?: JSONObject.NULL)
+    put("run_workouts", JSONArray().also { arr ->
+        runWorkouts.forEach { r ->
+            arr.put(JSONObject().apply {
+                put("started_at", r.startedAt)
+                put("ended_at", r.endedAt)
+                put("activity_type", r.activityType)
+                put("route_tag", r.routeTag)
+                put("distance_m", r.distanceM)
+                put("duration_s", r.durationS)
+                if (r.avgPaceSPerKm != null) put("avg_pace_s_per_km", r.avgPaceSPerKm)
+                put("max_speed_mps", r.maxSpeedMps)
+                put("splits", JSONArray().also { sArr ->
+                    r.splits.forEach { split ->
+                        sArr.put(JSONObject().apply {
+                            put("km", split.km)
+                            put("seconds", split.seconds)
+                        })
+                    }
+                })
+                put("points", JSONArray().also { pArr ->
+                    r.points.forEach { point ->
+                        pArr.put(JSONArray().put(point.lat).put(point.lon).put(point.t))
+                    }
+                })
+                put("updated_at", r.updatedAt)
+            })
+        }
+    })
     put("body_weights", JSONArray().also { arr ->
         bodyWeights.forEach { b ->
             arr.put(JSONObject().apply {
@@ -482,6 +529,38 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             deletedAt = t.optLong("deleted_at", 0)
         )
     }
+    val runWorkouts = json.optJSONArray("run_workouts").mapObjects { r ->
+        SyncRunWorkoutDto(
+            startedAt = r.optLong("started_at", 0),
+            endedAt = r.optLong("ended_at", 0),
+            activityType = r.optString("activity_type", "running"),
+            routeTag = r.optString("route_tag", ""),
+            distanceM = r.optDouble("distance_m", 0.0),
+            durationS = r.optLong("duration_s", 0),
+            avgPaceSPerKm = if (r.has("avg_pace_s_per_km") && !r.isNull("avg_pace_s_per_km")) {
+                r.optDouble("avg_pace_s_per_km")
+            } else {
+                null
+            },
+            maxSpeedMps = r.optDouble("max_speed_mps", 0.0),
+            splits = r.optJSONArray("splits").mapObjects { split ->
+                SyncRunSplitDto(km = split.optInt("km"), seconds = split.optInt("seconds"))
+            },
+            points = run {
+                val pArr = r.optJSONArray("points")
+                if (pArr == null) {
+                    emptyList()
+                } else {
+                    (0 until pArr.length()).map { i ->
+                        val p = pArr.getJSONArray(i)
+                        SyncRunPointDto(lat = p.getDouble(0), lon = p.getDouble(1), t = p.getLong(2))
+                    }
+                }
+            },
+            updatedAt = r.optLong("updated_at", 0)
+        )
+    }
+
     val bodyWeights = json.optJSONArray("body_weights").mapObjects { b ->
         SyncBodyWeightDto(
             date = b.optString("date"),
@@ -498,6 +577,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         hiitWorkouts = hiitWorkouts,
         regimeTemplates = regimeTemplates,
         activeRegime = activeRegime,
+        runWorkouts = runWorkouts,
         bodyWeights = bodyWeights,
         tombstones = tombstones
     )

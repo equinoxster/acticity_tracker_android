@@ -34,7 +34,7 @@ class TrainingApp : Application() {
     val restApiSyncService: RestApiSyncService by lazy {
         RestApiSyncService(
             syncSettingsStore, moveRepository, workoutRepository, regimeRepository, dbHelper,
-            bodyWeightRepository
+            bodyWeightRepository, runRepository
         )
     }
 }
