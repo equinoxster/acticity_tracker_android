@@ -224,29 +224,26 @@ private fun CircumferenceCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Circumference", style = MaterialTheme.typography.titleSmall)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { showDatePicker = true }) { Text(uiState.girthDateKey) }
-                OutlinedTextField(
-                    value = uiState.girthWaistInput,
-                    onValueChange = onGirthWaistChanged,
-                    label = { Text("Waist ($unit)") },
-                    isError = uiState.girthError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = uiState.girthChestInput,
-                    onValueChange = onGirthChestChanged,
-                    label = { Text("Chest ($unit)") },
-                    isError = uiState.girthError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+            TextButton(onClick = { showDatePicker = true }) { Text(uiState.girthDateKey) }
+            OutlinedTextField(
+                value = uiState.girthWaistInput,
+                onValueChange = onGirthWaistChanged,
+                label = { Text("Waist ($unit)") },
+                isError = uiState.girthError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = uiState.girthChestInput,
+                onValueChange = onGirthChestChanged,
+                label = { Text("Chest ($unit)") },
+                isError = uiState.girthError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Button(
                     onClick = onSaveGirths,
                     enabled = uiState.girthWaistInput.isNotBlank() || uiState.girthChestInput.isNotBlank()
@@ -439,34 +436,33 @@ private fun BloodPressureCard(
                     ) { Text("Evening") }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = uiState.bpSystolicInput,
-                    onValueChange = onBpSystolicChanged,
-                    label = { Text("Systolic") },
-                    isError = uiState.bpError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = uiState.bpDiastolicInput,
-                    onValueChange = onBpDiastolicChanged,
-                    label = { Text("Diastolic") },
-                    isError = uiState.bpError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = uiState.bpPulseInput,
-                    onValueChange = onBpPulseChanged,
-                    label = { Text("Pulse") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            // Portrait phones: full-width stacked fields keep the labels readable.
+            OutlinedTextField(
+                value = uiState.bpSystolicInput,
+                onValueChange = onBpSystolicChanged,
+                label = { Text("Systolic") },
+                isError = uiState.bpError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = uiState.bpDiastolicInput,
+                onValueChange = onBpDiastolicChanged,
+                label = { Text("Diastolic") },
+                isError = uiState.bpError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = uiState.bpPulseInput,
+                onValueChange = onBpPulseChanged,
+                label = { Text("Pulse") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Pulse is optional.",

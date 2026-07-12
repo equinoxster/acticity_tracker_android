@@ -115,17 +115,17 @@ fun PhotosContent(
                 Spacer(modifier = Modifier.size(8.dp))
                 Text("Gallery")
             }
-            OutlinedButton(
-                onClick = { showSlideshow = true },
-                enabled = uiState.photos.size >= 2
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Play")
-            }
             if (uiState.isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
+        }
+        OutlinedButton(
+            onClick = { showSlideshow = true },
+            enabled = uiState.photos.size >= 2
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Spacer(modifier = Modifier.size(8.dp))
+            Text("Play")
         }
         uiState.statusMessage?.let {
             Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
