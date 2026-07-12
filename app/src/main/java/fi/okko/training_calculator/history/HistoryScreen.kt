@@ -231,8 +231,13 @@ fun HistoryScreen(
                             val expanded = uiState.expandedRunIds.contains(run.id)
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val isTreadmill = run.activityType == "treadmill"
                                     Text(
-                                        if (run.activityType == "walking") "Walk" else "Run",
+                                        when (run.activityType) {
+                                            "walking" -> "Walk"
+                                            "treadmill" -> "Treadmill"
+                                            else -> "Run"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -240,16 +245,26 @@ fun HistoryScreen(
                                     if (run.routeTag.isNotBlank()) {
                                         Text("Route: ${run.routeTag}")
                                     }
-                                    Text("Distance: " + String.format(Locale.US, "%.2f km", run.distanceM / 1000.0))
+                                    Text(
+                                        "Distance: " + if (run.distanceM > 0) {
+                                            String.format(Locale.US, "%.2f km", run.distanceM / 1000.0)
+                                        } else {
+                                            "—"
+                                        }
+                                    )
                                     Text("Duration: ${formatDuration(run.durationS)}")
-                                    Text("Avg pace: ${formatHistoryPace(run.avgPaceSPerKm)}")
+                                    if (!isTreadmill || run.distanceM > 0) {
+                                        Text("Avg pace: ${formatHistoryPace(run.avgPaceSPerKm)}")
+                                    }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        TextButton(onClick = { onToggleRunMap(run.id) }) {
-                                            Text(if (expanded) "Hide map" else "Show map")
+                                        if (!isTreadmill) {
+                                            TextButton(onClick = { onToggleRunMap(run.id) }) {
+                                                Text(if (expanded) "Hide map" else "Show map")
+                                            }
+                                            TextButton(onClick = { onRequestRunTagEdit(run) }) { Text("Edit tag") }
                                         }
-                                        TextButton(onClick = { onRequestRunTagEdit(run) }) { Text("Edit tag") }
                                         TextButton(onClick = { onRequestDelete(item) }) {
                                             Text("Delete", color = MaterialTheme.colorScheme.error)
                                         }

@@ -860,13 +860,37 @@ private fun RunTabContent(uiState: StatsUiState, onRouteTagSelected: (String) ->
                     StatTileRow(
                         formatDuration(stats.totalDurationS) to "Total time",
                         formatStatsRunPace(
-                            if (stats.totalDistanceM > 0) {
-                                stats.totalDurationS / (stats.totalDistanceM / 1000.0)
+                            // Only sessions with a distance count toward the average pace —
+                            // treadmill time without an entered distance would skew it.
+                            if (stats.paceDistanceM > 0) {
+                                stats.paceDurationS / (stats.paceDistanceM / 1000.0)
                             } else {
                                 null
                             }
                         ) to "Avg pace"
                     )
+                }
+            }
+        }
+        if (uiState.activityBreakdown.size >= 2 || uiState.activityBreakdown.any { it.activityType == "treadmill" }) {
+            item {
+                SectionCard(title = "By activity") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        uiState.activityBreakdown.forEach { a ->
+                            val label = when (a.activityType) {
+                                "walking" -> "Walking"
+                                "treadmill" -> "Treadmill"
+                                "running" -> "Running"
+                                else -> a.activityType.replaceFirstChar { it.uppercase() }
+                            }
+                            val distance = if (a.totalDistanceM > 0) {
+                                String.format(Locale.US, "%.1f km", a.totalDistanceM / 1000.0)
+                            } else {
+                                "—"
+                            }
+                            StatRow(label, "${a.count} · $distance · ${formatDuration(a.totalDurationS)}")
+                        }
+                    }
                 }
             }
         }

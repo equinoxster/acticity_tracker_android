@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.DateRange
+import fi.okko.training_calculator.data.ActivityStats
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.RunStats
 import fi.okko.training_calculator.data.RunSummary
@@ -42,6 +43,7 @@ data class StatsUiState(
     val hiitSelectionMessage: String? = null,
     val isLoading: Boolean = false,
     val runStats: RunStats? = null,
+    val activityBreakdown: List<ActivityStats> = emptyList(),
     val weeklyRunDistance: List<Pair<Long, Double>> = emptyList(),
     val routeTags: List<String> = emptyList(),
     val selectedRouteTag: String? = null,
@@ -80,6 +82,9 @@ class StatsViewModel(
                     runRepository.distinctRouteTags()
                 )
             }
+            val activityBreakdown = withContext(Dispatchers.IO) {
+                runRepository.getActivityBreakdown(selectedRange)
+            }
             val routeTag = uiState.selectedRouteTag
                 ?.takeIf { sel -> runBundle.third.any { it.equals(sel, ignoreCase = true) } }
                 ?: runBundle.third.firstOrNull()
@@ -109,6 +114,7 @@ class StatsViewModel(
                 selectedHiitMoveId = resolvedHiitMove.id,
                 hiitSelectionMessage = resolvedHiitMove.message,
                 runStats = runBundle.first,
+                activityBreakdown = activityBreakdown,
                 weeklyRunDistance = runBundle.second,
                 routeTags = runBundle.third,
                 selectedRouteTag = routeTag,
