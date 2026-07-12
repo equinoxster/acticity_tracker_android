@@ -118,6 +118,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                             put("total_loops", totalLoops)
                             put("loop_gap_days", loopGapDays)
                             put("created_at", System.currentTimeMillis())
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                     hasConflict -> requireNotNull(conflictingId)
@@ -130,6 +131,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                         put("name", trimmed)
                         put("total_loops", totalLoops)
                         put("loop_gap_days", loopGapDays)
+                        put("updated_at", System.currentTimeMillis())
                     },
                     "id = ?",
                     arrayOf(targetId.toString())
@@ -154,7 +156,11 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                 // When overwriting a name-conflicting template while editing a different one,
                 // remove the now-orphaned original.
                 if (id != null && conflictingId != null && conflictingId != id) {
+                    val originalName = getRegimeTemplateName(db, id)
                     db.delete("regime_templates", "id = ?", arrayOf(id.toString()))
+                    if (originalName != null) {
+                        SyncMeta.recordTombstone(db, SyncMeta.REGIME_TEMPLATE, SyncMeta.nameKey(originalName))
+                    }
                 }
 
                 RegimeTemplateUpsertResult.Saved(targetId)
@@ -166,7 +172,12 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteRegimeTemplate(id: Long): Boolean {
         val db = dbHelper.writableDatabase
-        return db.delete("regime_templates", "id = ?", arrayOf(id.toString())) > 0
+        val name = getRegimeTemplateName(db, id)
+        val deleted = db.delete("regime_templates", "id = ?", arrayOf(id.toString())) > 0
+        if (deleted && name != null) {
+            SyncMeta.recordTombstone(db, SyncMeta.REGIME_TEMPLATE, SyncMeta.nameKey(name))
+        }
+        return deleted
     }
 
     // ---- Active regime ----
@@ -197,6 +208,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                         put("current_slot_index", 0)
                         put("current_slot_due_at", startDay)
                         put("status", RegimeStatus.ACTIVE.name)
+                        put("updated_at", System.currentTimeMillis())
                     }
                 )
                 item.slots.sortedBy { it.slotIndex }.forEachIndexed { index, slot ->
@@ -222,7 +234,12 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     fun endRegime() {
-        clearActiveRegime(dbHelper.writableDatabase)
+        val db = dbHelper.writableDatabase
+        val hadActive = readActiveRegime(db) != null
+        clearActiveRegime(db)
+        if (hadActive) {
+            SyncMeta.recordTombstone(db, SyncMeta.ACTIVE_REGIME, SyncMeta.ACTIVE_REGIME_KEY)
+        }
     }
 
     /** Removes the active-regime row; slots and log rows follow via ON DELETE CASCADE. */
@@ -426,6 +443,9 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                     putNull("in_progress_template_id")
                     putNull("in_progress_workout_id")
                     putNull("in_progress_hiit_workout_id")
+                    // Advancing is a durable, synced state change (unlike the transient
+                    // in_progress_* arming writes, which never bump the LWW timestamp).
+                    put("updated_at", System.currentTimeMillis())
                 }
                 when (advance) {
                     is RegimeSchedule.Advance.Next -> {

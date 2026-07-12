@@ -55,7 +55,8 @@ data class MoveItem(
     val movementHeight: MovementHeight = MovementHeight.LOWER,
     val movementGroup: MovementGroup = MovementGroup.LEGS,
     val laterality: Laterality = Laterality.BILATERAL,
-    val trackingMode: TrackingMode = TrackingMode.WEIGHT
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT,
+    val updatedAtMillis: Long = 0
 )
 
 data class WorkoutSummary(
@@ -65,7 +66,8 @@ data class WorkoutSummary(
     val durationSeconds: Long,
     val moveCount: Int,
     val setCount: Int,
-    val composition: MoveComposition? = null
+    val composition: MoveComposition? = null,
+    val updatedAtMillis: Long = 0
 )
 
 data class WorkoutEntryItem(
@@ -96,7 +98,8 @@ data class WorkoutTemplateEntry(
 data class WorkoutTemplate(
     val id: Long,
     val name: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long = 0
 )
 
 data class WorkoutTemplateItem(
@@ -117,7 +120,8 @@ data class HiitTemplate(
     val name: String,
     val warmupSeconds: Int,
     val cooldownSeconds: Int,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long = 0
 )
 
 data class HiitTemplateItem(
@@ -144,7 +148,8 @@ data class HiitWorkoutSummary(
     val roundCount: Int,
     val totalActivitySeconds: Int,
     val totalRestSeconds: Int,
-    val templateName: String
+    val templateName: String,
+    val updatedAtMillis: Long = 0
 )
 
 data class HiitMoveStats(

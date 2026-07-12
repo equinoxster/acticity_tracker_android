@@ -18,7 +18,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     COALESCE(m.movement_group, 'LEGS') as movement_group,
                     COALESCE(m.laterality, 'BILATERAL') as laterality,
                     COALESCE(m.weight_note, '') as weight_note,
-                    COALESCE(m.tracking_mode, 'WEIGHT') as tracking_mode
+                    COALESCE(m.tracking_mode, 'WEIGHT') as tracking_mode,
+                    COALESCE(m.updated_at, 0) as updated_at
                 FROM moves m
                 """.trimIndent()
             )
@@ -45,7 +46,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     movementHeight = try { MovementHeight.valueOf(heightStr) } catch (_: Exception) { MovementHeight.LOWER },
                     movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS },
                     laterality = try { Laterality.valueOf(lateralityStr) } catch (_: Exception) { Laterality.BILATERAL },
-                    trackingMode = try { TrackingMode.valueOf(trackingModeStr) } catch (_: Exception) { TrackingMode.WEIGHT }
+                    trackingMode = try { TrackingMode.valueOf(trackingModeStr) } catch (_: Exception) { TrackingMode.WEIGHT },
+                    updatedAtMillis = cursor.getLong(9)
                 )
             }
             return items
@@ -73,6 +75,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
                 put("tracking_mode", trackingMode.name)
+                put("updated_at", System.currentTimeMillis())
             }
             db.insertOrThrow("moves", null, values)
             MoveSaveResult.Saved
@@ -113,6 +116,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
                 put("tracking_mode", trackingMode.name)
+                put("updated_at", System.currentTimeMillis())
             }
             db.update("moves", values, "id = ?", arrayOf(moveId.toString()))
             if (previous == Laterality.BILATERAL && laterality == Laterality.UNILATERAL) {
@@ -210,6 +214,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("is_enabled", if (enabled) 1 else 0)
+            put("updated_at", System.currentTimeMillis())
         }
         db.update("moves", values, "id = ?", arrayOf(moveId.toString()))
     }
@@ -221,13 +226,27 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 if (isMoveReferencedAnywhere(this, moveId)) {
                     return@transaction MoveDeleteResult.UsedCannotDelete
                 }
+                val name = moveName(this, moveId)
                 val deleted = delete("moves", "id = ?", arrayOf(moveId.toString()))
-                if (deleted > 0) MoveDeleteResult.Deleted else MoveDeleteResult.NotFound
+                if (deleted > 0) {
+                    if (name != null) {
+                        SyncMeta.recordTombstone(this, SyncMeta.MOVE, SyncMeta.nameKey(name))
+                    }
+                    MoveDeleteResult.Deleted
+                } else {
+                    MoveDeleteResult.NotFound
+                }
             }
         } catch (_: SQLiteConstraintException) {
             // A reference inserted concurrently (e.g. background REST pull) tripped an
             // ON DELETE RESTRICT foreign key.
             MoveDeleteResult.UsedCannotDelete
+        }
+    }
+
+    private fun moveName(db: SQLiteDatabase, moveId: Long): String? {
+        db.rawQuery("SELECT name FROM moves WHERE id = ?", arrayOf(moveId.toString())).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     }
 
@@ -252,7 +271,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         weightNote: String = "",
         isEnabled: Boolean = true,
         laterality: String = "BILATERAL",
-        trackingMode: String = "WEIGHT"
+        trackingMode: String = "WEIGHT",
+        updatedAtMillis: Long = System.currentTimeMillis()
     ): Long? {
         val normalized = name.trim()
         if (normalized.isEmpty()) return null
@@ -268,6 +288,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("weight_note", weightNote.trim())
                 put("laterality", laterality)
                 put("tracking_mode", trackingMode)
+                put("updated_at", updatedAtMillis)
             }
             db.insertOrThrow("moves", null, values)
         } catch (_: SQLiteConstraintException) {
@@ -277,6 +298,36 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             // being mislabeled as a duplicate.
             null
         }
+    }
+
+    /** LWW merge of a remote move: updates the existing row only when the remote is strictly newer. */
+    fun applyRemoteMove(
+        name: String,
+        movementHeight: String,
+        movementGroup: String,
+        weightNote: String,
+        isEnabled: Boolean,
+        laterality: String,
+        trackingMode: String,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("movement_height", movementHeight)
+            put("movement_group", movementGroup)
+            put("weight_note", weightNote.trim())
+            put("is_enabled", if (isEnabled) 1 else 0)
+            put("laterality", laterality)
+            put("tracking_mode", trackingMode)
+            put("updated_at", updatedAtMillis)
+        }
+        val updated = db.update(
+            "moves",
+            values,
+            "name = ? COLLATE NOCASE AND updated_at < ?",
+            arrayOf(name.trim(), updatedAtMillis.toString())
+        )
+        return updated > 0
     }
 
     fun getMoveCount(): Int {

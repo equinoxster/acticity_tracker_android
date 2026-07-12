@@ -19,6 +19,10 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
                 TABLES_DELETE_ORDER.forEach { table ->
                     db.delete(table, null, null)
                 }
+                // A local reset must not act as a synced deletion: without this, stale
+                // tombstones could wipe the server's copy on the next sync instead of
+                // letting it repopulate this device.
+                db.delete("sync_tombstones", null, null)
             }
         } finally {
             db.execSQL("PRAGMA foreign_keys=ON")
