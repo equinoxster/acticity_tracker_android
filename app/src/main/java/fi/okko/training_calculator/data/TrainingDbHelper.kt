@@ -15,6 +15,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createCoreTables(db)
         createHiitTables(db)
         createRegimeTables(db)
+        createSyncTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -40,6 +41,28 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             db.execSQL("ALTER TABLE active_regime ADD COLUMN in_progress_template_id INTEGER")
             db.execSQL("ALTER TABLE regime_log ADD COLUMN fulfilled_template_id INTEGER")
         }
+        if (oldVersion < 11) {
+            for (table in listOf(
+                "moves", "workout_templates", "hiit_templates",
+                "workouts", "hiit_workouts", "regime_templates", "active_regime"
+            )) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+            }
+            createSyncTables(db)
+        }
+    }
+
+    private fun createSyncTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE sync_tombstones (
+                entity TEXT NOT NULL,
+                key TEXT NOT NULL,
+                deleted_at INTEGER NOT NULL,
+                PRIMARY KEY (entity, key)
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -53,7 +76,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 movement_group TEXT NOT NULL DEFAULT 'LEGS',
                 weight_note TEXT NOT NULL DEFAULT '',
                 laterality TEXT NOT NULL DEFAULT 'BILATERAL',
-                tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT'
+                tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT',
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -64,7 +88,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 started_at INTEGER NOT NULL,
                 ended_at INTEGER,
-                duration_seconds INTEGER
+                duration_seconds INTEGER,
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -103,7 +128,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             CREATE TABLE workout_templates (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -139,7 +165,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 warmup_seconds INTEGER NOT NULL DEFAULT 0,
                 cooldown_seconds INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -172,6 +199,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 round_count INTEGER NOT NULL DEFAULT 0,
                 total_activity_seconds INTEGER NOT NULL DEFAULT 0,
                 total_rest_seconds INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(template_id) REFERENCES hiit_templates(id) ON DELETE RESTRICT
             )
             """.trimIndent()
@@ -207,7 +235,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 total_loops INTEGER NOT NULL,
                 loop_gap_days INTEGER NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -243,7 +272,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 in_progress_label TEXT,
                 in_progress_workout_id INTEGER,
                 in_progress_hiit_workout_id INTEGER,
-                in_progress_template_id INTEGER
+                in_progress_template_id INTEGER,
+                updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -288,7 +318,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 10
+        private const val DB_VERSION = 11
     }
 }
 
