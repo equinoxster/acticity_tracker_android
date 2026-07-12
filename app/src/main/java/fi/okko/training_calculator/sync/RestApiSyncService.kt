@@ -2,6 +2,7 @@ package fi.okko.training_calculator.sync
 
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.BloodPressureRepository
+import fi.okko.training_calculator.data.BodyGirthRepository
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.ProfileRepository
 import fi.okko.training_calculator.data.RunRepository
@@ -42,6 +43,7 @@ data class RestImportStats(
     val importedHiitTemplates: Int = 0,
     val importedBodyWeights: Int = 0,
     val importedBloodPressures: Int = 0,
+    val importedBodyGirths: Int = 0,
     val importedProfile: Boolean = false,
     val importedRunWorkouts: Int = 0
 )
@@ -54,6 +56,7 @@ data class RestUploadStats(
     val uploadedHiitTemplates: Int = 0,
     val uploadedBodyWeights: Int = 0,
     val uploadedBloodPressures: Int = 0,
+    val uploadedBodyGirths: Int = 0,
     val uploadedRunWorkouts: Int = 0
 )
 
@@ -83,6 +86,7 @@ class RestApiSyncService(
     private val bodyWeightRepository: BodyWeightRepository? = null,
     private val profileRepository: ProfileRepository? = null,
     private val bloodPressureRepository: BloodPressureRepository? = null,
+    private val bodyGirthRepository: BodyGirthRepository? = null,
     private val runRepository: RunRepository? = null
 ) {
 
@@ -262,6 +266,7 @@ class RestApiSyncService(
             uploadedHiitTemplates = local.hiitTemplates.size,
             uploadedBodyWeights = local.bodyWeights.size,
             uploadedBloodPressures = local.bloodPressures.size,
+            uploadedBodyGirths = local.bodyGirths.size,
             uploadedRunWorkouts = local.runWorkouts.size
         )
 
@@ -421,6 +426,9 @@ class RestApiSyncService(
                 diastolic = b.diastolic, pulse = b.pulse, updatedAt = b.updatedAtMillis
             )
         }
+        val bodyGirths = requireNotNull(bodyGirthRepository).list().map { g ->
+            SyncBodyGirthDto(date = g.dateKey, kind = g.kind, mm = g.mm, updatedAt = g.updatedAtMillis)
+        }
         val regime = requireNotNull(regimeRepository)
         return SyncDataset(
             moves = moves,
@@ -437,6 +445,7 @@ class RestApiSyncService(
             bodyWeights = bodyWeights,
             profile = profile,
             bloodPressures = bloodPressures,
+            bodyGirths = bodyGirths,
             tombstones = tombstones
         )
     }
@@ -500,6 +509,16 @@ class RestApiSyncService(
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.BODY_WEIGHT, b.date, b.updatedAt)) return@forEach
             if (requireNotNull(bodyWeightRepository).applyRemote(b.date, b.grams, b.updatedAt)) {
                 importedBodyWeights++
+            }
+        }
+
+        // Body girths: LWW by (date, kind).
+        var importedBodyGirths = 0
+        remote.bodyGirths.forEach { g ->
+            if (g.date.isBlank()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.BODY_GIRTH, "${g.date}|${g.kind}", g.updatedAt)) return@forEach
+            if (requireNotNull(bodyGirthRepository).applyRemote(g.date, g.kind, g.mm, g.updatedAt)) {
+                importedBodyGirths++
             }
         }
 
@@ -694,6 +713,7 @@ class RestApiSyncService(
             importedHiitTemplates = importedHiitTemplates,
             importedBodyWeights = importedBodyWeights,
             importedBloodPressures = importedBloodPressures,
+            importedBodyGirths = importedBodyGirths,
             importedProfile = importedProfile,
             importedRunWorkouts = importedRunWorkouts
         )
@@ -750,6 +770,15 @@ class RestApiSyncService(
                         "DELETE FROM body_weights WHERE date_key = ? AND updated_at < ?",
                         arrayOf<Any>(t.key, t.deletedAt)
                     )
+                SyncMeta.BODY_GIRTH -> {
+                    val parts = t.key.split("|", limit = 2)
+                    if (parts.size == 2) {
+                        db.execSQL(
+                            "DELETE FROM body_girths WHERE date = ? AND kind = ? AND updated_at < ?",
+                            arrayOf<Any>(parts[0], parts[1], t.deletedAt)
+                        )
+                    }
+                }
                 SyncMeta.BLOOD_PRESSURE -> {
                     val parts = t.key.split("|", limit = 2)
                     if (parts.size == 2) {

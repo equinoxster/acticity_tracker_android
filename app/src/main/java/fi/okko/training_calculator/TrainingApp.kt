@@ -2,6 +2,7 @@ package fi.okko.training_calculator
 
 import android.app.Application
 import fi.okko.training_calculator.data.BloodPressureRepository
+import fi.okko.training_calculator.data.BodyGirthRepository
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.PhotoRepository
@@ -32,6 +33,7 @@ class TrainingApp : Application() {
     val bodyWeightRepository: BodyWeightRepository by lazy { BodyWeightRepository(dbHelper) }
     val profileRepository: ProfileRepository by lazy { ProfileRepository(dbHelper) }
     val bloodPressureRepository: BloodPressureRepository by lazy { BloodPressureRepository(dbHelper) }
+    val bodyGirthRepository: BodyGirthRepository by lazy { BodyGirthRepository(dbHelper) }
     val runRepository: RunRepository by lazy { RunRepository(dbHelper) }
     val photoRepository: PhotoRepository by lazy { PhotoRepository(dbHelper) }
     val photoStorage: PhotoStorage by lazy { PhotoStorage(this) }
@@ -44,7 +46,7 @@ class TrainingApp : Application() {
     val restApiSyncService: RestApiSyncService by lazy {
         RestApiSyncService(
             syncSettingsStore, moveRepository, workoutRepository, regimeRepository, dbHelper,
-            bodyWeightRepository, profileRepository, bloodPressureRepository, runRepository
+            bodyWeightRepository, profileRepository, bloodPressureRepository, bodyGirthRepository, runRepository
         )
     }
 }

@@ -128,6 +128,10 @@ class SyncContractTest {
                 systolic = 125, diastolic = 80, pulse = null, updatedAt = 1720000000006
             )
         ),
+        bodyGirths = listOf(
+            SyncBodyGirthDto(date = "2026-07-10", kind = "waist", mm = 940, updatedAt = 1720000000007),
+            SyncBodyGirthDto(date = "2026-07-10", kind = "chest", mm = 1010, updatedAt = 1720000000008)
+        ),
         tombstones = listOf(
             SyncTombstoneDto(entity = "workout", key = "999", deletedAt = 108)
         )
