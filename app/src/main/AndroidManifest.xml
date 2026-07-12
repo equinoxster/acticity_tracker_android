@@ -48,7 +48,11 @@
         <service
             android:name=".run.RunSessionService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="treadmill_timer" />
+        </service>
 
         <service
             android:name=".hiit.HiitSessionService"

@@ -87,6 +87,7 @@ class RunSessionService : Service() {
     private var runId: Long = -1L
     private var startedAtMillis: Long = 0L
     private var activityType: String = "running"
+    private val isTreadmill get() = activityType == "treadmill"
     private var routeTag: String = ""
     private var activeSeconds: Long = 0L
     private var paused: Boolean = false
@@ -121,9 +122,12 @@ class RunSessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                startForegroundCompat(buildNotification("Starting run tracking…", ""))
+                val type = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: "running"
+                startForegroundCompat(
+                    buildNotification("Starting run tracking…", ""),
+                    treadmill = type == "treadmill"
+                )
                 if (tracker == null) {
-                    val type = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: "running"
                     val tag = intent.getStringExtra(EXTRA_ROUTE_TAG) ?: ""
                     startSession(type, tag)
                 }
@@ -136,7 +140,7 @@ class RunSessionService : Service() {
             ACTION_RESUME -> if (tracker != null && paused) {
                 paused = false
                 tracker?.resetAnchor()
-                requestLocationUpdates()
+                requestLocationUpdates()   // no-op on treadmill
                 publishState(RunSessionStatus.RUNNING)
             }
             ACTION_FINISH -> {
@@ -200,6 +204,7 @@ class RunSessionService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun requestLocationUpdates() {
+        if (isTreadmill) return
         if (locationUpdatesActive) return
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L).build()
         try {
@@ -362,11 +367,15 @@ class RunSessionService : Service() {
         }
     }
 
-    private fun startForegroundCompat(notification: android.app.Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startForegroundCompat(notification: android.app.Notification, treadmill: Boolean = isTreadmill) {
+        when {
+            // Treadmill needs no location permission, so it must not use the location FGS
+            // type; specialUse (and its constant) exists from API 34.
+            treadmill && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            !treadmill && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            else -> startForeground(NOTIFICATION_ID, notification)
         }
     }
 
@@ -391,6 +400,11 @@ class RunSessionService : Service() {
 
     private fun updateNotification() {
         val t = tracker ?: return
+        if (isTreadmill) {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification("Treadmill", formatElapsed(activeSeconds)))
+            return
+        }
         val km = t.distanceM / 1000.0
         val label = if (activityType == "walking") "Walking" else "Running"
         val title = String.format(Locale.US, "%s — %.2f km", label, km)
