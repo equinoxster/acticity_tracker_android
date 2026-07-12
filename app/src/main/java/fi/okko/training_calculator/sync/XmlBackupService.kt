@@ -225,7 +225,13 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             }
             "moves" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
-                converted.put("name", values.getAsString("name") ?: "")
+                val moveName = values.getAsString("name") ?: ""
+                converted.put("name", moveName)
+                // Old backups predate uuids: derive the deterministic one.
+                converted.put(
+                    "uuid",
+                    values.getAsString("uuid") ?: fi.okko.training_calculator.data.MoveUuid.derive(moveName)
+                )
                 converted.put("is_enabled", values.getAsString("is_enabled")?.toIntOrNull() ?: 1)
                 converted.put("movement_height", values.getAsString("movement_height") ?: "LOWER")
                 converted.put("movement_group", values.getAsString("movement_group") ?: "LEGS")

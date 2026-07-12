@@ -291,8 +291,11 @@ class RestApiSyncService(
     }
 
     private fun buildSyncDataset(): SyncDataset {
+        val uuidByName = moveRepository.getMoveUuidsByName()
+        fun uuidFor(name: String?): String? = name?.let { uuidByName[SyncMeta.nameKey(it)] }
         val moves = moveRepository.getMoves(includeDisabled = true).map { m ->
             SyncMoveDto(
+                uuid = uuidFor(m.name).orEmpty(),
                 name = m.name,
                 movementHeight = m.movementHeight.name,
                 movementGroup = m.movementGroup.name,
@@ -311,6 +314,7 @@ class RestApiSyncService(
                 entries = workoutRepository.getTemplateEntries(template.id).map { e ->
                     SyncTemplateEntryDto(
                         moveName = e.moveName,
+                        moveUuid = uuidFor(e.moveName),
                         moveIdx = e.moveIdx,
                         setNo = e.setNo,
                         reps = e.reps,
@@ -331,6 +335,7 @@ class RestApiSyncService(
                     SyncHiitRoundDto(
                         roundIndex = r.roundIndex,
                         moveName = r.moveName,
+                        moveUuid = uuidFor(r.moveName),
                         activitySeconds = r.activitySeconds,
                         restSeconds = r.restSeconds
                     )
@@ -346,6 +351,7 @@ class RestApiSyncService(
                 entries = workoutRepository.getWorkoutEntries(w.id).map { e ->
                     SyncWorkoutEntryDto(
                         moveName = e.moveName,
+                        moveUuid = uuidFor(e.moveName),
                         moveIdx = e.moveIdx,
                         setNo = e.setNo,
                         reps = e.reps,
@@ -375,6 +381,7 @@ class RestApiSyncService(
                         phaseType = p.phaseType.name,
                         roundIndex = p.roundIndex,
                         moveName = p.moveName,
+                        moveUuid = uuidFor(p.moveName),
                         durationSeconds = p.durationSeconds
                     )
                 }
@@ -539,12 +546,27 @@ class RestApiSyncService(
             }
         }
 
-        // 2. Moves: LWW update existing, insert missing (unless tombstoned newer).
+        // 2. Moves: LWW keyed by uuid (renames follow it); name path covers v3 docs.
         remote.moves.forEach { m ->
             val name = m.name.trim()
             if (name.isEmpty()) return@forEach
+            val remoteUuid = m.uuid.trim().lowercase().ifEmpty { null }
+            if (remoteUuid != null &&
+                SyncMeta.isTombstonedAfter(db, SyncMeta.MOVE, remoteUuid, m.updatedAt)
+            ) {
+                return@forEach
+            }
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.MOVE, SyncMeta.nameKey(name), m.updatedAt)) return@forEach
-            if (moveRepository.getMoveIdByName(name) != null) {
+            val byUuidId = remoteUuid?.let { moveRepository.getMoveIdByUuid(it) }
+            if (byUuidId != null) {
+                if (moveRepository.applyRemoteMoveByUuid(
+                        remoteUuid, name, m.movementHeight, m.movementGroup, m.weightNote,
+                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt
+                    )
+                ) {
+                    importedMoves++
+                }
+            } else if (moveRepository.getMoveIdByName(name) != null) {
                 if (moveRepository.applyRemoteMove(
                         name, m.movementHeight, m.movementGroup, m.weightNote,
                         m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt
@@ -561,7 +583,8 @@ class RestApiSyncService(
                     isEnabled = m.isEnabled,
                     laterality = m.laterality,
                     trackingMode = m.trackingMode.ifEmpty { "WEIGHT" },
-                    updatedAtMillis = m.updatedAt
+                    updatedAtMillis = m.updatedAt,
+                    uuid = remoteUuid
                 ) != null
             ) {
                 importedMoves++
@@ -571,6 +594,12 @@ class RestApiSyncService(
         val moveIdByName: MutableMap<String, Long> = moveRepository.getMoves(includeDisabled = true)
             .associate { normalizeMoveKey(it.name) to it.id }
             .toMutableMap()
+
+        // Entries prefer move_uuid: after the move-upsert phase the uuid maps to the
+        // newest local name, so entries follow renames instead of splitting history.
+        val nameByUuid = moveRepository.getMoveNamesByUuid()
+        fun canonicalMoveName(moveName: String?, moveUuid: String?): String? =
+            moveUuid?.let { nameByUuid[it.trim().lowercase()] } ?: moveName
 
         fun ensureMove(moveName: String?): Long? {
             val trimmed = moveName?.trim().orEmpty()
@@ -589,10 +618,11 @@ class RestApiSyncService(
             val name = t.name.trim()
             if (name.isEmpty()) return@forEach
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.WORKOUT_TEMPLATE, SyncMeta.nameKey(name), t.updatedAt)) return@forEach
-            t.entries.forEach { ensureMove(it.moveName) }
+            t.entries.forEach { ensureMove(canonicalMoveName(it.moveName, it.moveUuid)) }
             val entries = t.entries.map { e ->
                 RemoteTemplateEntry(
-                    moveName = e.moveName.trim(), moveIdx = e.moveIdx, setNo = e.setNo,
+                    moveName = (canonicalMoveName(e.moveName, e.moveUuid) ?: e.moveName).trim(),
+                    moveIdx = e.moveIdx, setNo = e.setNo,
                     reps = e.reps, weight = e.weight, durationSeconds = e.durationSeconds
                 )
             }
@@ -609,10 +639,11 @@ class RestApiSyncService(
             val name = t.name.trim()
             if (name.isEmpty()) return@forEach
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.HIIT_TEMPLATE, SyncMeta.nameKey(name), t.updatedAt)) return@forEach
-            t.rounds.forEach { ensureMove(it.moveName) }
+            t.rounds.forEach { ensureMove(canonicalMoveName(it.moveName, it.moveUuid)) }
             val rounds = t.rounds.map { r ->
                 RemoteHiitRound(
-                    roundIndex = r.roundIndex, moveName = r.moveName.trim(),
+                    roundIndex = r.roundIndex,
+                    moveName = (canonicalMoveName(r.moveName, r.moveUuid) ?: r.moveName).trim(),
                     activitySeconds = r.activitySeconds, restSeconds = r.restSeconds
                 )
             }
@@ -632,10 +663,11 @@ class RestApiSyncService(
         remote.workouts.forEach { w ->
             if (w.startedAt == 0L) return@forEach
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.WORKOUT, SyncMeta.startedAtKey(w.startedAt), w.updatedAt)) return@forEach
-            w.entries.forEach { ensureMove(it.moveName) }
+            w.entries.forEach { ensureMove(canonicalMoveName(it.moveName, it.moveUuid)) }
             val entries = w.entries.map { e ->
                 RemoteWorkoutEntry(
-                    moveName = e.moveName.trim(), moveIdx = e.moveIdx, setNo = e.setNo,
+                    moveName = (canonicalMoveName(e.moveName, e.moveUuid) ?: e.moveName).trim(),
+                    moveIdx = e.moveIdx, setNo = e.setNo,
                     reps = e.reps, weight = e.weight, performedAt = e.performedAt,
                     side = e.side, durationSeconds = e.durationSeconds
                 )
@@ -657,11 +689,12 @@ class RestApiSyncService(
             if (w.startedAt == 0L) return@forEach
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.HIIT_WORKOUT, SyncMeta.startedAtKey(w.startedAt), w.updatedAt)) return@forEach
             val templateId = workoutRepository.findOrCreateHiitTemplateByName(w.templateName.trim()) ?: return@forEach
-            w.phases.forEach { ensureMove(it.moveName) }
+            w.phases.forEach { ensureMove(canonicalMoveName(it.moveName, it.moveUuid)) }
             val phases = w.phases.map { p ->
                 RemoteHiitPhase(
                     phaseIndex = p.phaseIndex, phaseType = p.phaseType,
-                    roundIndex = p.roundIndex, moveName = p.moveName?.trim(),
+                    roundIndex = p.roundIndex,
+                    moveName = canonicalMoveName(p.moveName, p.moveUuid)?.trim(),
                     durationSeconds = p.durationSeconds
                 )
             }
@@ -726,10 +759,17 @@ class RestApiSyncService(
                 SyncMeta.MOVE ->
                     // ON DELETE RESTRICT throws when the move is still referenced by
                     // history — keep it in that case (the tombstone stays merged).
-                    db.execSQL(
-                        "DELETE FROM moves WHERE name = ? COLLATE NOCASE AND updated_at < ?",
-                        arrayOf<Any>(t.key, t.deletedAt)
-                    )
+                    if (fi.okko.training_calculator.data.MoveUuid.looksLikeUuid(t.key)) {
+                        db.execSQL(
+                            "DELETE FROM moves WHERE uuid = ? AND updated_at < ?",
+                            arrayOf<Any>(t.key, t.deletedAt)
+                        )
+                    } else {
+                        db.execSQL(
+                            "DELETE FROM moves WHERE name = ? COLLATE NOCASE AND updated_at < ?",
+                            arrayOf<Any>(t.key, t.deletedAt)
+                        )
+                    }
                 SyncMeta.WORKOUT_TEMPLATE ->
                     db.execSQL(
                         "DELETE FROM workout_templates WHERE name = ? COLLATE NOCASE AND updated_at < ?",

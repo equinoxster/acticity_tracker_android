@@ -11,6 +11,7 @@ import org.json.JSONObject
  */
 
 data class SyncMoveDto(
+    val uuid: String = "",
     val name: String,
     val movementHeight: String,
     val movementGroup: String,
@@ -23,6 +24,7 @@ data class SyncMoveDto(
 
 data class SyncTemplateEntryDto(
     val moveName: String,
+    val moveUuid: String? = null,
     val moveIdx: Int,
     val setNo: Int,
     val reps: Int,
@@ -40,6 +42,7 @@ data class SyncTemplateDto(
 data class SyncHiitRoundDto(
     val roundIndex: Int,
     val moveName: String,
+    val moveUuid: String? = null,
     val activitySeconds: Int,
     val restSeconds: Int
 )
@@ -55,6 +58,7 @@ data class SyncHiitTemplateDto(
 
 data class SyncWorkoutEntryDto(
     val moveName: String,
+    val moveUuid: String? = null,
     val moveIdx: Int,
     val setNo: Int,
     val reps: Int,
@@ -77,6 +81,7 @@ data class SyncHiitPhaseDto(
     val phaseType: String,
     val roundIndex: Int?,
     val moveName: String?,
+    val moveUuid: String? = null,
     val durationSeconds: Int
 )
 
@@ -215,6 +220,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
     put("moves", JSONArray().also { arr ->
         moves.forEach { m ->
             arr.put(JSONObject().apply {
+                put("uuid", m.uuid)
                 put("name", m.name)
                 put("movement_height", m.movementHeight)
                 put("movement_group", m.movementGroup)
@@ -236,6 +242,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                     t.entries.forEach { e ->
                         entriesArr.put(JSONObject().apply {
                             put("move_name", e.moveName)
+                        e.moveUuid?.let { put("move_uuid", it) }
                             put("move_idx", e.moveIdx)
                             put("set_no", e.setNo)
                             put("reps", e.reps)
@@ -260,6 +267,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                         roundsArr.put(JSONObject().apply {
                             put("round_index", r.roundIndex)
                             put("move_name", r.moveName)
+                        r.moveUuid?.let { put("move_uuid", it) }
                             put("activity_seconds", r.activitySeconds)
                             put("rest_seconds", r.restSeconds)
                         })
@@ -279,6 +287,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                     w.entries.forEach { e ->
                         entriesArr.put(JSONObject().apply {
                             put("move_name", e.moveName)
+                        e.moveUuid?.let { put("move_uuid", it) }
                             put("move_idx", e.moveIdx)
                             put("set_no", e.setNo)
                             put("reps", e.reps)
@@ -312,6 +321,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                             put("phase_type", p.phaseType)
                             if (p.roundIndex != null) put("round_index", p.roundIndex)
                             if (p.moveName != null) put("move_name", p.moveName)
+                            p.moveUuid?.let { put("move_uuid", it) }
                             put("duration_seconds", p.durationSeconds)
                         })
                     }
@@ -451,6 +461,7 @@ private fun slotsJson(slots: List<SyncRegimeSlotDto>): JSONArray = JSONArray().a
 fun parseSyncDataset(json: JSONObject): SyncDataset {
     val moves = json.optJSONArray("moves").mapObjects { m ->
         SyncMoveDto(
+            uuid = m.optString("uuid", ""),
             name = m.optString("name"),
             movementHeight = m.optString("movement_height", "LOWER"),
             movementGroup = m.optString("movement_group", "LEGS"),
@@ -469,6 +480,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             entries = t.optJSONArray("entries").mapObjects { e ->
                 SyncTemplateEntryDto(
                     moveName = e.optString("move_name"),
+            moveUuid = e.optString("move_uuid").ifEmpty { null },
                     moveIdx = e.optInt("move_idx", 1),
                     setNo = e.optInt("set_no", 1),
                     reps = e.optInt("reps", 0),
@@ -489,6 +501,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
                 SyncHiitRoundDto(
                     roundIndex = r.optInt("round_index", 1),
                     moveName = r.optString("move_name"),
+            moveUuid = r.optString("move_uuid").ifEmpty { null },
                     activitySeconds = r.optInt("activity_seconds", 30),
                     restSeconds = r.optInt("rest_seconds", 15)
                 )
@@ -504,6 +517,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             entries = w.optJSONArray("entries").mapObjects { e ->
                 SyncWorkoutEntryDto(
                     moveName = e.optString("move_name"),
+            moveUuid = e.optString("move_uuid").ifEmpty { null },
                     moveIdx = e.optInt("move_idx", 1),
                     setNo = e.optInt("set_no", 1),
                     reps = e.optInt("reps", 0),
@@ -533,6 +547,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
                     phaseType = p.optString("phase_type", "WORK"),
                     roundIndex = if (p.isNull("round_index")) null else p.optInt("round_index"),
                     moveName = if (p.isNull("move_name")) null else p.optString("move_name"),
+                    moveUuid = p.optString("move_uuid").ifEmpty { null },
                     durationSeconds = p.optInt("duration_seconds", 0)
                 )
             }

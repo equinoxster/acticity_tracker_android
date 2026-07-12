@@ -266,6 +266,18 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    /** uuid -> exact current name, for resolving entry move_uuid on import. */
+    fun getMoveNamesByUuid(): Map<String, String> {
+        val db = dbHelper.readableDatabase
+        val result = mutableMapOf<String, String>()
+        db.rawQuery("SELECT uuid, name FROM moves WHERE uuid IS NOT NULL", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                result[cursor.getString(0)] = cursor.getString(1)
+            }
+        }
+        return result
+    }
+
     /** Normalized name -> uuid, for stamping entry move_uuid at export time. */
     fun getMoveUuidsByName(): Map<String, String> {
         val db = dbHelper.readableDatabase

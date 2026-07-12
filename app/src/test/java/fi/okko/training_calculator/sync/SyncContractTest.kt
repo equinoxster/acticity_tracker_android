@@ -12,6 +12,7 @@ class SyncContractTest {
     private fun fullDataset() = SyncDataset(
         moves = listOf(
             SyncMoveDto(
+                uuid = "9d59e1dc-1e4a-3090-8a56-42ef279b760d",
                 name = "Squat", movementHeight = "LOWER", movementGroup = "LEGS",
                 weightNote = "barbell", isEnabled = true, laterality = "BILATERAL",
                 trackingMode = "WEIGHT", updatedAt = 101
@@ -42,7 +43,8 @@ class SyncContractTest {
                 startedAt = 1000, endedAt = 2000, durationSeconds = 1, updatedAt = 104,
                 entries = listOf(
                     SyncWorkoutEntryDto(
-                        moveName = "Squat", moveIdx = 1, setNo = 1, reps = 5,
+                        moveName = "Squat",
+                        moveUuid = "9d59e1dc-1e4a-3090-8a56-42ef279b760d", moveIdx = 1, setNo = 1, reps = 5,
                         weight = 100.0, performedAt = 1500, side = "BOTH", durationSeconds = 0
                     )
                 )
