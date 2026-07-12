@@ -39,11 +39,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import fi.okko.training_calculator.data.MoveRepository
-import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RegimeSlotKind
-import fi.okko.training_calculator.data.TrainingDbHelper
-import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryScreen
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
@@ -52,15 +48,10 @@ import fi.okko.training_calculator.navigation.Route
 import fi.okko.training_calculator.regime.RegimeCreateScreen
 import fi.okko.training_calculator.regime.RegimeScreen
 import fi.okko.training_calculator.regime.RegimeViewModel
-import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SettingsScreen
-import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.settings.SettingsViewModel
 import fi.okko.training_calculator.stats.StatsScreen
 import fi.okko.training_calculator.stats.StatsViewModel
-import fi.okko.training_calculator.sync.RestApiSyncService
-import fi.okko.training_calculator.sync.SmbSyncService
-import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.ui.theme.Training_calculatorTheme
 import fi.okko.training_calculator.workout.TemplateManagementScreen
 import fi.okko.training_calculator.workout.WorkoutScreen
@@ -81,36 +72,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TrainingTrackerApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Single shared helper: multiple SQLiteOpenHelpers over the same file each hold
-    // their own connection and risk lock contention (e.g. SMB import vs. workout write).
-    val dbHelper = remember {
-        TrainingDbHelper(context.applicationContext)
-    }
-    val moveRepository = remember(dbHelper) {
-        MoveRepository(dbHelper)
-    }
-    val workoutRepository = remember(dbHelper) {
-        WorkoutRepository(dbHelper)
-    }
-    val regimeRepository = remember(dbHelper) {
-        RegimeRepository(dbHelper)
-    }
-    val factory = remember(moveRepository, workoutRepository, regimeRepository) {
-        val appContext = context.applicationContext
-        val backupService = XmlBackupService(appContext, dbHelper)
-        val smbSyncService = SmbSyncService(backupService)
-        val syncSettingsStore = SyncSettingsStore(appContext)
-        val settingsDataService = SettingsDataService(dbHelper)
-        val restApiSyncService = RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository)
+    val app = context.applicationContext as TrainingApp
+    val factory = remember(app) {
         AppViewModelFactory(
-            moveRepository = moveRepository,
-            workoutRepository = workoutRepository,
-            regimeRepository = regimeRepository,
-            backupService = backupService,
-            smbSyncService = smbSyncService,
-            syncSettingsStore = syncSettingsStore,
-            settingsDataService = settingsDataService,
-            restApiSyncService = restApiSyncService
+            moveRepository = app.moveRepository,
+            workoutRepository = app.workoutRepository,
+            regimeRepository = app.regimeRepository,
+            backupService = app.backupService,
+            smbSyncService = app.smbSyncService,
+            syncSettingsStore = app.syncSettingsStore,
+            settingsDataService = app.settingsDataService,
+            restApiSyncService = app.restApiSyncService
         )
     }
 
