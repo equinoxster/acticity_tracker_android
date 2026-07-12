@@ -3,12 +3,14 @@ package fi.okko.training_calculator
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.regime.RegimeViewModel
+import fi.okko.training_calculator.settings.DisplayPrefs
 import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.settings.SettingsViewModel
@@ -27,7 +29,9 @@ class AppViewModelFactory(
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
     private val settingsDataService: SettingsDataService,
-    private val restApiSyncService: RestApiSyncService
+    private val restApiSyncService: RestApiSyncService,
+    private val bodyWeightRepository: BodyWeightRepository,
+    private val displayPrefs: DisplayPrefs
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -36,7 +40,8 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) ->
                 WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService, appContext) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
-            modelClass.isAssignableFrom(StatsViewModel::class.java) -> StatsViewModel(workoutRepository) as T
+            modelClass.isAssignableFrom(StatsViewModel::class.java) ->
+                StatsViewModel(workoutRepository, bodyWeightRepository, displayPrefs) as T
             modelClass.isAssignableFrom(RegimeViewModel::class.java) ->
                 RegimeViewModel(regimeRepository, workoutRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
@@ -47,7 +52,8 @@ class AppViewModelFactory(
                     smbSyncService = smbSyncService,
                     syncSettingsStore = syncSettingsStore,
                     settingsDataService = settingsDataService,
-                    restApiSyncService = restApiSyncService
+                    restApiSyncService = restApiSyncService,
+                    displayPrefs = displayPrefs
                 ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

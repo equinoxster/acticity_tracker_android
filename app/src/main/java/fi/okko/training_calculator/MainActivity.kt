@@ -96,7 +96,9 @@ private fun TrainingTrackerApp() {
             smbSyncService = app.smbSyncService,
             syncSettingsStore = app.syncSettingsStore,
             settingsDataService = app.settingsDataService,
-            restApiSyncService = app.restApiSyncService
+            restApiSyncService = app.restApiSyncService,
+            bodyWeightRepository = app.bodyWeightRepository,
+            displayPrefs = app.displayPrefs
         )
     }
 
@@ -435,6 +437,10 @@ private fun TrainingTrackerApp() {
                     onTabSelected = statsViewModel::onTabSelected,
                     onMoveSelected = statsViewModel::onMoveSelected,
                     onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
+                    onWeightInputChanged = statsViewModel::onWeightInputChanged,
+                    onWeightDateSelected = statsViewModel::onWeightDateSelected,
+                    onSaveWeight = statsViewModel::saveBodyWeight,
+                    onDeleteWeight = statsViewModel::deleteBodyWeight,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -467,6 +473,7 @@ private fun TrainingTrackerApp() {
                     onConfirmLogout = settingsViewModel::confirmLogout,
                     onDismissLogout = settingsViewModel::dismissLogout,
                     onSyncNow = settingsViewModel::syncNow,
+                    onWeightUnitChanged = settingsViewModel::onWeightUnitChanged,
                     modifier = Modifier.fillMaxSize()
                 )
             }

@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.data.BodyWeightEntry
+import fi.okko.training_calculator.data.BodyWeightRepository
+import fi.okko.training_calculator.data.DateKeys
 import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.HiitMoveStats
 import fi.okko.training_calculator.data.HiitWorkoutStats
@@ -13,6 +16,8 @@ import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutStats
+import fi.okko.training_calculator.settings.DisplayPrefs
+import fi.okko.training_calculator.ui.common.WeightUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,11 +41,18 @@ data class StatsUiState(
     val moveSelectionMessage: String? = null,
     val selectedHiitMoveId: Long? = null,
     val hiitSelectionMessage: String? = null,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val bodyWeights: List<BodyWeightEntry> = emptyList(),
+    val useKg: Boolean = true,
+    val weightInput: String = "",
+    val weightInputError: String? = null,
+    val weightDateKey: String = DateKeys.today()
 )
 
 class StatsViewModel(
-    private val repository: WorkoutRepository
+    private val repository: WorkoutRepository,
+    private val bodyWeightRepository: BodyWeightRepository,
+    private val displayPrefs: DisplayPrefs
 ) : ViewModel() {
 
     // isLoading starts true so the screen shows a spinner until the first
@@ -63,6 +75,7 @@ class StatsViewModel(
                 val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
                 StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
             }
+            val bodyWeights = withContext(Dispatchers.IO) { bodyWeightRepository.list() }
 
             val resolvedMove = resolveSelectedMove(
                 availableMoves = data.moveStats,
@@ -83,6 +96,8 @@ class StatsViewModel(
                 moveSelectionMessage = resolvedMove.message,
                 selectedHiitMoveId = resolvedHiitMove.id,
                 hiitSelectionMessage = resolvedHiitMove.message,
+                bodyWeights = bodyWeights,
+                useKg = displayPrefs.useKg(),
                 isLoading = false
             )
         }
@@ -115,6 +130,44 @@ class StatsViewModel(
             selectedHiitMoveId = moveId,
             hiitSelectionMessage = null
         )
+    }
+
+    fun onWeightInputChanged(value: String) {
+        uiState = uiState.copy(weightInput = value, weightInputError = null)
+    }
+
+    fun onWeightDateSelected(utcMillis: Long) {
+        uiState = uiState.copy(weightDateKey = DateKeys.fromUtcMillis(utcMillis))
+    }
+
+    fun saveBodyWeight() {
+        val grams = WeightUnits.parseToGrams(uiState.weightInput, uiState.useKg)
+        if (grams == null) {
+            uiState = uiState.copy(weightInputError = "Enter a weight like 84.6")
+            return
+        }
+        val dateKey = uiState.weightDateKey
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                bodyWeightRepository.upsert(dateKey, grams)
+                bodyWeightRepository.list()
+            }
+            uiState = uiState.copy(
+                bodyWeights = entries,
+                weightInput = "",
+                weightDateKey = DateKeys.today()
+            )
+        }
+    }
+
+    fun deleteBodyWeight(dateKey: String) {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                bodyWeightRepository.delete(dateKey)
+                bodyWeightRepository.list()
+            }
+            uiState = uiState.copy(bodyWeights = entries)
+        }
     }
 
     private fun resolveSelectedMove(

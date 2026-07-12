@@ -6,6 +6,7 @@ import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.TrainingDbHelper
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.settings.DisplayPrefs
 import fi.okko.training_calculator.settings.SettingsDataService
 import fi.okko.training_calculator.settings.SyncSettingsStore
 import fi.okko.training_calculator.sync.RestApiSyncService
@@ -26,6 +27,7 @@ class TrainingApp : Application() {
     val backupService: XmlBackupService by lazy { XmlBackupService(this, dbHelper) }
     val smbSyncService: SmbSyncService by lazy { SmbSyncService(backupService) }
     val syncSettingsStore: SyncSettingsStore by lazy { SyncSettingsStore(this) }
+    val displayPrefs: DisplayPrefs by lazy { DisplayPrefs(this) }
     val settingsDataService: SettingsDataService by lazy { SettingsDataService(dbHelper) }
     val restApiSyncService: RestApiSyncService by lazy {
         RestApiSyncService(

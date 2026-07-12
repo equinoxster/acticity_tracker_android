@@ -16,8 +16,20 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
@@ -37,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fi.okko.training_calculator.data.BodyWeightEntry
+import fi.okko.training_calculator.data.DateKeys
 import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.HiitMoveStats
 import fi.okko.training_calculator.data.HiitWorkoutStats
@@ -51,6 +65,8 @@ import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
 import fi.okko.training_calculator.ui.common.formatWeightKg
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
+import fi.okko.training_calculator.ui.common.WeightUnits
+import androidx.compose.ui.text.input.KeyboardType
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
@@ -61,6 +77,7 @@ import com.patrykandpatrick.vico.core.entry.entryModelOf
 import java.util.Locale
 
 private val REPS_SERIES_COLOR = Color(0xFF1E88E5)
+private val BODY_WEIGHT_SERIES_COLOR = Color(0xFF1E88E5)
 private val SET_SERIES_COLOR = Color(0xFF43A047)
 private val WEIGHT_SERIES_COLOR = Color(0xFFE53935)
 
@@ -72,12 +89,26 @@ fun StatsScreen(
     onTabSelected: (StatsTab) -> Unit,
     onMoveSelected: (Long) -> Unit,
     onHiitMoveSelected: (Long) -> Unit,
+    onWeightInputChanged: (String) -> Unit,
+    onWeightDateSelected: (Long) -> Unit,
+    onSaveWeight: () -> Unit,
+    onDeleteWeight: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         DateRangeSelector(
             selectedDateRange = uiState.selectedDateRange,
             onDateRangeChanged = onDateRangeChanged
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BodyWeightSection(
+            uiState = uiState,
+            onWeightInputChanged = onWeightInputChanged,
+            onWeightDateSelected = onWeightDateSelected,
+            onSaveWeight = onSaveWeight,
+            onDeleteWeight = onDeleteWeight
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -823,4 +854,115 @@ private fun formatDaysAgo(days: Int?): String = when (days) {
     0 -> "Today"
     1 -> "1 day ago"
     else -> "$days days ago"
+}
+
+@Composable
+private fun BodyWeightSection(
+    uiState: StatsUiState,
+    onWeightInputChanged: (String) -> Unit,
+    onWeightDateSelected: (Long) -> Unit,
+    onSaveWeight: () -> Unit,
+    onDeleteWeight: (String) -> Unit
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    val unitLabel = if (uiState.useKg) "kg" else "lb"
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Body weight", style = MaterialTheme.typography.titleSmall)
+            uiState.bodyWeights.lastOrNull()?.let { latest ->
+                Text("Current: ${WeightUnits.format(latest.grams, uiState.useKg)} (${latest.dateKey})")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = uiState.weightInput,
+                    onValueChange = onWeightInputChanged,
+                    label = { Text("Weight ($unitLabel)") },
+                    isError = uiState.weightInputError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { showDatePicker = true }) { Text(uiState.weightDateKey) }
+                Button(onClick = onSaveWeight) { Text("Save") }
+            }
+            uiState.weightInputError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (uiState.bodyWeights.size >= 2) {
+                BodyWeightChart(uiState.bodyWeights, uiState.useKg)
+            }
+            if (uiState.bodyWeights.isNotEmpty()) {
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "Hide history" else "Show history (${uiState.bodyWeights.size})")
+                }
+            }
+            if (showHistory) {
+                uiState.bodyWeights.asReversed().forEach { entry ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${entry.dateKey}   ${WeightUnits.format(entry.grams, uiState.useKg)}",
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { pendingDelete = entry.dateKey }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete entry")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateKeys.toUtcMillis(uiState.weightDateKey)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let(onWeightDateSelected)
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = pickerState) }
+    }
+
+    pendingDelete?.let { dateKey ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete entry?") },
+            text = { Text("Remove the weight logged on $dateKey?") },
+            confirmButton = {
+                TextButton(onClick = { onDeleteWeight(dateKey); pendingDelete = null }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun BodyWeightChart(entries: List<BodyWeightEntry>, useKg: Boolean) {
+    val series = remember(entries, useKg) {
+        entries.mapIndexed { index, entry ->
+            val value = if (useKg) WeightUnits.gramsToKg(entry.grams) else WeightUnits.gramsToLb(entry.grams)
+            FloatEntry(index.toFloat(), value.toFloat())
+        }
+    }
+    val model = remember(series) { entryModelOf(series) }
+    Chart(
+        chart = lineChart(lines = listOf(lineSpec(lineColor = BODY_WEIGHT_SERIES_COLOR))),
+        model = model,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
 }

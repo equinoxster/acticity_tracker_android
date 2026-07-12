@@ -18,6 +18,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,6 +62,7 @@ fun SettingsScreen(
     onConfirmLogout: () -> Unit,
     onDismissLogout: () -> Unit,
     onSyncNow: () -> Unit,
+    onWeightUnitChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -88,6 +92,24 @@ fun SettingsScreen(
     ) {
         Text("Settings", style = MaterialTheme.typography.titleMedium)
 
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Units", style = MaterialTheme.typography.titleSmall)
+                Text("Body weight is shown and entered in this unit.")
+                SingleChoiceSegmentedButtonRow {
+                    SegmentedButton(
+                        selected = uiState.useKg,
+                        onClick = { onWeightUnitChanged(true) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) { Text("kg") }
+                    SegmentedButton(
+                        selected = !uiState.useKg,
+                        onClick = { onWeightUnitChanged(false) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) { Text("lb") }
+                }
+            }
+        }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

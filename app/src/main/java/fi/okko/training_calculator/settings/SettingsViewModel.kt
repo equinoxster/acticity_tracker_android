@@ -47,6 +47,7 @@ data class SettingsUiState(
     // REST API account
     val restApiUrl: String = "",
     val loggedInUsername: String? = null,
+    val useKg: Boolean = true,
     val usernameInput: String = "",
     val passwordInput: String = "",
     val showLogoutConfirm: Boolean = false,
@@ -65,7 +66,8 @@ class SettingsViewModel(
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
     private val settingsDataService: SettingsDataService,
-    private val restApiSyncService: RestApiSyncService
+    private val restApiSyncService: RestApiSyncService,
+    private val displayPrefs: DisplayPrefs
 ) : ViewModel() {
 
     var uiState by mutableStateOf(
@@ -133,7 +135,8 @@ class SettingsViewModel(
                     hasMoves = moveRepository.getMoveCount() > 0,
                     restApiUrl = syncSettingsStore.getRestApiUrl(),
                     loggedInUsername = syncSettingsStore.getLoggedInUsername().ifBlank { null },
-                    lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt()
+                    lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt(),
+                    useKg = displayPrefs.useKg()
                 )
             }
             // copy() so any state produced meanwhile (isBusy, statusMessage, …)
@@ -145,7 +148,8 @@ class SettingsViewModel(
                     lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
                     hasMoves = loaded.hasMoves,
                     loggedInUsername = loaded.loggedInUsername,
-                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
+                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt,
+                    useKg = loaded.useKg
                 )
             } else {
                 uiState.copy(
@@ -158,10 +162,16 @@ class SettingsViewModel(
                     hasMoves = loaded.hasMoves,
                     restApiUrl = loaded.restApiUrl,
                     loggedInUsername = loaded.loggedInUsername,
-                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
+                    lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt,
+                    useKg = loaded.useKg
                 )
             }
         }
+    }
+
+    fun onWeightUnitChanged(useKg: Boolean) {
+        persistAsync { displayPrefs.setUseKg(useKg) }
+        uiState = uiState.copy(useKg = useKg)
     }
 
     fun onSmbUsernameChanged(username: String) {

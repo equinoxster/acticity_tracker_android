@@ -48,6 +48,9 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - `Moves` tab for per-move details
     - `HIIT` tab for a separate HIIT summary and per-move HIIT usage
   - Date-range selector for all-time, 30-day, and 90-day views
+  - **Body weight tracking** — log your weight (one entry per day, kg/lb unit
+    chosen in Settings), see the trend chart and history with delete. Stored
+    in grams; synced via contract v3.1 (`body_weights` array).
   - **Overall workout statistics:**
     - Total workouts completed
     - Average and maximum workout duration
