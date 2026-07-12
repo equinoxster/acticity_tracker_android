@@ -13,6 +13,7 @@ A dedicated **Body** destination in the app's bottom ribbon holding all body mea
 - Blood pressure reading = date + slot (**morning | evening**) + systolic + diastolic + **optional pulse**. One reading per slot per day; re-saving a slot overwrites it.
 - Body view uses **sub-tabs: Measurements | Photos**.
 - Top-bar camera icon and the standalone Photos route are **removed**; photos live only in Body → Photos.
+- Photos can also be **picked from the phone's gallery** (not just captured). Picked photos are dated from **EXIF `DateTimeOriginal` when present, else today**.
 - Webapp gets a new **Measurements page** in the drawer; its Stats page drops the weight card. Webapp Photos page stays separate.
 - Height: single current value in integer **cm**; per-device cm | ft/in display toggle; BMI = latest weight (kg) / (height m)² with WHO category (< 18.5 Underweight, < 25 Normal, < 30 Overweight, else Obese).
 
@@ -33,7 +34,9 @@ A dedicated **Body** destination in the app's bottom ribbon holding all body mea
    - **Weight card**: the existing `BodyWeightSection` (input + date picker + vico chart + history with delete confirm) moved verbatim from `StatsScreen`.
    - **Height card**: unit-aware input (single cm field, or ft + in integer fields) prefilled from current value + Save.
    - **Blood pressure card**: date picker (default today) + Morning/Evening segmented row (preselected by wall clock: before 12:00 → Morning) + systolic / diastolic / pulse number fields (pulse optional) + Save (enabled when systolic and diastolic parse as positive integers); vico chart with two lines (systolic, diastolic) over readings ordered by date then slot (morning before evening); history list ("12.7.2026 · Morning — 128/82, pulse 65") with per-row delete + confirm dialog.
-2. **Photos** — the existing photo grid content (camera capture, month groups, fullscreen viewer, delete). `PhotosScreen`'s body is refactored into an embeddable composable; `PhotosViewModel` reused unchanged.
+2. **Photos** — the existing photo grid content (camera capture, month groups, fullscreen viewer, delete). `PhotosScreen`'s body is refactored into an embeddable composable; `PhotosViewModel` reused, extended with `importFromGallery(uri)`.
+   - New **"Add from gallery"** action beside the capture button, using the androidx Photo Picker (`ActivityResultContracts.PickVisualMedia`, image-only — no storage permission; androidx falls back to the system picker on pre-picker devices, minSdk 24 covered).
+   - Import pipeline: read EXIF `DateTimeOriginal` from the picked content for `taken_at` (date at 12:00 local, the webapp's convention; fall back to now), then run the existing `PhotoProcessor` (downscale to 2048 px, EXIF-rotate, JPEG q85) into local storage as a pending-upload row — from there the normal upload/sync/delete flow applies unchanged.
 
 ### ViewModel changes
 
@@ -114,7 +117,7 @@ CREATE TABLE blood_pressures (
 - App JVM: `HeightUnitsTest` (round-trips incl. inch rollover 183 cm → 6 ft 0 in, BMI math, categories).
 - Backend: contract tests above (testcontainers).
 - Webapp: Vitest suites above; production build deployed to `../training-calculator-backup/webapp-dist/`.
-- Manual on device: save morning + evening readings same day, overwrite a slot, delete one, sync both directions, webapp Measurements shows the same data; photos reachable via Body → Photos, capture + delete still work; Stats no longer shows weight.
+- Manual on device: save morning + evening readings same day, overwrite a slot, delete one, sync both directions, webapp Measurements shows the same data; photos reachable via Body → Photos, capture + delete still work; pick an old gallery photo → it lands at its EXIF date and uploads; Stats no longer shows weight.
 
 ## Out of scope
 
