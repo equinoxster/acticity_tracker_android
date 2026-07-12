@@ -7,11 +7,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.BloodPressureEntry
 import fi.okko.training_calculator.data.BloodPressureRepository
+import fi.okko.training_calculator.data.BodyGirthEntry
+import fi.okko.training_calculator.data.BodyGirthRepository
 import fi.okko.training_calculator.data.BodyWeightEntry
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.DateKeys
 import fi.okko.training_calculator.data.ProfileRepository
 import fi.okko.training_calculator.settings.DisplayPrefs
+import fi.okko.training_calculator.ui.common.GirthUnits
 import fi.okko.training_calculator.ui.common.HeightUnits
 import fi.okko.training_calculator.ui.common.WeightUnits
 import java.util.Calendar
@@ -40,7 +43,13 @@ data class BodyUiState(
     val bpSystolicInput: String = "",
     val bpDiastolicInput: String = "",
     val bpPulseInput: String = "",
-    val bpError: String? = null
+    val bpError: String? = null,
+    // Circumference
+    val bodyGirths: List<BodyGirthEntry> = emptyList(),
+    val girthDateKey: String = DateKeys.today(),
+    val girthWaistInput: String = "",
+    val girthChestInput: String = "",
+    val girthError: String? = null
 ) {
     val latestWeightGrams: Long? get() = bodyWeights.lastOrNull()?.grams
 }
@@ -56,6 +65,7 @@ class BodyViewModel(
     private val bodyWeightRepository: BodyWeightRepository,
     private val profileRepository: ProfileRepository,
     private val bloodPressureRepository: BloodPressureRepository,
+    private val bodyGirthRepository: BodyGirthRepository,
     private val displayPrefs: DisplayPrefs
 ) : ViewModel() {
 
@@ -71,6 +81,7 @@ class BodyViewModel(
                     bloodPressureRepository.list()
                 )
             }
+            val girths = withContext(Dispatchers.IO) { bodyGirthRepository.list() }
             val heightCm = profile?.heightCm
             val (feet, inches) = heightCm?.let { HeightUnits.cmToFeetInches(it) } ?: (null to null)
             uiState = uiState.copy(
@@ -81,7 +92,8 @@ class BodyViewModel(
                 heightCmInput = heightCm?.toString() ?: "",
                 heightFeetInput = feet?.toString() ?: "",
                 heightInchesInput = inches?.toString() ?: "",
-                bloodPressures = pressures
+                bloodPressures = pressures,
+                bodyGirths = girths
             )
         }
     }
@@ -232,6 +244,59 @@ class BodyViewModel(
                 bpPulseInput = "",
                 bpError = null
             )
+        }
+    }
+
+    // ── Circumference ───────────────────────────────────────────────────────
+
+    fun onGirthDateSelected(utcMillis: Long) {
+        uiState = uiState.copy(girthDateKey = DateKeys.fromUtcMillis(utcMillis))
+    }
+
+    fun onGirthWaistChanged(value: String) {
+        uiState = uiState.copy(girthWaistInput = value, girthError = null)
+    }
+
+    fun onGirthChestChanged(value: String) {
+        uiState = uiState.copy(girthChestInput = value, girthError = null)
+    }
+
+    fun saveGirths() {
+        val waistRaw = uiState.girthWaistInput.trim()
+        val chestRaw = uiState.girthChestInput.trim()
+        if (waistRaw.isEmpty() && chestRaw.isEmpty()) {
+            uiState = uiState.copy(girthError = "Enter waist or chest")
+            return
+        }
+        val unitHint = if (uiState.useCm) "like 94.5" else "like 37.2"
+        val waistMm = if (waistRaw.isEmpty()) null else GirthUnits.parseToMm(waistRaw, uiState.useCm)
+            ?: run { uiState = uiState.copy(girthError = "Enter waist $unitHint"); return }
+        val chestMm = if (chestRaw.isEmpty()) null else GirthUnits.parseToMm(chestRaw, uiState.useCm)
+            ?: run { uiState = uiState.copy(girthError = "Enter chest $unitHint"); return }
+        val dateKey = uiState.girthDateKey
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                waistMm?.let { bodyGirthRepository.upsert(dateKey, BodyGirthRepository.KIND_WAIST, it) }
+                chestMm?.let { bodyGirthRepository.upsert(dateKey, BodyGirthRepository.KIND_CHEST, it) }
+                bodyGirthRepository.list()
+            }
+            uiState = uiState.copy(
+                bodyGirths = entries,
+                girthDateKey = DateKeys.today(),
+                girthWaistInput = "",
+                girthChestInput = "",
+                girthError = null
+            )
+        }
+    }
+
+    fun deleteGirth(dateKey: String, kind: String) {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                bodyGirthRepository.delete(dateKey, kind)
+                bodyGirthRepository.list()
+            }
+            uiState = uiState.copy(bodyGirths = entries)
         }
     }
 

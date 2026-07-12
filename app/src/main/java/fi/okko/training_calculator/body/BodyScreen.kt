@@ -41,17 +41,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Brush
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
 import com.patrykandpatrick.vico.compose.chart.line.lineChart
 import com.patrykandpatrick.vico.compose.chart.line.lineSpec
+import com.patrykandpatrick.vico.compose.component.shape.shader.fromBrush
+import com.patrykandpatrick.vico.core.axis.AxisPosition
+import com.patrykandpatrick.vico.core.axis.formatter.AxisValueFormatter
+import com.patrykandpatrick.vico.core.component.shape.shader.DynamicShaders
 import com.patrykandpatrick.vico.core.entry.FloatEntry
 import com.patrykandpatrick.vico.core.entry.entryModelOf
 import fi.okko.training_calculator.data.BloodPressureEntry
 import fi.okko.training_calculator.data.BloodPressureRepository
+import fi.okko.training_calculator.data.BodyGirthEntry
+import fi.okko.training_calculator.data.BodyGirthRepository
 import fi.okko.training_calculator.data.BodyWeightEntry
 import fi.okko.training_calculator.data.DateKeys
+import fi.okko.training_calculator.ui.common.GirthUnits
 import fi.okko.training_calculator.ui.common.HeightUnits
 import fi.okko.training_calculator.ui.common.WeightUnits
 import java.util.Locale
@@ -59,6 +67,8 @@ import java.util.Locale
 private val BODY_WEIGHT_SERIES_COLOR = Color(0xFF1E88E5)
 private val BP_SYSTOLIC_COLOR = Color(0xFFE53935)
 private val BP_DIASTOLIC_COLOR = Color(0xFF1E88E5)
+private val GIRTH_WAIST_COLOR = Color(0xFFE53935)
+private val GIRTH_CHEST_COLOR = Color(0xFF1E88E5)
 
 @Composable
 fun BodyScreen(
@@ -78,6 +88,11 @@ fun BodyScreen(
     onBpPulseChanged: (String) -> Unit,
     onSaveBloodPressure: () -> Unit,
     onDeleteBloodPressure: (String, String) -> Unit,
+    onGirthDateSelected: (Long) -> Unit,
+    onGirthWaistChanged: (String) -> Unit,
+    onGirthChestChanged: (String) -> Unit,
+    onSaveGirths: () -> Unit,
+    onDeleteGirth: (String, String) -> Unit,
     photosContent: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,7 +122,12 @@ fun BodyScreen(
                     onBpDiastolicChanged = onBpDiastolicChanged,
                     onBpPulseChanged = onBpPulseChanged,
                     onSaveBloodPressure = onSaveBloodPressure,
-                    onDeleteBloodPressure = onDeleteBloodPressure
+                    onDeleteBloodPressure = onDeleteBloodPressure,
+                    onGirthDateSelected = onGirthDateSelected,
+                    onGirthWaistChanged = onGirthWaistChanged,
+                    onGirthChestChanged = onGirthChestChanged,
+                    onSaveGirths = onSaveGirths,
+                    onDeleteGirth = onDeleteGirth
                 )
                 else -> photosContent()
             }
@@ -132,7 +152,12 @@ private fun MeasurementsTabContent(
     onBpDiastolicChanged: (String) -> Unit,
     onBpPulseChanged: (String) -> Unit,
     onSaveBloodPressure: () -> Unit,
-    onDeleteBloodPressure: (String, String) -> Unit
+    onDeleteBloodPressure: (String, String) -> Unit,
+    onGirthDateSelected: (Long) -> Unit,
+    onGirthWaistChanged: (String) -> Unit,
+    onGirthChestChanged: (String) -> Unit,
+    onSaveGirths: () -> Unit,
+    onDeleteGirth: (String, String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -169,6 +194,126 @@ private fun MeasurementsTabContent(
                 onDeleteBloodPressure = onDeleteBloodPressure
             )
         }
+        item {
+            CircumferenceCard(
+                uiState = uiState,
+                onGirthDateSelected = onGirthDateSelected,
+                onGirthWaistChanged = onGirthWaistChanged,
+                onGirthChestChanged = onGirthChestChanged,
+                onSaveGirths = onSaveGirths,
+                onDeleteGirth = onDeleteGirth
+            )
+        }
+    }
+}
+
+@Composable
+private fun CircumferenceCard(
+    uiState: BodyUiState,
+    onGirthDateSelected: (Long) -> Unit,
+    onGirthWaistChanged: (String) -> Unit,
+    onGirthChestChanged: (String) -> Unit,
+    onSaveGirths: () -> Unit,
+    onDeleteGirth: (String, String) -> Unit
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<BodyGirthEntry?>(null) }
+    val unit = if (uiState.useCm) "cm" else "in"
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Circumference", style = MaterialTheme.typography.titleSmall)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showDatePicker = true }) { Text(uiState.girthDateKey) }
+                OutlinedTextField(
+                    value = uiState.girthWaistInput,
+                    onValueChange = onGirthWaistChanged,
+                    label = { Text("Waist ($unit)") },
+                    isError = uiState.girthError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = uiState.girthChestInput,
+                    onValueChange = onGirthChestChanged,
+                    label = { Text("Chest ($unit)") },
+                    isError = uiState.girthError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onSaveGirths,
+                    enabled = uiState.girthWaistInput.isNotBlank() || uiState.girthChestInput.isNotBlank()
+                ) { Text("Save") }
+            }
+            uiState.girthError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (uiState.bodyGirths.size >= 2) {
+                Text(
+                    "Waist red · Chest blue",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                BodyGirthChart(uiState.bodyGirths, uiState.useCm)
+            }
+            if (uiState.bodyGirths.isNotEmpty()) {
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "Hide history" else "Show history (${uiState.bodyGirths.size})")
+                }
+            }
+            if (showHistory) {
+                uiState.bodyGirths.asReversed().forEach { entry ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${entry.dateKey} · ${entry.kind.replaceFirstChar { it.uppercase() }} — " +
+                                GirthUnits.format(entry.mm, uiState.useCm),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { pendingDelete = entry }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete measurement")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = DateKeys.toUtcMillis(uiState.girthDateKey)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let(onGirthDateSelected)
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = pickerState) }
+    }
+
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete measurement?") },
+            text = { Text("Remove the ${entry.kind} measurement from ${entry.dateKey}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteGirth(entry.dateKey, entry.kind)
+                    pendingDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -519,13 +664,72 @@ private fun BodyWeightChart(entries: List<BodyWeightEntry>, useKg: Boolean) {
         }
     }
     val model = remember(series) { entryModelOf(series) }
+    val current = entries.last()
+    val min = entries.minBy { it.grams }
+    val max = entries.maxBy { it.grams }
+    Text(
+        "Current ${WeightUnits.format(current.grams, useKg)} · " +
+            "Min ${WeightUnits.format(min.grams, useKg)} · " +
+            "Max ${WeightUnits.format(max.grams, useKg)}",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall
+    )
     Chart(
-        chart = lineChart(lines = listOf(lineSpec(lineColor = BODY_WEIGHT_SERIES_COLOR))),
+        chart = lineChart(lines = listOf(gradientLineSpec(BODY_WEIGHT_SERIES_COLOR))),
         model = model,
         startAxis = rememberStartAxis(),
-        bottomAxis = rememberBottomAxis(),
+        bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(entries.map { it.dateKey })),
         modifier = Modifier
             .fillMaxWidth()
             .height(180.dp)
     )
 }
+
+@Composable
+private fun BodyGirthChart(entries: List<BodyGirthEntry>, useCm: Boolean) {
+    // One x-slot per date; missing kind on a date simply skips a point on that line.
+    val dates = remember(entries) { entries.map { it.dateKey }.distinct() }
+    val model = remember(entries, useCm) {
+        fun seriesFor(kind: String) = entries
+            .filter { it.kind == kind }
+            .mapNotNull { e ->
+                val x = dates.indexOf(e.dateKey)
+                if (x < 0) null else FloatEntry(x.toFloat(), GirthUnits.displayValue(e.mm, useCm).toFloat())
+            }
+        entryModelOf(seriesFor(BodyGirthRepository.KIND_WAIST), seriesFor(BodyGirthRepository.KIND_CHEST))
+    }
+    Chart(
+        chart = lineChart(
+            lines = listOf(gradientLineSpec(GIRTH_WAIST_COLOR), gradientLineSpec(GIRTH_CHEST_COLOR))
+        ),
+        model = model,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(dates)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
+}
+
+
+/** Bottom axis labelled with dates ("12.7."), thinned to at most ~5 labels. */
+private fun dateAxisFormatter(dateKeys: List<String>): AxisValueFormatter<AxisPosition.Horizontal.Bottom> {
+    val step = ((dateKeys.size + 4) / 5).coerceAtLeast(1)
+    return AxisValueFormatter { value, _ ->
+        val index = value.toInt()
+        val key = dateKeys.getOrNull(index)
+        if (key == null || (index % step != 0 && index != dateKeys.lastIndex)) {
+            ""
+        } else {
+            val parts = key.split("-")
+            if (parts.size == 3) "${parts[2].trimStart('0')}.${parts[1].trimStart('0')}." else key
+        }
+    }
+}
+
+private fun gradientLineSpec(color: Color) = lineSpec(
+    lineColor = color,
+    lineBackgroundShader = DynamicShaders.fromBrush(
+        Brush.verticalGradient(listOf(color.copy(alpha = 0.4f), Color.Transparent))
+    )
+)

@@ -102,6 +102,7 @@ private fun TrainingTrackerApp() {
             bodyWeightRepository = app.bodyWeightRepository,
             profileRepository = app.profileRepository,
             bloodPressureRepository = app.bloodPressureRepository,
+            bodyGirthRepository = app.bodyGirthRepository,
             displayPrefs = app.displayPrefs,
             runRepository = app.runRepository,
             photoRepository = app.photoRepository,
@@ -505,6 +506,11 @@ private fun TrainingTrackerApp() {
                     onBpPulseChanged = bodyViewModel::onBpPulseChanged,
                     onSaveBloodPressure = bodyViewModel::saveBloodPressure,
                     onDeleteBloodPressure = bodyViewModel::deleteBloodPressure,
+                    onGirthDateSelected = bodyViewModel::onGirthDateSelected,
+                    onGirthWaistChanged = bodyViewModel::onGirthWaistChanged,
+                    onGirthChestChanged = bodyViewModel::onGirthChestChanged,
+                    onSaveGirths = bodyViewModel::saveGirths,
+                    onDeleteGirth = bodyViewModel::deleteGirth,
                     photosContent = {
                         PhotosContent(
                             uiState = photosViewModel.uiState,
