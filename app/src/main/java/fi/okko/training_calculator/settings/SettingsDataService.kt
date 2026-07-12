@@ -62,6 +62,8 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
             "hiit_template_rounds",
             "hiit_templates",
             "moves",
+            "run_points",
+            "run_workouts",
             "body_weights"
         )
 

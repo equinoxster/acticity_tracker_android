@@ -1,0 +1,334 @@
+package fi.okko.training_calculator.data
+
+import android.content.ContentValues
+import androidx.core.database.sqlite.transaction
+import fi.okko.training_calculator.run.TrackPoint
+import java.util.Calendar
+
+data class RunSummary(
+    val id: Long,
+    val startedAtMillis: Long,
+    val endedAtMillis: Long?,
+    val activityType: String,
+    val routeTag: String,
+    val distanceM: Double,
+    val durationS: Long,
+    val avgPaceSPerKm: Double?,
+    val maxSpeedMps: Double,
+    val splitsJson: String,
+    val updatedAtMillis: Long
+)
+
+data class OpenRun(
+    val id: Long,
+    val startedAtMillis: Long,
+    val activityType: String,
+    val routeTag: String,
+    val durationS: Long,
+    val pointCount: Int
+)
+
+data class RunStats(val totalRuns: Int, val totalDistanceM: Double, val totalDurationS: Long)
+
+/** GPS run/walk workouts: open-session persistence, finished-run history, tags, stats, sync. */
+class RunRepository(private val dbHelper: TrainingDbHelper) {
+
+    fun startRun(activityType: String, routeTag: String, startedAtMillis: Long = System.currentTimeMillis()): Long {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("started_at", startedAtMillis)
+            put("activity_type", activityType)
+            put("route_tag", routeTag.trim())
+        }
+        return db.insertOrThrow("run_workouts", null, values)
+    }
+
+    /** Persists the accepted-point tail from [fromSeq] on (idempotent via REPLACE). */
+    fun appendPoints(runId: Long, points: List<TrackPoint>, fromSeq: Int) {
+        if (fromSeq >= points.size) return
+        val db = dbHelper.writableDatabase
+        db.transaction {
+            for (seq in fromSeq until points.size) {
+                val p = points[seq]
+                execSQL(
+                    "INSERT OR REPLACE INTO run_points (run_id, seq, lat, lon, t) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(runId, seq, p.latDeg, p.lonDeg, p.epochMs)
+                )
+            }
+        }
+    }
+
+    /** Periodic open-run checkpoint so recovery can resume; deliberately no updated_at stamp. */
+    fun flushProgress(runId: Long, durationS: Long, distanceM: Double) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("duration_s", durationS)
+            put("distance_m", distanceM)
+        }
+        db.update("run_workouts", values, "id = ?", arrayOf(runId.toString()))
+    }
+
+    fun finishRun(
+        runId: Long,
+        endedAtMillis: Long,
+        routeTag: String,
+        distanceM: Double,
+        durationS: Long,
+        avgPaceSPerKm: Double?,
+        maxSpeedMps: Double,
+        splitsJson: String,
+        simplifiedPoints: List<TrackPoint>
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        db.transaction {
+            val values = ContentValues().apply {
+                put("ended_at", endedAtMillis)
+                put("route_tag", routeTag.trim())
+                put("distance_m", distanceM)
+                put("duration_s", durationS)
+                if (avgPaceSPerKm != null) put("avg_pace_s_per_km", avgPaceSPerKm) else putNull("avg_pace_s_per_km")
+                put("max_speed_mps", maxSpeedMps)
+                put("splits_json", splitsJson)
+                put("updated_at", System.currentTimeMillis())
+            }
+            update("run_workouts", values, "id = ?", arrayOf(runId.toString()))
+            delete("run_points", "run_id = ?", arrayOf(runId.toString()))
+            simplifiedPoints.forEachIndexed { seq, p ->
+                execSQL(
+                    "INSERT INTO run_points (run_id, seq, lat, lon, t) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(runId, seq, p.latDeg, p.lonDeg, p.epochMs)
+                )
+            }
+        }
+        return true
+    }
+
+    /** Deletes an open (never-synced) run without recording a tombstone. */
+    fun discardRun(runId: Long) {
+        val db = dbHelper.writableDatabase
+        db.delete("run_workouts", "id = ?", arrayOf(runId.toString()))
+    }
+
+    fun findOpenRun(): OpenRun? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT w.id, w.started_at, w.activity_type, w.route_tag, w.duration_s,
+                   (SELECT COUNT(*) FROM run_points p WHERE p.run_id = w.id)
+            FROM run_workouts w WHERE w.ended_at IS NULL ORDER BY w.started_at DESC LIMIT 1
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            return OpenRun(
+                id = cursor.getLong(0),
+                startedAtMillis = cursor.getLong(1),
+                activityType = cursor.getString(2),
+                routeTag = cursor.getString(3),
+                durationS = cursor.getLong(4),
+                pointCount = cursor.getInt(5)
+            )
+        }
+    }
+
+    fun loadPoints(runId: Long): List<TrackPoint> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<TrackPoint>()
+        db.rawQuery(
+            "SELECT lat, lon, t FROM run_points WHERE run_id = ? ORDER BY seq",
+            arrayOf(runId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += TrackPoint(cursor.getDouble(0), cursor.getDouble(1), cursor.getLong(2))
+            }
+        }
+        return result
+    }
+
+    fun getRunHistory(fromMillis: Long, toMillis: Long): List<RunSummary> {
+        return querySummaries(
+            "ended_at IS NOT NULL AND started_at >= ? AND started_at < ? ORDER BY started_at DESC",
+            arrayOf(fromMillis.toString(), toMillis.toString())
+        )
+    }
+
+    fun getRunSummary(runId: Long): RunSummary? =
+        querySummaries("id = ?", arrayOf(runId.toString())).firstOrNull()
+
+    fun updateRouteTag(runId: Long, routeTag: String) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("route_tag", routeTag.trim())
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.update("run_workouts", values, "id = ?", arrayOf(runId.toString()))
+    }
+
+    /** Deletes a finished run and records a tombstone keyed by started_at. */
+    fun deleteRun(runId: Long) {
+        val db = dbHelper.writableDatabase
+        db.transaction {
+            val startedAt = rawQuery(
+                "SELECT started_at FROM run_workouts WHERE id = ? AND ended_at IS NOT NULL",
+                arrayOf(runId.toString())
+            ).use { if (it.moveToFirst()) it.getLong(0) else null }
+            if (startedAt != null) {
+                delete("run_workouts", "id = ?", arrayOf(runId.toString()))
+                SyncMeta.recordTombstone(this, SyncMeta.RUN_WORKOUT, SyncMeta.startedAtKey(startedAt))
+            }
+        }
+    }
+
+    /** Finished, non-empty tags, case-insensitively deduped keeping the first spelling. */
+    fun distinctRouteTags(): List<String> {
+        val db = dbHelper.readableDatabase
+        val seen = LinkedHashMap<String, String>()
+        db.rawQuery(
+            "SELECT route_tag FROM run_workouts WHERE ended_at IS NOT NULL AND TRIM(route_tag) != '' ORDER BY started_at",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val tag = cursor.getString(0).trim()
+                seen.putIfAbsent(tag.lowercase(), tag)
+            }
+        }
+        return seen.values.sortedBy { it.lowercase() }
+    }
+
+    fun getRunStats(range: DateRange): RunStats {
+        val db = dbHelper.readableDatabase
+        val start = range.startMillis(System.currentTimeMillis()) ?: 0L
+        db.rawQuery(
+            """
+            SELECT COUNT(*), COALESCE(SUM(distance_m), 0), COALESCE(SUM(duration_s), 0)
+            FROM run_workouts WHERE ended_at IS NOT NULL AND started_at >= ?
+            """.trimIndent(),
+            arrayOf(start.toString())
+        ).use { cursor ->
+            cursor.moveToFirst()
+            return RunStats(cursor.getInt(0), cursor.getDouble(1), cursor.getLong(2))
+        }
+    }
+
+    /** (local Monday-00:00 week-start millis, meters) ascending. */
+    fun getWeeklyDistance(range: DateRange): List<Pair<Long, Double>> {
+        val start = range.startMillis(System.currentTimeMillis()) ?: 0L
+        val byWeek = sortedMapOf<Long, Double>()
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT started_at, distance_m FROM run_workouts WHERE ended_at IS NOT NULL AND started_at >= ?",
+            arrayOf(start.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val week = weekStartMillis(cursor.getLong(0))
+                byWeek[week] = (byWeek[week] ?: 0.0) + cursor.getDouble(1)
+            }
+        }
+        return byWeek.map { it.key to it.value }
+    }
+
+    fun getRunsByTag(routeTag: String): List<RunSummary> {
+        return querySummaries(
+            "ended_at IS NOT NULL AND LOWER(TRIM(route_tag)) = ? ORDER BY started_at",
+            arrayOf(routeTag.trim().lowercase())
+        )
+    }
+
+    fun exportFinishedRuns(): List<Pair<RunSummary, List<TrackPoint>>> {
+        return querySummaries("ended_at IS NOT NULL ORDER BY started_at", emptyArray())
+            .map { it to loadPoints(it.id) }
+    }
+
+    /** LWW merge of a remote finished run: insert when missing, replace only when strictly newer. */
+    fun applyRemoteRun(
+        startedAt: Long,
+        endedAt: Long,
+        activityType: String,
+        routeTag: String,
+        distanceM: Double,
+        durationS: Long,
+        avgPaceSPerKm: Double?,
+        maxSpeedMps: Double,
+        splitsJson: String,
+        points: List<TrackPoint>,
+        updatedAtMillis: Long
+    ): Boolean {
+        if (startedAt <= 0) return false
+        val db = dbHelper.writableDatabase
+        var applied = false
+        db.transaction {
+            val existing = rawQuery(
+                "SELECT id, updated_at, ended_at FROM run_workouts WHERE started_at = ?",
+                arrayOf(startedAt.toString())
+            ).use { if (it.moveToFirst()) Triple(it.getLong(0), it.getLong(1), !it.isNull(2)) else null }
+            if (existing != null) {
+                val (localId, localUpdatedAt, isFinished) = existing
+                if (!isFinished || updatedAtMillis <= localUpdatedAt) return@transaction
+                delete("run_workouts", "id = ?", arrayOf(localId.toString()))
+            }
+            val values = ContentValues().apply {
+                put("started_at", startedAt)
+                put("ended_at", endedAt)
+                put("activity_type", activityType)
+                put("route_tag", routeTag.trim())
+                put("distance_m", distanceM)
+                put("duration_s", durationS)
+                if (avgPaceSPerKm != null) put("avg_pace_s_per_km", avgPaceSPerKm) else putNull("avg_pace_s_per_km")
+                put("max_speed_mps", maxSpeedMps)
+                put("splits_json", splitsJson)
+                put("updated_at", updatedAtMillis)
+            }
+            val newId = insertOrThrow("run_workouts", null, values)
+            points.forEachIndexed { seq, p ->
+                execSQL(
+                    "INSERT INTO run_points (run_id, seq, lat, lon, t) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(newId, seq, p.latDeg, p.lonDeg, p.epochMs)
+                )
+            }
+            applied = true
+        }
+        return applied
+    }
+
+    private fun querySummaries(where: String, args: Array<String>): List<RunSummary> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<RunSummary>()
+        db.rawQuery(
+            """
+            SELECT id, started_at, ended_at, activity_type, route_tag, distance_m, duration_s,
+                   avg_pace_s_per_km, max_speed_mps, splits_json, updated_at
+            FROM run_workouts WHERE $where
+            """.trimIndent(),
+            args
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += RunSummary(
+                    id = cursor.getLong(0),
+                    startedAtMillis = cursor.getLong(1),
+                    endedAtMillis = if (cursor.isNull(2)) null else cursor.getLong(2),
+                    activityType = cursor.getString(3),
+                    routeTag = cursor.getString(4),
+                    distanceM = cursor.getDouble(5),
+                    durationS = cursor.getLong(6),
+                    avgPaceSPerKm = if (cursor.isNull(7)) null else cursor.getDouble(7),
+                    maxSpeedMps = cursor.getDouble(8),
+                    splitsJson = cursor.getString(9),
+                    updatedAtMillis = cursor.getLong(10)
+                )
+            }
+        }
+        return result
+    }
+
+    private fun weekStartMillis(millis: Long): Long {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = millis
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val daysFromMonday = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        cal.add(Calendar.DAY_OF_MONTH, -daysFromMonday)
+        return cal.timeInMillis
+    }
+}

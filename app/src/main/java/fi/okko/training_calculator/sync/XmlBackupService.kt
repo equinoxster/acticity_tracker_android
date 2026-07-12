@@ -179,6 +179,25 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
     private fun convertTypes(values: ContentValues, table: String): ContentValues {
         val converted = ContentValues()
         when (table) {
+            "run_workouts" -> {
+                converted.put("id", values.getAsString("id")?.toLongOrNull())
+                converted.put("started_at", values.getAsString("started_at")?.toLongOrNull() ?: 0L)
+                converted.put("ended_at", values.getAsString("ended_at")?.toLongOrNull())
+                converted.put("activity_type", values.getAsString("activity_type") ?: "running")
+                converted.put("route_tag", values.getAsString("route_tag") ?: "")
+                converted.put("distance_m", values.getAsString("distance_m")?.toDoubleOrNull() ?: 0.0)
+                converted.put("duration_s", values.getAsString("duration_s")?.toLongOrNull() ?: 0L)
+                converted.put("avg_pace_s_per_km", values.getAsString("avg_pace_s_per_km")?.toDoubleOrNull())
+                converted.put("max_speed_mps", values.getAsString("max_speed_mps")?.toDoubleOrNull() ?: 0.0)
+                converted.put("splits_json", values.getAsString("splits_json") ?: "[]")
+            }
+            "run_points" -> {
+                converted.put("run_id", values.getAsString("run_id")?.toLongOrNull())
+                converted.put("seq", values.getAsString("seq")?.toLongOrNull() ?: 0L)
+                converted.put("lat", values.getAsString("lat")?.toDoubleOrNull() ?: 0.0)
+                converted.put("lon", values.getAsString("lon")?.toDoubleOrNull() ?: 0.0)
+                converted.put("t", values.getAsString("t")?.toLongOrNull() ?: 0L)
+            }
             "body_weights" -> {
                 converted.put("date_key", values.getAsString("date_key") ?: "")
                 converted.put("grams", values.getAsString("grams")?.toLongOrNull() ?: 0L)
@@ -360,7 +379,9 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "active_regime",
             "active_regime_slots",
             "regime_log",
-            "body_weights"
+            "body_weights",
+            "run_workouts",
+            "run_points"
         )
 
         // Regime tables first: they reference workouts/templates (soft refs) and each other.
@@ -380,6 +401,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "hiit_template_rounds",
             "hiit_templates",
             "moves",
+            "run_points",
+            "run_workouts",
             "body_weights"
         )
 
@@ -399,7 +422,9 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "active_regime",
             "active_regime_slots",
             "regime_log",
-            "body_weights"
+            "body_weights",
+            "run_workouts",
+            "run_points"
         )
     }
 }

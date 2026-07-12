@@ -1984,6 +1984,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             """
             SELECT EXISTS(SELECT 1 FROM workouts WHERE ended_at IS NULL)
                 OR EXISTS(SELECT 1 FROM hiit_workouts WHERE ended_at IS NULL)
+                OR EXISTS(SELECT 1 FROM run_workouts WHERE ended_at IS NULL)
             """.trimIndent(),
             null
         ).use { cursor ->

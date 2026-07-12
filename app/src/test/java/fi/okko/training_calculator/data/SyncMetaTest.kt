@@ -28,5 +28,6 @@ class SyncMetaTest {
         assertEquals("active_regime", SyncMeta.ACTIVE_REGIME)
         assertEquals("active", SyncMeta.ACTIVE_REGIME_KEY)
         assertEquals("body_weight", SyncMeta.BODY_WEIGHT)
+        assertEquals("run_workout", SyncMeta.RUN_WORKOUT)
     }
 }

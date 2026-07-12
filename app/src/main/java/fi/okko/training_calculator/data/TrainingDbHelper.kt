@@ -17,6 +17,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createRegimeTables(db)
         createSyncTables(db)
         createBodyWeightTable(db)
+        createRunTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -54,6 +55,41 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 12) {
             createBodyWeightTable(db)
         }
+        if (oldVersion < 13) {
+            createRunTables(db)
+        }
+    }
+
+    private fun createRunTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE run_workouts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at INTEGER NOT NULL UNIQUE,
+                ended_at INTEGER,
+                activity_type TEXT NOT NULL DEFAULT 'running',
+                route_tag TEXT NOT NULL DEFAULT '',
+                distance_m REAL NOT NULL DEFAULT 0,
+                duration_s INTEGER NOT NULL DEFAULT 0,
+                avg_pace_s_per_km REAL,
+                max_speed_mps REAL NOT NULL DEFAULT 0,
+                splits_json TEXT NOT NULL DEFAULT '[]',
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE run_points (
+                run_id INTEGER NOT NULL REFERENCES run_workouts(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                lat REAL NOT NULL,
+                lon REAL NOT NULL,
+                t INTEGER NOT NULL,
+                PRIMARY KEY (run_id, seq)
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createBodyWeightTable(db: SQLiteDatabase) {
@@ -334,7 +370,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 12
+        private const val DB_VERSION = 13
     }
 }
 
