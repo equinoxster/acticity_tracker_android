@@ -446,6 +446,11 @@ private fun TrainingTrackerApp() {
                     onEditEntryToggleDelete = historyViewModel::onEditEntryToggleDelete,
                     onCancelEdit = historyViewModel::cancelEdit,
                     onConfirmEdit = historyViewModel::confirmEdit,
+                    onToggleRunMap = historyViewModel::toggleRunMap,
+                    onRequestRunTagEdit = historyViewModel::requestRunTagEdit,
+                    onRunTagInput = historyViewModel::onRunTagInput,
+                    onSaveRunTagEdit = historyViewModel::saveRunTagEdit,
+                    onCancelRunTagEdit = historyViewModel::cancelRunTagEdit,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -461,6 +466,7 @@ private fun TrainingTrackerApp() {
                     onTabSelected = statsViewModel::onTabSelected,
                     onMoveSelected = statsViewModel::onMoveSelected,
                     onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
+                    onRouteTagSelected = statsViewModel::onRouteTagSelected,
                     onWeightInputChanged = statsViewModel::onWeightInputChanged,
                     onWeightDateSelected = statsViewModel::onWeightDateSelected,
                     onSaveWeight = statsViewModel::saveBodyWeight,

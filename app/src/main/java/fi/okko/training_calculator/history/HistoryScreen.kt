@@ -47,7 +47,10 @@ import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.ui.common.formatDateTime
+import fi.okko.training_calculator.data.RunSummary
+import fi.okko.training_calculator.run.RunMapView
 import fi.okko.training_calculator.ui.common.formatDuration
+import org.json.JSONArray
 import fi.okko.training_calculator.ui.common.formatSetDuration
 import fi.okko.training_calculator.ui.common.formatWeightKg
 import java.util.Locale
@@ -94,6 +97,11 @@ fun HistoryScreen(
     onEditEntryToggleDelete: (Long) -> Unit = {},
     onCancelEdit: () -> Unit = {},
     onConfirmEdit: () -> Unit = {},
+    onToggleRunMap: (Long) -> Unit = {},
+    onRequestRunTagEdit: (RunSummary) -> Unit = {},
+    onRunTagInput: (String) -> Unit = {},
+    onSaveRunTagEdit: () -> Unit = {},
+    onCancelRunTagEdit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -218,10 +226,76 @@ fun HistoryScreen(
                                 }
                             }
                         }
+                        is HistoryItem.Run -> {
+                            val run = item.run
+                            val expanded = uiState.expandedRunIds.contains(run.id)
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        if (run.activityType == "walking") "Walk" else "Run",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(formatDateTime(run.startedAtMillis), fontWeight = FontWeight.SemiBold)
+                                    if (run.routeTag.isNotBlank()) {
+                                        Text("Route: ${run.routeTag}")
+                                    }
+                                    Text("Distance: " + String.format(Locale.US, "%.2f km", run.distanceM / 1000.0))
+                                    Text("Duration: ${formatDuration(run.durationS)}")
+                                    Text("Avg pace: ${formatHistoryPace(run.avgPaceSPerKm)}")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        TextButton(onClick = { onToggleRunMap(run.id) }) {
+                                            Text(if (expanded) "Hide map" else "Show map")
+                                        }
+                                        TextButton(onClick = { onRequestRunTagEdit(run) }) { Text("Edit tag") }
+                                        TextButton(onClick = { onRequestDelete(item) }) {
+                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    if (expanded) {
+                                        val points = uiState.runPoints[run.id].orEmpty()
+                                        if (points.size >= 2) {
+                                            RunMapView(
+                                                points = points,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(220.dp)
+                                            )
+                                        }
+                                        val splits = parseHistorySplits(run.splitsJson)
+                                        if (splits.isNotEmpty()) {
+                                            Text("Splits", fontWeight = FontWeight.SemiBold)
+                                            splits.forEach { (km, seconds) ->
+                                                Text("km $km   ${formatDuration(seconds.toLong())}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    uiState.runTagEditTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = onCancelRunTagEdit,
+            title = { Text("Edit route tag") },
+            text = {
+                OutlinedTextField(
+                    value = uiState.runTagInput,
+                    onValueChange = onRunTagInput,
+                    label = { Text("Route tag") },
+                    singleLine = true
+                )
+            },
+            confirmButton = { TextButton(onClick = onSaveRunTagEdit) { Text("Save") } },
+            dismissButton = { TextButton(onClick = onCancelRunTagEdit) { Text("Cancel") } }
+        )
     }
 
     if (uiState.editWorkoutId != null) {
@@ -242,10 +316,12 @@ fun HistoryScreen(
         val deleteTargetTime = when (deleteTarget) {
             is HistoryItem.Standard -> deleteTarget.workout.startedAtMillis
             is HistoryItem.Hiit -> deleteTarget.workout.startedAtMillis
+            is HistoryItem.Run -> deleteTarget.run.startedAtMillis
         }
         val deleteTargetLabel = when (deleteTarget) {
             is HistoryItem.Standard -> "workout"
             is HistoryItem.Hiit -> "HIIT workout"
+            is HistoryItem.Run -> "run"
         }
         AlertDialog(
             onDismissRequest = onCancelDelete,
@@ -514,4 +590,20 @@ private fun EditWorkoutEntryRow(
     }
 }
 
+private fun formatHistoryPace(secPerKm: Double?): String {
+    if (secPerKm == null || secPerKm.isNaN() || secPerKm.isInfinite()) return "–:–– /km"
+    val total = Math.round(secPerKm)
+    return String.format(Locale.US, "%d:%02d /km", total / 60, total % 60)
+}
 
+private fun parseHistorySplits(json: String): List<Pair<Int, Int>> {
+    return try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            o.optInt("km") to o.optInt("seconds")
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}

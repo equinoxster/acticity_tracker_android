@@ -60,6 +60,7 @@ import fi.okko.training_calculator.data.MoveSideStats
 import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.MoveTrendPoint
+import fi.okko.training_calculator.data.RunSummary
 import fi.okko.training_calculator.data.WorkoutStats
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
@@ -89,6 +90,7 @@ fun StatsScreen(
     onTabSelected: (StatsTab) -> Unit,
     onMoveSelected: (Long) -> Unit,
     onHiitMoveSelected: (Long) -> Unit,
+    onRouteTagSelected: (String) -> Unit,
     onWeightInputChanged: (String) -> Unit,
     onWeightDateSelected: (Long) -> Unit,
     onSaveWeight: () -> Unit,
@@ -129,7 +131,7 @@ fun StatsScreen(
             return@Column
         }
 
-        val tabs = listOf(StatsTab.WORKOUTS, StatsTab.MOVES, StatsTab.HIIT)
+        val tabs = listOf(StatsTab.WORKOUTS, StatsTab.MOVES, StatsTab.HIIT, StatsTab.RUN)
         val selectedTabIndex = tabs.indexOf(uiState.selectedTab).coerceAtLeast(0)
         PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
             tabs.forEachIndexed { index, tab ->
@@ -142,6 +144,7 @@ fun StatsScreen(
                                 StatsTab.WORKOUTS -> "Workouts"
                                 StatsTab.MOVES -> "Moves"
                                 StatsTab.HIIT -> "HIIT"
+                                StatsTab.RUN -> "Run"
                             }
                         )
                     }
@@ -157,6 +160,10 @@ fun StatsScreen(
                 StatsTab.MOVES -> MovesTabContent(
                     uiState = uiState,
                     onMoveSelected = onMoveSelected
+                )
+                StatsTab.RUN -> RunTabContent(
+                    uiState = uiState,
+                    onRouteTagSelected = onRouteTagSelected
                 )
                 StatsTab.HIIT -> HiitTabContent(
                     uiState = uiState,
@@ -965,4 +972,128 @@ private fun BodyWeightChart(entries: List<BodyWeightEntry>, useKg: Boolean) {
             .fillMaxWidth()
             .height(180.dp)
     )
+}
+
+@Composable
+private fun RunTabContent(uiState: StatsUiState, onRouteTagSelected: (String) -> Unit) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val stats = uiState.runStats
+        if (stats == null || stats.totalRuns == 0) {
+            item { EmptyHint("No runs recorded for this date range.") }
+            return@LazyColumn
+        }
+        item {
+            SectionCard(title = "Overview") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatTileRow(
+                        "${stats.totalRuns}" to "Runs",
+                        String.format(Locale.US, "%.1f km", stats.totalDistanceM / 1000.0) to "Total distance"
+                    )
+                    StatTileRow(
+                        formatDuration(stats.totalDurationS) to "Total time",
+                        formatStatsRunPace(
+                            if (stats.totalDistanceM > 0) {
+                                stats.totalDurationS / (stats.totalDistanceM / 1000.0)
+                            } else {
+                                null
+                            }
+                        ) to "Avg pace"
+                    )
+                }
+            }
+        }
+        if (uiState.weeklyRunDistance.isNotEmpty()) {
+            item {
+                SectionCard(title = "Distance per week (km)") {
+                    WeeklyRunDistanceChart(uiState.weeklyRunDistance)
+                }
+            }
+        }
+        if (uiState.routeTags.isNotEmpty()) {
+            item {
+                SectionCard(title = "Route stats (same tag = same route)") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReadOnlyDropdownPicker(
+                            label = "Route",
+                            options = uiState.routeTags,
+                            selected = uiState.selectedRouteTag,
+                            optionLabel = { it },
+                            onSelect = onRouteTagSelected,
+                            placeholder = "Select route"
+                        )
+                        val attempts = uiState.routeAttempts
+                        if (attempts.isNotEmpty()) {
+                            val best = attempts.minByOrNull { it.durationS }
+                            val latest = attempts.last()
+                            StatRow("Attempts", "${attempts.size}")
+                            if (best != null) {
+                                StatRow("Best time", formatDuration(best.durationS))
+                            }
+                            StatRow("Latest time", formatDuration(latest.durationS))
+                            if (attempts.size >= 2) {
+                                RouteAttemptChart(attempts)
+                            }
+                            attempts.asReversed().forEach { run ->
+                                StatRow(
+                                    formatRunDate(run.startedAtMillis),
+                                    "${formatDuration(run.durationS)} · ${formatStatsRunPace(run.avgPaceSPerKm)}"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyRunDistanceChart(weekly: List<Pair<Long, Double>>) {
+    val series = remember(weekly) {
+        weekly.mapIndexed { index, (_, meters) ->
+            FloatEntry(index.toFloat(), (meters / 1000.0).toFloat())
+        }
+    }
+    val model = remember(series) { entryModelOf(series) }
+    Chart(
+        chart = lineChart(lines = listOf(lineSpec(lineColor = BODY_WEIGHT_SERIES_COLOR))),
+        model = model,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
+}
+
+@Composable
+private fun RouteAttemptChart(attempts: List<RunSummary>) {
+    val series = remember(attempts) {
+        attempts.mapIndexed { index, run ->
+            FloatEntry(index.toFloat(), (run.durationS / 60.0).toFloat())
+        }
+    }
+    val model = remember(series) { entryModelOf(series) }
+    Column {
+        Text("Duration per attempt (min)", style = MaterialTheme.typography.labelSmall)
+        Chart(
+            chart = lineChart(lines = listOf(lineSpec(lineColor = SET_SERIES_COLOR))),
+            model = model,
+            startAxis = rememberStartAxis(),
+            bottomAxis = rememberBottomAxis(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+        )
+    }
+}
+
+private fun formatStatsRunPace(secPerKm: Double?): String {
+    if (secPerKm == null || secPerKm.isNaN() || secPerKm.isInfinite()) return "–:––"
+    val total = Math.round(secPerKm)
+    return String.format(Locale.US, "%d:%02d /km", total / 60, total % 60)
+}
+
+private fun formatRunDate(millis: Long): String {
+    return java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(java.util.Date(millis))
 }

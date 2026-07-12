@@ -15,6 +15,7 @@ securityCrypto = "1.1.0-alpha06"
 orgJson = "20240303"
 playServicesLocation = "21.3.0"
 osmdroid = "6.1.20"
+fragment = "1.8.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -42,6 +43,7 @@ androidx-security-crypto = { group = "androidx.security", name = "security-crypt
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

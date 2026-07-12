@@ -9,6 +9,9 @@ import fi.okko.training_calculator.data.BodyWeightEntry
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.DateKeys
 import fi.okko.training_calculator.data.DateRange
+import fi.okko.training_calculator.data.RunRepository
+import fi.okko.training_calculator.data.RunStats
+import fi.okko.training_calculator.data.RunSummary
 import fi.okko.training_calculator.data.HiitMoveStats
 import fi.okko.training_calculator.data.HiitWorkoutStats
 import fi.okko.training_calculator.data.MoveAsymmetry
@@ -25,7 +28,8 @@ import kotlinx.coroutines.withContext
 enum class StatsTab {
     WORKOUTS,
     MOVES,
-    HIIT
+    HIIT,
+    RUN
 }
 
 data class StatsUiState(
@@ -46,13 +50,19 @@ data class StatsUiState(
     val useKg: Boolean = true,
     val weightInput: String = "",
     val weightInputError: String? = null,
-    val weightDateKey: String = DateKeys.today()
+    val weightDateKey: String = DateKeys.today(),
+    val runStats: RunStats? = null,
+    val weeklyRunDistance: List<Pair<Long, Double>> = emptyList(),
+    val routeTags: List<String> = emptyList(),
+    val selectedRouteTag: String? = null,
+    val routeAttempts: List<RunSummary> = emptyList()
 )
 
 class StatsViewModel(
     private val repository: WorkoutRepository,
     private val bodyWeightRepository: BodyWeightRepository,
-    private val displayPrefs: DisplayPrefs
+    private val displayPrefs: DisplayPrefs,
+    private val runRepository: RunRepository
 ) : ViewModel() {
 
     // isLoading starts true so the screen shows a spinner until the first
@@ -76,6 +86,21 @@ class StatsViewModel(
                 StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
             }
             val bodyWeights = withContext(Dispatchers.IO) { bodyWeightRepository.list() }
+            val runBundle = withContext(Dispatchers.IO) {
+                Triple(
+                    runRepository.getRunStats(selectedRange),
+                    runRepository.getWeeklyDistance(selectedRange),
+                    runRepository.distinctRouteTags()
+                )
+            }
+            val routeTag = uiState.selectedRouteTag
+                ?.takeIf { sel -> runBundle.third.any { it.equals(sel, ignoreCase = true) } }
+                ?: runBundle.third.firstOrNull()
+            val attempts = if (routeTag != null) {
+                withContext(Dispatchers.IO) { runRepository.getRunsByTag(routeTag) }
+            } else {
+                emptyList()
+            }
 
             val resolvedMove = resolveSelectedMove(
                 availableMoves = data.moveStats,
@@ -98,6 +123,11 @@ class StatsViewModel(
                 hiitSelectionMessage = resolvedHiitMove.message,
                 bodyWeights = bodyWeights,
                 useKg = displayPrefs.useKg(),
+                runStats = runBundle.first,
+                weeklyRunDistance = runBundle.second,
+                routeTags = runBundle.third,
+                selectedRouteTag = routeTag,
+                routeAttempts = attempts,
                 isLoading = false
             )
         }
@@ -130,6 +160,15 @@ class StatsViewModel(
             selectedHiitMoveId = moveId,
             hiitSelectionMessage = null
         )
+    }
+
+    fun onRouteTagSelected(tag: String) {
+        if (uiState.selectedRouteTag == tag) return
+        uiState = uiState.copy(selectedRouteTag = tag)
+        viewModelScope.launch {
+            val attempts = withContext(Dispatchers.IO) { runRepository.getRunsByTag(tag) }
+            uiState = uiState.copy(routeAttempts = attempts)
+        }
     }
 
     fun onWeightInputChanged(value: String) {

@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.HiitWorkoutSummary
 import fi.okko.training_calculator.data.MoveSide
+import fi.okko.training_calculator.data.RunRepository
+import fi.okko.training_calculator.data.RunSummary
+import fi.okko.training_calculator.run.TrackPoint
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
@@ -49,6 +52,11 @@ sealed interface HistoryItem {
         override val id: Long = workout.id
         override val startedAtMillis: Long = workout.startedAtMillis
     }
+
+    data class Run(val run: RunSummary) : HistoryItem {
+        override val id: Long = run.id
+        override val startedAtMillis: Long = run.startedAtMillis
+    }
 }
 
 data class EditableWorkoutEntry(
@@ -78,11 +86,16 @@ data class HistoryUiState(
     val templateSavedVersion: Int = 0,
     val editWorkoutId: Long? = null,
     val editEntries: List<EditableWorkoutEntry> = emptyList(),
-    val editStatus: String? = null
+    val editStatus: String? = null,
+    val expandedRunIds: Set<Long> = emptySet(),
+    val runPoints: Map<Long, List<TrackPoint>> = emptyMap(),
+    val runTagEditTarget: RunSummary? = null,
+    val runTagInput: String = ""
 )
 
 class HistoryViewModel(
-    private val repository: WorkoutRepository
+    private val repository: WorkoutRepository,
+    private val runRepository: RunRepository? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf(HistoryUiState())
@@ -99,10 +112,12 @@ class HistoryViewModel(
             val data = withContext(Dispatchers.IO) {
                 val workouts = repository.getWorkoutHistory(selectedMonthStart, selectedMonthEnd)
                 val hiitWorkouts = repository.getHiitWorkoutHistory(selectedMonthStart, selectedMonthEnd)
-                HistoryBundle(workouts, hiitWorkouts)
+                val runs = runRepository?.getRunHistory(selectedMonthStart, selectedMonthEnd).orEmpty()
+                HistoryBundle(workouts, hiitWorkouts, runs)
             }
             val mergedHistory = (data.standardWorkouts.map { HistoryItem.Standard(it) } +
-                data.hiitWorkouts.map { HistoryItem.Hiit(it) })
+                data.hiitWorkouts.map { HistoryItem.Hiit(it) } +
+                data.runs.map { HistoryItem.Run(it) })
                 .sortedByDescending { it.startedAtMillis }
             val currentMonthStart = historyStartOfMonthMillis(System.currentTimeMillis())
             uiState = uiState.copy(
@@ -343,6 +358,45 @@ class HistoryViewModel(
         uiState = uiState.copy(deleteConfirmation = item)
     }
 
+    fun toggleRunMap(runId: Long) {
+        val expanded = uiState.expandedRunIds
+        if (expanded.contains(runId)) {
+            uiState = uiState.copy(expandedRunIds = expanded - runId)
+            return
+        }
+        uiState = uiState.copy(expandedRunIds = expanded + runId)
+        if (!uiState.runPoints.containsKey(runId)) {
+            val repo = runRepository ?: return
+            viewModelScope.launch {
+                val points = withContext(Dispatchers.IO) { repo.loadPoints(runId) }
+                uiState = uiState.copy(runPoints = uiState.runPoints + (runId to points))
+            }
+        }
+    }
+
+    fun requestRunTagEdit(run: RunSummary) {
+        uiState = uiState.copy(runTagEditTarget = run, runTagInput = run.routeTag)
+    }
+
+    fun onRunTagInput(value: String) {
+        uiState = uiState.copy(runTagInput = value)
+    }
+
+    fun cancelRunTagEdit() {
+        uiState = uiState.copy(runTagEditTarget = null, runTagInput = "")
+    }
+
+    fun saveRunTagEdit() {
+        val target = uiState.runTagEditTarget ?: return
+        val repo = runRepository ?: return
+        val tag = uiState.runTagInput
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.updateRouteTag(target.id, tag) }
+            uiState = uiState.copy(runTagEditTarget = null, runTagInput = "")
+            refreshHistory()
+        }
+    }
+
     fun cancelDelete() {
         uiState = uiState.copy(deleteConfirmation = null)
     }
@@ -354,6 +408,7 @@ class HistoryViewModel(
                 when (target) {
                     is HistoryItem.Standard -> repository.deleteWorkout(target.id)
                     is HistoryItem.Hiit -> repository.deleteHiitWorkout(target.id)
+                    is HistoryItem.Run -> runRepository?.deleteRun(target.id)
                 }
             }
             uiState = uiState.copy(deleteConfirmation = null)
@@ -362,9 +417,10 @@ class HistoryViewModel(
     }
 
     private data class HistoryBundle(
-        val standardWorkouts: List<WorkoutSummary>,
-        val hiitWorkouts: List<HiitWorkoutSummary>
-    )
+    val standardWorkouts: List<WorkoutSummary>,
+    val hiitWorkouts: List<HiitWorkoutSummary>,
+    val runs: List<RunSummary>
+)
 
     private companion object {
         fun shiftMonthMillis(monthStartMillis: Long, months: Int): Long {

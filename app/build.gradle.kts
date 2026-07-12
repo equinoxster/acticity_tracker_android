@@ -58,6 +58,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.security.crypto)
+    // Explicit modern fragment: play-services transitively *requests* fragment 1.0.0,
+    // which trips the InvalidFragmentVersionForActivityResult lint check even though
+    // resolution already lands newer.
+    implementation(libs.androidx.fragment)
     implementation(libs.play.services.location)
     implementation(libs.osmdroid)
     implementation(libs.smbj)

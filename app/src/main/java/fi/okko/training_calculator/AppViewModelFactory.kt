@@ -41,9 +41,10 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(MovesViewModel::class.java) -> MovesViewModel(moveRepository) as T
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) ->
                 WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService, appContext, runRepository) as T
-            modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
+            modelClass.isAssignableFrom(HistoryViewModel::class.java) ->
+                HistoryViewModel(workoutRepository, runRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) ->
-                StatsViewModel(workoutRepository, bodyWeightRepository, displayPrefs) as T
+                StatsViewModel(workoutRepository, bodyWeightRepository, displayPrefs, runRepository) as T
             modelClass.isAssignableFrom(RegimeViewModel::class.java) ->
                 RegimeViewModel(regimeRepository, workoutRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
