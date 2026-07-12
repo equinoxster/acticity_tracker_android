@@ -602,7 +602,7 @@ private fun BodyWeightSection(
             uiState.weightInputError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            if (uiState.bodyWeights.size >= 2) {
+            if (uiState.bodyWeights.isNotEmpty()) {
                 BodyWeightChart(uiState.bodyWeights, uiState.useKg)
             }
             if (uiState.bodyWeights.isNotEmpty()) {
