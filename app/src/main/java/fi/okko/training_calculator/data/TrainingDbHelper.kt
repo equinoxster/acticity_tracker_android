@@ -19,6 +19,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createBodyWeightTable(db)
         createRunTables(db)
         createProgressPhotoTable(db)
+        createBodyMeasurementTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -61,6 +62,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         }
         if (oldVersion < 14) {
             createProgressPhotoTable(db)
+        }
+        if (oldVersion < 15) {
+            createBodyMeasurementTables(db)
         }
     }
 
@@ -105,6 +109,31 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 lon REAL NOT NULL,
                 t INTEGER NOT NULL,
                 PRIMARY KEY (run_id, seq)
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createBodyMeasurementTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE user_profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                height_cm INTEGER,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE blood_pressures (
+                date TEXT NOT NULL,
+                slot TEXT NOT NULL CHECK (slot IN ('morning','evening')),
+                systolic INTEGER NOT NULL,
+                diastolic INTEGER NOT NULL,
+                pulse INTEGER,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (date, slot)
             )
             """.trimIndent()
         )
@@ -388,7 +417,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 14
+        private const val DB_VERSION = 15
     }
 }
 
