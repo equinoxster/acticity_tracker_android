@@ -217,6 +217,12 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 converted.put("pulse", values.getAsString("pulse")?.toIntOrNull())
                 // updated_at deliberately omitted, same as body_weights.
             }
+            "body_girths" -> {
+                converted.put("date", values.getAsString("date") ?: "")
+                converted.put("kind", values.getAsString("kind") ?: "waist")
+                converted.put("mm", values.getAsString("mm")?.toIntOrNull() ?: 0)
+                // updated_at deliberately omitted, same as body_weights.
+            }
             "moves" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("name", values.getAsString("name") ?: "")
@@ -395,6 +401,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "body_weights",
             "user_profile",
             "blood_pressures",
+            "body_girths",
             "run_workouts",
             "run_points"
         )
@@ -419,6 +426,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "run_points",
             "run_workouts",
             "body_weights",
+            "body_girths",
             "blood_pressures",
             "user_profile"
         )
@@ -442,6 +450,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "body_weights",
             "user_profile",
             "blood_pressures",
+            "body_girths",
             "run_workouts",
             "run_points"
         )

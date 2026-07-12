@@ -14,6 +14,7 @@ object SyncMeta {
     const val ACTIVE_REGIME_KEY = "active"
     const val BODY_WEIGHT = "body_weight"
     const val BLOOD_PRESSURE = "blood_pressure"
+    const val BODY_GIRTH = "body_girth"
     const val RUN_WORKOUT = "run_workout"
 
     fun nameKey(name: String): String = name.trim().lowercase()
