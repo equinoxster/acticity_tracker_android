@@ -413,13 +413,29 @@ private fun HeightCard(
     onHeightInchesChanged: (String) -> Unit,
     onSaveHeight: () -> Unit
 ) {
+    var showEditor by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Height", style = MaterialTheme.typography.titleSmall)
-            uiState.heightCm?.let {
-                Text("Current: ${HeightUnits.formatHeight(it, uiState.useCm)}")
-            }
             Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showEditor = !showEditor }
+            ) {
+                Text(
+                    uiState.heightCm?.let { "Your height: ${HeightUnits.formatHeight(it, uiState.useCm)}" }
+                        ?: "Add your height",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit height",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (showEditor) Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -453,12 +469,29 @@ private fun HeightCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Button(onClick = onSaveHeight) { Text("Save") }
+                Button(onClick = {
+                    onSaveHeight()
+                    if (heightInputLooksValid(uiState)) showEditor = false
+                }) { Text("Save") }
             }
             uiState.heightError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+/** Mirrors BodyViewModel.saveHeight validation so the editor only collapses on a real save. */
+private fun heightInputLooksValid(uiState: BodyUiState): Boolean = if (uiState.useCm) {
+    val raw = uiState.heightCmInput.trim()
+    raw.isEmpty() || raw.toIntOrNull() in 50..272
+} else {
+    val feetRaw = uiState.heightFeetInput.trim()
+    val inchesRaw = uiState.heightInchesInput.trim()
+    if (feetRaw.isEmpty() && inchesRaw.isEmpty()) {
+        true
+    } else {
+        feetRaw.toIntOrNull() in 1..8 && (inchesRaw.ifEmpty { "0" }).toIntOrNull() in 0..11
     }
 }
 
