@@ -49,6 +49,7 @@ data class SettingsUiState(
     val restApiUrl: String = "",
     val loggedInUsername: String? = null,
     val useKg: Boolean = true,
+    val useCm: Boolean = true,
     val usernameInput: String = "",
     val passwordInput: String = "",
     val showLogoutConfirm: Boolean = false,
@@ -138,7 +139,8 @@ class SettingsViewModel(
                     restApiUrl = syncSettingsStore.getRestApiUrl(),
                     loggedInUsername = syncSettingsStore.getLoggedInUsername().ifBlank { null },
                     lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt(),
-                    useKg = displayPrefs.useKg()
+                    useKg = displayPrefs.useKg(),
+                    useCm = displayPrefs.useCm()
                 )
             }
             // copy() so any state produced meanwhile (isBusy, statusMessage, …)
@@ -151,7 +153,8 @@ class SettingsViewModel(
                     hasMoves = loaded.hasMoves,
                     loggedInUsername = loaded.loggedInUsername,
                     lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt,
-                    useKg = loaded.useKg
+                    useKg = loaded.useKg,
+                    useCm = loaded.useCm
                 )
             } else {
                 uiState.copy(
@@ -165,7 +168,8 @@ class SettingsViewModel(
                     restApiUrl = loaded.restApiUrl,
                     loggedInUsername = loaded.loggedInUsername,
                     lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt,
-                    useKg = loaded.useKg
+                    useKg = loaded.useKg,
+                    useCm = loaded.useCm
                 )
             }
         }
@@ -174,6 +178,11 @@ class SettingsViewModel(
     fun onWeightUnitChanged(useKg: Boolean) {
         persistAsync { displayPrefs.setUseKg(useKg) }
         uiState = uiState.copy(useKg = useKg)
+    }
+
+    fun onHeightUnitChanged(useCm: Boolean) {
+        persistAsync { displayPrefs.setUseCm(useCm) }
+        uiState = uiState.copy(useCm = useCm)
     }
 
     fun onSmbUsernameChanged(username: String) {

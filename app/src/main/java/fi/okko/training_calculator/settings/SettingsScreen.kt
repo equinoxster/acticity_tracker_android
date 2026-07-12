@@ -63,6 +63,7 @@ fun SettingsScreen(
     onDismissLogout: () -> Unit,
     onSyncNow: () -> Unit,
     onWeightUnitChanged: (Boolean) -> Unit,
+    onHeightUnitChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -107,6 +108,19 @@ fun SettingsScreen(
                         onClick = { onWeightUnitChanged(false) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
                     ) { Text("lb") }
+                }
+                Text("Height is shown and entered in this unit.")
+                SingleChoiceSegmentedButtonRow {
+                    SegmentedButton(
+                        selected = uiState.useCm,
+                        onClick = { onHeightUnitChanged(true) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) { Text("cm") }
+                    SegmentedButton(
+                        selected = !uiState.useCm,
+                        onClick = { onHeightUnitChanged(false) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) { Text("ft/in") }
                 }
             }
         }

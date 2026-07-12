@@ -529,6 +529,7 @@ private fun TrainingTrackerApp() {
                     onDismissLogout = settingsViewModel::dismissLogout,
                     onSyncNow = settingsViewModel::syncNow,
                     onWeightUnitChanged = settingsViewModel::onWeightUnitChanged,
+                    onHeightUnitChanged = settingsViewModel::onHeightUnitChanged,
                     modifier = Modifier.fillMaxSize()
                 )
             }
