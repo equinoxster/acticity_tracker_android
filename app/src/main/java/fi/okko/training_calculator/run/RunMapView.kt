@@ -49,3 +49,38 @@ fun RunMapView(points: List<TrackPoint>, modifier: Modifier = Modifier) {
         }
     )
 }
+
+/** Route heatmap: every recent route as a translucent polyline over one map. */
+@Composable
+fun RunRoutesMapView(routes: List<List<TrackPoint>>, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    AndroidView(
+        modifier = modifier,
+        factory = {
+            Configuration.getInstance().userAgentValue = context.packageName
+            MapView(it).apply {
+                setTileSource(TileSourceFactory.MAPNIK)
+                setMultiTouchControls(true)
+            }
+        },
+        update = { map ->
+            map.overlays.clear()
+            val allGeo = mutableListOf<GeoPoint>()
+            routes.filter { it.size >= 2 }.forEach { route ->
+                val geo = route.map { p -> GeoPoint(p.latDeg, p.lonDeg) }
+                allGeo += geo
+                map.overlays.add(Polyline(map).apply {
+                    setPoints(geo)
+                    outlinePaint.strokeWidth = 6f
+                    outlinePaint.alpha = 90
+                })
+            }
+            if (allGeo.isNotEmpty()) {
+                map.post {
+                    map.zoomToBoundingBox(BoundingBox.fromGeoPoints(allGeo).increaseByScale(1.2f), false)
+                }
+            }
+            map.invalidate()
+        }
+    )
+}

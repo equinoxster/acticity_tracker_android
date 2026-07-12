@@ -69,6 +69,7 @@ private val BP_SYSTOLIC_COLOR = Color(0xFFE53935)
 private val BP_DIASTOLIC_COLOR = Color(0xFF1E88E5)
 private val GIRTH_WAIST_COLOR = Color(0xFFE53935)
 private val GIRTH_CHEST_COLOR = Color(0xFF1E88E5)
+private val ROLLING_SERIES_COLOR = Color(0xFF43A047)
 
 @Composable
 fun BodyScreen(
@@ -204,6 +205,46 @@ private fun MeasurementsTabContent(
                 onDeleteGirth = onDeleteGirth
             )
         }
+        uiState.indexedWeightWaist?.let { (weightIdx, waistIdx) ->
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Weight vs waist (indexed to 100)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Weight blue · Waist red — both start at 100; a falling red line " +
+                                "with steady blue suggests recomposition.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        val dates = (weightIdx.map { it.first } + waistIdx.map { it.first }).distinct().sorted()
+                        val model = remember(weightIdx, waistIdx) {
+                            fun series(points: List<Pair<String, Double>>) = points.mapNotNull { (d, v) ->
+                                val x = dates.indexOf(d)
+                                if (x < 0) null else FloatEntry(x.toFloat(), v.toFloat())
+                            }
+                            entryModelOf(series(weightIdx), series(waistIdx))
+                        }
+                        Chart(
+                            chart = lineChart(
+                                lines = listOf(
+                                    lineSpec(lineColor = BODY_WEIGHT_SERIES_COLOR),
+                                    lineSpec(lineColor = GIRTH_WAIST_COLOR)
+                                )
+                            ),
+                            model = model,
+                            startAxis = rememberStartAxis(),
+                            bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(dates)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -337,6 +378,22 @@ private fun BmiCard(uiState: BodyUiState) {
                 Text(
                     "Add weight and height to see BMI.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (uiState.bmiTrend.size >= 2) {
+                val model = remember(uiState.bmiTrend) {
+                    entryModelOf(uiState.bmiTrend.mapIndexed { i, (_, v) -> FloatEntry(i.toFloat(), v.toFloat()) })
+                }
+                Chart(
+                    chart = lineChart(lines = listOf(gradientLineSpec(ROLLING_SERIES_COLOR))),
+                    model = model,
+                    startAxis = rememberStartAxis(),
+                    bottomAxis = rememberBottomAxis(
+                        valueFormatter = dateAxisFormatter(uiState.bmiTrend.map { it.first })
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
                 )
             }
         }
@@ -481,6 +538,46 @@ private fun BloodPressureCard(
             if (uiState.bloodPressures.size >= 2) {
                 BloodPressureChart(uiState.bloodPressures)
             }
+            uiState.bpNormalSharePct?.let {
+                Text(
+                    "$it % of readings below 130/85",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (uiState.bpWeekly.isNotEmpty()) {
+                Text("Weekly averages", style = MaterialTheme.typography.titleSmall)
+                uiState.bpWeekly.take(8).forEach { w ->
+                    val am = if (w.amSystolic != null) "AM ${w.amSystolic}/${w.amDiastolic}" else "AM —"
+                    val pm = if (w.pmSystolic != null) "PM ${w.pmSystolic}/${w.pmDiastolic}" else "PM —"
+                    Text(
+                        "${w.week} · $am · $pm (${w.readings})",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            val pulses = uiState.bloodPressures.filter { it.pulse != null }
+            if (pulses.size >= 2) {
+                Text(
+                    "Pulse",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                val model = remember(pulses) {
+                    entryModelOf(pulses.mapIndexed { i, e -> FloatEntry(i.toFloat(), e.pulse!!.toFloat()) })
+                }
+                Chart(
+                    chart = lineChart(lines = listOf(lineSpec(lineColor = ROLLING_SERIES_COLOR))),
+                    model = model,
+                    startAxis = rememberStartAxis(),
+                    bottomAxis = rememberBottomAxis(
+                        valueFormatter = dateAxisFormatter(pulses.map { it.dateKey })
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                )
+            }
             if (uiState.bloodPressures.isNotEmpty()) {
                 TextButton(onClick = { showHistory = !showHistory }) {
                     Text(if (showHistory) "Hide history" else "Show history (${uiState.bloodPressures.size})")
@@ -599,7 +696,12 @@ private fun BodyWeightSection(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (uiState.bodyWeights.isNotEmpty()) {
-                BodyWeightChart(uiState.bodyWeights, uiState.useKg)
+                BodyWeightChart(
+                    uiState.bodyWeights,
+                    uiState.useKg,
+                    uiState.weightRollingKg,
+                    uiState.weightSlopeKgPerWeek
+                )
             }
             if (uiState.bodyWeights.isNotEmpty()) {
                 TextButton(onClick = { showHistory = !showHistory }) {
@@ -652,26 +754,44 @@ private fun BodyWeightSection(
 }
 
 @Composable
-private fun BodyWeightChart(entries: List<BodyWeightEntry>, useKg: Boolean) {
-    val series = remember(entries, useKg) {
-        entries.mapIndexed { index, entry ->
-            val value = if (useKg) WeightUnits.gramsToKg(entry.grams) else WeightUnits.gramsToLb(entry.grams)
-            FloatEntry(index.toFloat(), value.toFloat())
+private fun BodyWeightChart(
+    entries: List<BodyWeightEntry>,
+    useKg: Boolean,
+    rollingKg: List<Pair<String, Double>>,
+    slopeKgPerWeek: Double?
+) {
+    val toUnit = { kg: Double -> if (useKg) kg else kg * 1000 / WeightUnits.GRAMS_PER_LB }
+    val model = remember(entries, useKg, rollingKg) {
+        val raw = entries.mapIndexed { index, entry ->
+            FloatEntry(index.toFloat(), toUnit(WeightUnits.gramsToKg(entry.grams)).toFloat())
         }
+        val rolledByKey = rollingKg.toMap()
+        val rolled = entries.mapIndexedNotNull { index, entry ->
+            rolledByKey[entry.dateKey]?.let { FloatEntry(index.toFloat(), toUnit(it).toFloat()) }
+        }
+        if (rolled.size >= 2) entryModelOf(raw, rolled) else entryModelOf(raw)
     }
-    val model = remember(series) { entryModelOf(series) }
     val current = entries.last()
     val min = entries.minBy { it.grams }
     val max = entries.maxBy { it.grams }
+    val slopeText = slopeKgPerWeek?.let {
+        val unit = if (useKg) "kg" else "lb"
+        String.format(Locale.US, " · %+.1f %s/week", toUnit(it), unit)
+    } ?: ""
     Text(
         "Current ${WeightUnits.format(current.grams, useKg)} · " +
             "Min ${WeightUnits.format(min.grams, useKg)} · " +
-            "Max ${WeightUnits.format(max.grams, useKg)}",
+            "Max ${WeightUnits.format(max.grams, useKg)}" + slopeText,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall
     )
     Chart(
-        chart = lineChart(lines = listOf(gradientLineSpec(BODY_WEIGHT_SERIES_COLOR))),
+        chart = lineChart(
+            lines = listOf(
+                gradientLineSpec(BODY_WEIGHT_SERIES_COLOR),
+                lineSpec(lineColor = ROLLING_SERIES_COLOR)
+            )
+        ),
         model = model,
         startAxis = rememberStartAxis(),
         bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(entries.map { it.dateKey })),

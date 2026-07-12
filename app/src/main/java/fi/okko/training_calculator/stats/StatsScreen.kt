@@ -84,6 +84,7 @@ fun StatsScreen(
     onMoveSelected: (Long) -> Unit,
     onHiitMoveSelected: (Long) -> Unit,
     onRouteTagSelected: (String) -> Unit,
+    onToggleRouteHeatmap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -142,7 +143,8 @@ fun StatsScreen(
                 )
                 StatsTab.RUN -> RunTabContent(
                     uiState = uiState,
-                    onRouteTagSelected = onRouteTagSelected
+                    onRouteTagSelected = onRouteTagSelected,
+                    onToggleRouteHeatmap = onToggleRouteHeatmap
                 )
                 StatsTab.HIIT -> HiitTabContent(
                     uiState = uiState,
@@ -376,6 +378,8 @@ private fun WorkoutTabContent(uiState: StatsUiState) {
                 TopVolumeMovesCard(moveStats = uiState.moveStats)
             }
         }
+
+        item { StrengthInsightSections(uiState) }
     }
 }
 
@@ -495,6 +499,54 @@ private fun MovesTabContent(
                         fontWeight = FontWeight.SemiBold
                     )
                     uiState.asymmetries.forEach { AsymmetryCard(it) }
+                }
+            }
+        }
+
+        if (uiState.selMoveE1rmTrend.isNotEmpty()) {
+            item {
+                SectionCard(title = "Estimated 1RM (Epley)") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        uiState.selMovePRs?.let { prs ->
+                            StatTileRow(
+                                String.format(Locale.US, "%.1f", prs.bestE1rm) to "Best e1RM",
+                                String.format(Locale.US, "%.1f", prs.maxWeight) to "Max weight",
+                                String.format(Locale.US, "%.0f", prs.maxSessionVolume) to "Best session kg"
+                            )
+                        }
+                        LabeledLineChart(
+                            values = uiState.selMoveE1rmTrend.map { it.second },
+                            labels = uiState.selMoveE1rmTrend.map { shortDate(it.first) },
+                            color = WEIGHT_SERIES_COLOR
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.selMoveAsymmetryTrend.size >= 2) {
+            item {
+                SectionCard(title = "Left/right asymmetry (%)") {
+                    LabeledLineChart(
+                        values = uiState.selMoveAsymmetryTrend.map { it.second * 100 },
+                        labels = uiState.selMoveAsymmetryTrend.map { shortDate(it.first) },
+                        color = REPS_SERIES_COLOR
+                    )
+                }
+            }
+        }
+
+        if (uiState.recentPrEvents.isNotEmpty()) {
+            item {
+                SectionCard(title = "Recent PRs") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        uiState.recentPrEvents.forEach { pr ->
+                            StatRow(
+                                "${shortDate(pr.atMillis)} ${pr.moveName}",
+                                String.format(Locale.US, "%s %.1f kg", pr.kind, pr.value)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -747,6 +799,23 @@ private fun HiitTabContent(
                 HiitMoveStatCard(stat = selectedStat)
             }
         }
+
+        if (uiState.hiitWeeklyMinutes.isNotEmpty()) {
+            item {
+                SectionCard(title = "HIIT minutes per week") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabeledLineChart(
+                            values = uiState.hiitWeeklyMinutes.map { it.second.toDouble() },
+                            labels = uiState.hiitWeeklyMinutes.map { shortWeekLabel(it.first) },
+                            color = SET_SERIES_COLOR
+                        )
+                        uiState.longestHiitSeconds?.let {
+                            StatRow("Longest session", formatDuration(it))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -843,7 +912,11 @@ private fun formatDaysAgo(days: Int?): String = when (days) {
 }
 
 @Composable
-private fun RunTabContent(uiState: StatsUiState, onRouteTagSelected: (String) -> Unit) {
+private fun RunTabContent(
+    uiState: StatsUiState,
+    onRouteTagSelected: (String) -> Unit,
+    onToggleRouteHeatmap: () -> Unit
+) {
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val stats = uiState.runStats
         if (stats == null || stats.totalRuns == 0) {
@@ -898,6 +971,64 @@ private fun RunTabContent(uiState: StatsUiState, onRouteTagSelected: (String) ->
             item {
                 SectionCard(title = "Distance per week (km)") {
                     WeeklyRunDistanceChart(uiState.weeklyRunDistance)
+                }
+            }
+        }
+
+        uiState.runInsights?.let { ri ->
+            if (ri.paceTrend.size >= 2) {
+                item {
+                    SectionCard(title = "Pace trend (s/km)") {
+                        LabeledLineChart(
+                            values = ri.paceTrend.map { it.second },
+                            labels = ri.paceTrend.map { shortDate(it.first) },
+                            color = REPS_SERIES_COLOR
+                        )
+                    }
+                }
+            }
+            item {
+                SectionCard(title = "Records & milestones") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ri.fastestKmSeconds?.let {
+                            StatRow("Fastest km", formatStatsRunPace(it.toDouble()))
+                        }
+                        ri.longestRunKm?.let {
+                            StatRow("Longest run", String.format(Locale.US, "%.2f km", it))
+                        }
+                        ri.negativeSplitSharePct?.let { StatRow("Negative splits", "$it %") }
+                        StatRow("This year", String.format(Locale.US, "%.1f km", ri.yearKm))
+                        StatRow("All time", String.format(Locale.US, "%.1f km", ri.allTimeKm))
+                        ri.treadmillSharePct?.let { StatRow("Treadmill share", "$it %") }
+                    }
+                }
+            }
+            if (ri.paceZoneMinutes.any { it.second > 0 }) {
+                item {
+                    SectionCard(title = "Minutes per pace zone") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ri.paceZoneMinutes.forEach { (zone, minutes) ->
+                                StatRow(zone, "$minutes min")
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                SectionCard(title = "Route heatmap") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onToggleRouteHeatmap) {
+                            Text(if (uiState.showRouteHeatmap) "Hide map" else "Show map")
+                        }
+                        if (uiState.showRouteHeatmap && uiState.routeHeatmap.isNotEmpty()) {
+                            fi.okko.training_calculator.run.RunRoutesMapView(
+                                routes = uiState.routeHeatmap,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(280.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -988,4 +1119,197 @@ private fun formatStatsRunPace(secPerKm: Double?): String {
 
 private fun formatRunDate(millis: Long): String {
     return java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(java.util.Date(millis))
+}
+
+
+/** Generic index-based line chart with thinned string labels on the bottom axis. */
+@Composable
+private fun LabeledLineChart(values: List<Double>, labels: List<String>, color: Color) {
+    val series = remember(values) { values.mapIndexed { i, v -> FloatEntry(i.toFloat(), v.toFloat()) } }
+    val model = remember(series) { entryModelOf(series) }
+    val step = ((labels.size + 4) / 5).coerceAtLeast(1)
+    Chart(
+        chart = lineChart(lines = listOf(lineSpec(lineColor = color))),
+        model = model,
+        startAxis = rememberStartAxis(),
+        bottomAxis = rememberBottomAxis(
+            valueFormatter = { value, _ ->
+                val index = value.toInt()
+                if (index % step == 0 || index == labels.lastIndex) labels.getOrElse(index) { "" } else ""
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(180.dp)
+    )
+}
+
+private fun shortWeekLabel(week: String): String = week.substringAfter("-W").let { "W$it" }
+
+private fun shortDate(millis: Long): String =
+    java.text.SimpleDateFormat("d.M.", Locale.getDefault()).format(java.util.Date(millis))
+
+@Composable
+private fun HeatmapGrid(heatmap: List<List<Int>>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        heatmap.forEach { week ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                week.forEach { count ->
+                    val alpha = when {
+                        count <= 0 -> 0.08f
+                        count == 1 -> 0.45f
+                        else -> 0.9f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+                                shape = RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrengthInsightSections(uiState: StatsUiState) {
+    if (uiState.weeklyTonnage.isNotEmpty()) {
+        SectionCard(title = "Tonnage per week (kg lifted)") {
+            LabeledLineChart(
+                values = uiState.weeklyTonnage.map { it.second },
+                labels = uiState.weeklyTonnage.map { shortWeekLabel(it.first) },
+                color = SET_SERIES_COLOR
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    val ratio = uiState.pushPullRatio
+    if (uiState.tonnageByGroup.isNotEmpty()) {
+        SectionCard(title = "Balance") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (ratio != null) {
+                    StatRow("Push : pull", String.format(Locale.US, "%.2f : 1", ratio))
+                }
+                uiState.tonnageByGroup.entries.sortedByDescending { it.value }.forEach { (g, t) ->
+                    StatRow(g.lowercase().replaceFirstChar { it.uppercase() },
+                        String.format(Locale.US, "%.0f kg", t))
+                }
+                uiState.tonnageByHeight.entries.sortedByDescending { it.value }.forEach { (h, t) ->
+                    StatRow(h.lowercase().replaceFirstChar { it.uppercase() },
+                        String.format(Locale.US, "%.0f kg", t))
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    uiState.repRanges?.takeIf { it.strength + it.hypertrophy + it.endurance > 0 }?.let { r ->
+        SectionCard(title = "Rep ranges (sets)") {
+            StatTileRow(
+                "${r.strength}" to "1–5",
+                "${r.hypertrophy}" to "6–12",
+                "${r.endurance}" to "13+"
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    uiState.restStats?.let { rest ->
+        if (rest.medianRestSeconds != null || rest.setsPerHour != null) {
+            SectionCard(title = "Rest & density") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    rest.medianRestSeconds?.let { StatRow("Median rest", "${it} s") }
+                    rest.setsPerHour?.let {
+                        StatRow("Sets per hour", String.format(Locale.US, "%.1f", it))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+    uiState.adherence?.let { a ->
+        SectionCard(title = "Regime adherence") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val pct = if (a.plannedSoFar > 0) a.fulfilled * 100 / a.plannedSoFar else 100
+                StatRow("Fulfilled", "${a.fulfilled}/${a.plannedSoFar} ($pct %)")
+                a.avgSlipDays?.let {
+                    StatRow("Avg slip", String.format(Locale.US, "%+.1f days", it))
+                }
+                StatRow("Completed loops", "${a.completedLoops}")
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    uiState.habits?.let { h ->
+        SectionCard(title = "Habits") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTileRow(
+                    "${h.currentStreak}" to "Current streak",
+                    "${h.longestStreak}" to "Longest streak"
+                )
+                HeatmapGrid(h.heatmap)
+                val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                StatRow(
+                    "Busiest days",
+                    h.weekdayCounts.withIndex().sortedByDescending { it.value }.take(3)
+                        .filter { it.value > 0 }
+                        .joinToString { "${days[it.index]} (${it.value})" }.ifEmpty { "—" }
+                )
+                StatRow(
+                    "Usual start",
+                    h.topStartHours.joinToString { String.format(Locale.US, "%02d:00", it.first) }
+                        .ifEmpty { "—" }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    if (uiState.neglectedGroups.isNotEmpty() || uiState.staleMoves.isNotEmpty()) {
+        SectionCard(title = "Not trained lately") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                uiState.neglectedGroups.forEach { (group, days) ->
+                    StatRow(group.lowercase().replaceFirstChar { it.uppercase() }, "$days days ago")
+                }
+                uiState.staleMoves.take(5).forEach { (move, days) ->
+                    StatRow(move, "$days days")
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    uiState.yearNumbers?.let { y ->
+        SectionCard(title = "${y.year} in numbers") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTileRow(
+                    "${y.strengthSessions}" to "Workouts",
+                    "${y.hiitSessions}" to "HIIT",
+                    "${y.runSessions}" to "Runs"
+                )
+                StatTileRow(
+                    String.format(Locale.US, "%.0f h", y.totalHours) to "Active time",
+                    String.format(Locale.US, "%.0f t", y.tonnage / 1000) to "Lifted",
+                    String.format(Locale.US, "%.0f km", y.runKm) to "Covered"
+                )
+                StatRow("PRs set", "${y.prCount}")
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    if (uiState.activityWeeks.isNotEmpty()) {
+        SectionCard(title = "Active minutes per week") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabeledLineChart(
+                    values = uiState.activityWeeks.map { (it.strengthMin + it.hiitMin + it.runMin).toDouble() },
+                    labels = uiState.activityWeeks.map { shortWeekLabel(it.week) },
+                    color = REPS_SERIES_COLOR
+                )
+                val latest = uiState.activityWeeks.last()
+                StatRow(
+                    "Latest week",
+                    "${latest.strengthMin} min strength · ${latest.hiitMin} min HIIT · ${latest.runMin} min run"
+                )
+            }
+        }
+    }
 }

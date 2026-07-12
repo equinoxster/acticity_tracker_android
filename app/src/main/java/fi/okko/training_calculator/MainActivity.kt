@@ -480,6 +480,7 @@ private fun TrainingTrackerApp() {
                     onMoveSelected = statsViewModel::onMoveSelected,
                     onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
                     onRouteTagSelected = statsViewModel::onRouteTagSelected,
+                    onToggleRouteHeatmap = statsViewModel::toggleRouteHeatmap,
                     modifier = Modifier.fillMaxSize()
                 )
             }
