@@ -28,7 +28,22 @@ data class OpenRun(
     val pointCount: Int
 )
 
-data class RunStats(val totalRuns: Int, val totalDistanceM: Double, val totalDurationS: Long)
+data class RunStats(
+    val totalRuns: Int,
+    val totalDistanceM: Double,
+    val totalDurationS: Long,
+    // Pace numerator/denominator over sessions WITH a distance — treadmill sessions
+    // without an entered distance must not drag the average pace down.
+    val paceDistanceM: Double = 0.0,
+    val paceDurationS: Long = 0
+)
+
+data class ActivityStats(
+    val activityType: String,
+    val count: Int,
+    val totalDistanceM: Double,
+    val totalDurationS: Long
+)
 
 /** GPS run/walk workouts: open-session persistence, finished-run history, tags, stats, sync. */
 class RunRepository(private val dbHelper: TrainingDbHelper) {
@@ -200,14 +215,62 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         val start = range.startMillis(System.currentTimeMillis()) ?: 0L
         db.rawQuery(
             """
-            SELECT COUNT(*), COALESCE(SUM(distance_m), 0), COALESCE(SUM(duration_s), 0)
+            SELECT COUNT(*), COALESCE(SUM(distance_m), 0), COALESCE(SUM(duration_s), 0),
+                   COALESCE(SUM(CASE WHEN distance_m > 0 THEN distance_m END), 0),
+                   COALESCE(SUM(CASE WHEN distance_m > 0 THEN duration_s END), 0)
             FROM run_workouts WHERE ended_at IS NOT NULL AND started_at >= ?
             """.trimIndent(),
             arrayOf(start.toString())
         ).use { cursor ->
             cursor.moveToFirst()
-            return RunStats(cursor.getInt(0), cursor.getDouble(1), cursor.getLong(2))
+            return RunStats(
+                cursor.getInt(0), cursor.getDouble(1), cursor.getLong(2),
+                cursor.getDouble(3), cursor.getLong(4)
+            )
         }
+    }
+
+    /** Finished runs in range grouped by activity, ordered running, walking, treadmill. */
+    fun getActivityBreakdown(range: DateRange): List<ActivityStats> {
+        val db = dbHelper.readableDatabase
+        val start = range.startMillis(System.currentTimeMillis()) ?: 0L
+        val result = mutableListOf<ActivityStats>()
+        db.rawQuery(
+            """
+            SELECT activity_type, COUNT(*), COALESCE(SUM(distance_m), 0), COALESCE(SUM(duration_s), 0)
+            FROM run_workouts WHERE ended_at IS NOT NULL AND started_at >= ?
+            GROUP BY activity_type
+            ORDER BY CASE activity_type
+                WHEN 'running' THEN 0 WHEN 'walking' THEN 1 WHEN 'treadmill' THEN 2 ELSE 3 END
+            """.trimIndent(),
+            arrayOf(start.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += ActivityStats(
+                    activityType = cursor.getString(0),
+                    count = cursor.getInt(1),
+                    totalDistanceM = cursor.getDouble(2),
+                    totalDurationS = cursor.getLong(3)
+                )
+            }
+        }
+        return result
+    }
+
+    /** User-entered distance for a finished (typically treadmill) run; re-stamps updated_at. */
+    fun updateRunDistance(runId: Long, distanceM: Double): Boolean {
+        if (distanceM < 0) return false
+        val db = dbHelper.writableDatabase
+        val durationS = db.rawQuery(
+            "SELECT duration_s FROM run_workouts WHERE id = ? AND ended_at IS NOT NULL",
+            arrayOf(runId.toString())
+        ).use { if (it.moveToFirst()) it.getLong(0) else return false }
+        val pace: Double? = if (distanceM > 0) durationS / (distanceM / 1000.0) else null
+        db.execSQL(
+            "UPDATE run_workouts SET distance_m = ?, avg_pace_s_per_km = ?, updated_at = ? WHERE id = ?",
+            arrayOf<Any?>(distanceM, pace, System.currentTimeMillis(), runId)
+        )
+        return true
     }
 
     /** (local Monday-00:00 week-start millis, meters) ascending. */
