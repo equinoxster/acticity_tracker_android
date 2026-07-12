@@ -2,7 +2,9 @@ package fi.okko.training_calculator.photos
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -23,11 +25,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +62,7 @@ fun PhotosContent(
     uiState: PhotosUiState,
     photoStorage: PhotoStorage,
     onPhotoCaptured: (File) -> Unit,
+    onPhotoPicked: (Uri) -> Unit,
     onOpenFullscreen: (ProgressPhoto) -> Unit,
     onCloseFullscreen: () -> Unit,
     onRequestDelete: (ProgressPhoto) -> Unit,
@@ -66,6 +71,9 @@ fun PhotosContent(
     modifier: Modifier = Modifier
 ) {
     var captureFile by remember { mutableStateOf<File?>(null) }
+    val pickLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let(onPhotoPicked) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
@@ -92,6 +100,15 @@ fun PhotosContent(
                 Icon(Icons.Filled.AddAPhoto, contentDescription = null)
                 Spacer(modifier = Modifier.size(8.dp))
                 Text("Take photo")
+            }
+            OutlinedButton(onClick = {
+                pickLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }) {
+                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Gallery")
             }
             if (uiState.isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

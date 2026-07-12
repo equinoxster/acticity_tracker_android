@@ -56,25 +56,65 @@ class PhotosViewModel(
     fun onPhotoCaptured(file: File) {
         viewModelScope.launch {
             uiState = uiState.copy(isBusy = true, statusMessage = null)
-            withContext(Dispatchers.IO) {
-                PhotoProcessor.downscaleJpeg(file)
-                val localId = photoRepository.insert(
-                    takenAtMillis = System.currentTimeMillis(),
-                    fileName = file.name,
-                    serverId = null,
-                    pendingUpload = true
-                )
-                val photo = photoRepository.list().firstOrNull { it.localId == localId }
-                if (photo != null) tryUpload(photo)
-            }
-            val updated = withContext(Dispatchers.IO) { photoRepository.list() }
-            val stillPending = updated.any { it.pendingUpload }
-            uiState = uiState.copy(
-                photos = updated,
-                isBusy = false,
-                statusMessage = if (stillPending) "Saved locally — will upload when the server is reachable." else null
-            )
+            withContext(Dispatchers.IO) { ingest(file, takenAtMillis = System.currentTimeMillis()) }
+            finishIngest()
         }
+    }
+
+    /** Gallery pick: copy the content, date it from EXIF (else now), then the normal pipeline. */
+    fun onPhotoImported(uri: android.net.Uri) {
+        viewModelScope.launch {
+            uiState = uiState.copy(isBusy = true, statusMessage = null)
+            val copied = withContext(Dispatchers.IO) {
+                val file = photoStorage.copyFromUri(uri) ?: return@withContext false
+                // EXIF is read before downscaling: the re-encode drops metadata.
+                val takenAt = exifTakenAtMillis(file) ?: System.currentTimeMillis()
+                ingest(file, takenAt)
+                true
+            }
+            if (!copied) {
+                uiState = uiState.copy(isBusy = false, statusMessage = "Couldn't read the selected image.")
+                return@launch
+            }
+            finishIngest()
+        }
+    }
+
+    /** IO thread. Downscale + index + best-effort upload. */
+    private fun ingest(file: File, takenAtMillis: Long) {
+        PhotoProcessor.downscaleJpeg(file)
+        val localId = photoRepository.insert(
+            takenAtMillis = takenAtMillis,
+            fileName = file.name,
+            serverId = null,
+            pendingUpload = true
+        )
+        val photo = photoRepository.list().firstOrNull { it.localId == localId }
+        if (photo != null) tryUpload(photo)
+    }
+
+    private suspend fun finishIngest() {
+        val updated = withContext(Dispatchers.IO) { photoRepository.list() }
+        val stillPending = updated.any { it.pendingUpload }
+        uiState = uiState.copy(
+            photos = updated,
+            isBusy = false,
+            statusMessage = if (stillPending) "Saved locally — will upload when the server is reachable." else null
+        )
+    }
+
+    /** The photo's shot date at 12:00 local (matching the webapp's date convention), or null. */
+    private fun exifTakenAtMillis(file: File): Long? = try {
+        val raw = androidx.exifinterface.media.ExifInterface(file.absolutePath)
+            .getAttribute(androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL)
+        raw?.take(10)?.split(":")?.takeIf { it.size == 3 }?.let { (y, m, d) ->
+            java.util.Calendar.getInstance().apply {
+                clear()
+                set(y.toInt(), m.toInt() - 1, d.toInt(), 12, 0, 0)
+            }.timeInMillis
+        }
+    } catch (_: Exception) {
+        null
     }
 
     fun requestDelete(photo: ProgressPhoto) {

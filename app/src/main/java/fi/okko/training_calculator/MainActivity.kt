@@ -509,6 +509,7 @@ private fun TrainingTrackerApp() {
                             uiState = photosViewModel.uiState,
                             photoStorage = app.photoStorage,
                             onPhotoCaptured = photosViewModel::onPhotoCaptured,
+                            onPhotoPicked = photosViewModel::onPhotoImported,
                             onOpenFullscreen = photosViewModel::openFullscreen,
                             onCloseFullscreen = photosViewModel::closeFullscreen,
                             onRequestDelete = photosViewModel::requestDelete,

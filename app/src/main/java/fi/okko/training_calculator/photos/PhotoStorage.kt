@@ -19,6 +19,20 @@ class PhotoStorage(context: Context) {
     fun captureUri(file: File): Uri =
         FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
 
+    /** Copies gallery-picked content into local storage; null when the stream can't be opened. */
+    fun copyFromUri(uri: Uri): File? {
+        val dest = File(dir(), "import_${System.currentTimeMillis()}.jpg")
+        return try {
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { input.copyTo(it) }
+                dest
+            }
+        } catch (_: Exception) {
+            dest.delete()
+            null
+        }
+    }
+
     /** Logout wipe: local cache only — server copies stay. */
     fun clearAll() {
         dir().listFiles()?.forEach { it.delete() }
