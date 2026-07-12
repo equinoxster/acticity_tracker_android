@@ -1,7 +1,9 @@
 package fi.okko.training_calculator.sync
 
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.BloodPressureRepository
 import fi.okko.training_calculator.data.BodyWeightRepository
+import fi.okko.training_calculator.data.ProfileRepository
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.run.TrackPoint
 import fi.okko.training_calculator.data.MoveRepository
@@ -39,6 +41,8 @@ data class RestImportStats(
     val importedTemplates: Int = 0,
     val importedHiitTemplates: Int = 0,
     val importedBodyWeights: Int = 0,
+    val importedBloodPressures: Int = 0,
+    val importedProfile: Boolean = false,
     val importedRunWorkouts: Int = 0
 )
 
@@ -49,6 +53,7 @@ data class RestUploadStats(
     val uploadedTemplates: Int = 0,
     val uploadedHiitTemplates: Int = 0,
     val uploadedBodyWeights: Int = 0,
+    val uploadedBloodPressures: Int = 0,
     val uploadedRunWorkouts: Int = 0
 )
 
@@ -76,6 +81,8 @@ class RestApiSyncService(
     private val regimeRepository: RegimeRepository? = null,
     private val dbHelper: TrainingDbHelper? = null,
     private val bodyWeightRepository: BodyWeightRepository? = null,
+    private val profileRepository: ProfileRepository? = null,
+    private val bloodPressureRepository: BloodPressureRepository? = null,
     private val runRepository: RunRepository? = null
 ) {
 
@@ -253,6 +260,7 @@ class RestApiSyncService(
             uploadedTemplates = local.workoutTemplates.size,
             uploadedHiitTemplates = local.hiitTemplates.size,
             uploadedBodyWeights = local.bodyWeights.size,
+            uploadedBloodPressures = local.bloodPressures.size,
             uploadedRunWorkouts = local.runWorkouts.size
         )
 
@@ -403,6 +411,15 @@ class RestApiSyncService(
         val bodyWeights = requireNotNull(bodyWeightRepository).list().map { b ->
             SyncBodyWeightDto(date = b.dateKey, grams = b.grams, updatedAt = b.updatedAtMillis)
         }
+        val profile = requireNotNull(profileRepository).getProfile()?.let { p ->
+            SyncProfileDto(heightCm = p.heightCm, updatedAt = p.updatedAtMillis)
+        }
+        val bloodPressures = requireNotNull(bloodPressureRepository).list().map { b ->
+            SyncBloodPressureDto(
+                date = b.dateKey, slot = b.slot, systolic = b.systolic,
+                diastolic = b.diastolic, pulse = b.pulse, updatedAt = b.updatedAtMillis
+            )
+        }
         val regime = requireNotNull(regimeRepository)
         return SyncDataset(
             moves = moves,
@@ -417,6 +434,8 @@ class RestApiSyncService(
             ),
             runWorkouts = runWorkouts,
             bodyWeights = bodyWeights,
+            profile = profile,
+            bloodPressures = bloodPressures,
             tombstones = tombstones
         )
     }
@@ -480,6 +499,23 @@ class RestApiSyncService(
             if (SyncMeta.isTombstonedAfter(db, SyncMeta.BODY_WEIGHT, b.date, b.updatedAt)) return@forEach
             if (requireNotNull(bodyWeightRepository).applyRemote(b.date, b.grams, b.updatedAt)) {
                 importedBodyWeights++
+            }
+        }
+
+        // Profile: single value, LWW (no tombstone — null height means cleared).
+        val importedProfile = remote.profile?.let { p ->
+            requireNotNull(profileRepository).applyRemote(p.heightCm, p.updatedAt)
+        } ?: false
+
+        // Blood pressures: LWW by (date, slot).
+        var importedBloodPressures = 0
+        remote.bloodPressures.forEach { b ->
+            if (b.date.isBlank()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.BLOOD_PRESSURE, "${b.date}|${b.slot}", b.updatedAt)) return@forEach
+            if (requireNotNull(bloodPressureRepository)
+                    .applyRemote(b.date, b.slot, b.systolic, b.diastolic, b.pulse, b.updatedAt)
+            ) {
+                importedBloodPressures++
             }
         }
 
@@ -656,6 +692,8 @@ class RestApiSyncService(
             importedTemplates = importedTemplates,
             importedHiitTemplates = importedHiitTemplates,
             importedBodyWeights = importedBodyWeights,
+            importedBloodPressures = importedBloodPressures,
+            importedProfile = importedProfile,
             importedRunWorkouts = importedRunWorkouts
         )
     }
@@ -711,6 +749,15 @@ class RestApiSyncService(
                         "DELETE FROM body_weights WHERE date_key = ? AND updated_at < ?",
                         arrayOf<Any>(t.key, t.deletedAt)
                     )
+                SyncMeta.BLOOD_PRESSURE -> {
+                    val parts = t.key.split("|", limit = 2)
+                    if (parts.size == 2) {
+                        db.execSQL(
+                            "DELETE FROM blood_pressures WHERE date = ? AND slot = ? AND updated_at < ?",
+                            arrayOf<Any>(parts[0], parts[1], t.deletedAt)
+                        )
+                    }
+                }
             }
         } catch (_: Exception) {
             // Constraint-restricted deletes (referenced moves/templates) stay in place.

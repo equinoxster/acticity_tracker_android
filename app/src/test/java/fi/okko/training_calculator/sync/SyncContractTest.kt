@@ -117,6 +117,17 @@ class SyncContractTest {
         bodyWeights = listOf(
             SyncBodyWeightDto(date = "2026-07-10", grams = 84600, updatedAt = 1720000000001)
         ),
+        profile = SyncProfileDto(heightCm = 178, updatedAt = 1720000000004),
+        bloodPressures = listOf(
+            SyncBloodPressureDto(
+                date = "2026-07-10", slot = "morning",
+                systolic = 128, diastolic = 82, pulse = 65, updatedAt = 1720000000005
+            ),
+            SyncBloodPressureDto(
+                date = "2026-07-10", slot = "evening",
+                systolic = 125, diastolic = 80, pulse = null, updatedAt = 1720000000006
+            )
+        ),
         tombstones = listOf(
             SyncTombstoneDto(entity = "workout", key = "999", deletedAt = 108)
         )

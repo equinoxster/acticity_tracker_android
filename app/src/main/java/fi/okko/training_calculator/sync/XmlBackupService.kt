@@ -204,6 +204,19 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 // updated_at deliberately omitted (defaults to 0), matching every other
                 // table: a restore is a local reset, and the server re-wins on next sync.
             }
+            "user_profile" -> {
+                converted.put("id", 1L)
+                converted.put("height_cm", values.getAsString("height_cm")?.toIntOrNull())
+                // updated_at deliberately omitted, same as body_weights.
+            }
+            "blood_pressures" -> {
+                converted.put("date", values.getAsString("date") ?: "")
+                converted.put("slot", values.getAsString("slot") ?: "morning")
+                converted.put("systolic", values.getAsString("systolic")?.toIntOrNull() ?: 0)
+                converted.put("diastolic", values.getAsString("diastolic")?.toIntOrNull() ?: 0)
+                converted.put("pulse", values.getAsString("pulse")?.toIntOrNull())
+                // updated_at deliberately omitted, same as body_weights.
+            }
             "moves" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("name", values.getAsString("name") ?: "")
@@ -380,6 +393,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "active_regime_slots",
             "regime_log",
             "body_weights",
+            "user_profile",
+            "blood_pressures",
             "run_workouts",
             "run_points"
         )
@@ -403,7 +418,9 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "moves",
             "run_points",
             "run_workouts",
-            "body_weights"
+            "body_weights",
+            "blood_pressures",
+            "user_profile"
         )
 
         private val TABLES_INSERT_ORDER = listOf(
@@ -423,6 +440,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "active_regime_slots",
             "regime_log",
             "body_weights",
+            "user_profile",
+            "blood_pressures",
             "run_workouts",
             "run_points"
         )

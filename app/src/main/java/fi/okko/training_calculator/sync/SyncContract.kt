@@ -165,6 +165,20 @@ data class SyncBodyWeightDto(
     val updatedAt: Long
 )
 
+data class SyncProfileDto(
+    val heightCm: Int?,
+    val updatedAt: Long
+)
+
+data class SyncBloodPressureDto(
+    val date: String,
+    val slot: String,
+    val systolic: Int,
+    val diastolic: Int,
+    val pulse: Int?,
+    val updatedAt: Long
+)
+
 data class SyncDataset(
     val moves: List<SyncMoveDto>,
     val workoutTemplates: List<SyncTemplateDto>,
@@ -175,6 +189,8 @@ data class SyncDataset(
     val activeRegime: SyncActiveRegimeDto?,
     val runWorkouts: List<SyncRunWorkoutDto>,
     val bodyWeights: List<SyncBodyWeightDto>,
+    val profile: SyncProfileDto?,
+    val bloodPressures: List<SyncBloodPressureDto>,
     val tombstones: List<SyncTombstoneDto>
 )
 
@@ -368,6 +384,24 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
             arr.put(JSONObject().apply {
                 put("date", b.date)
                 put("grams", b.grams)
+                put("updated_at", b.updatedAt)
+            })
+        }
+    })
+    profile?.let { p ->
+        put("profile", JSONObject().apply {
+            put("height_cm", p.heightCm ?: JSONObject.NULL)
+            put("updated_at", p.updatedAt)
+        })
+    }
+    put("blood_pressures", JSONArray().also { arr ->
+        bloodPressures.forEach { b ->
+            arr.put(JSONObject().apply {
+                put("date", b.date)
+                put("slot", b.slot)
+                put("systolic", b.systolic)
+                put("diastolic", b.diastolic)
+                put("pulse", b.pulse ?: JSONObject.NULL)
                 put("updated_at", b.updatedAt)
             })
         }
@@ -569,6 +603,24 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         )
     }
 
+    val profile = json.optJSONObject("profile")?.let { p ->
+        SyncProfileDto(
+            heightCm = if (p.isNull("height_cm")) null else p.optInt("height_cm"),
+            updatedAt = p.optLong("updated_at", 0)
+        )
+    }
+
+    val bloodPressures = json.optJSONArray("blood_pressures").mapObjects { b ->
+        SyncBloodPressureDto(
+            date = b.optString("date"),
+            slot = b.optString("slot"),
+            systolic = b.optInt("systolic", 0),
+            diastolic = b.optInt("diastolic", 0),
+            pulse = if (b.isNull("pulse")) null else b.optInt("pulse"),
+            updatedAt = b.optLong("updated_at", 0)
+        )
+    }
+
     return SyncDataset(
         moves = moves,
         workoutTemplates = workoutTemplates,
@@ -579,6 +631,8 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         activeRegime = activeRegime,
         runWorkouts = runWorkouts,
         bodyWeights = bodyWeights,
+        profile = profile,
+        bloodPressures = bloodPressures,
         tombstones = tombstones
     )
 }
