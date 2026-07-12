@@ -1676,7 +1676,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     SELECT COUNT(*) FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                     WHERE ws.workout_id = w.id
-                ), 0)
+                ), 0),
+                COALESCE(w.updated_at, 0)
             FROM workouts w WHERE w.id = ?
             """.trimIndent(),
             arrayOf(workoutId.toString())
@@ -1688,7 +1689,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 endedAtMillis = cursor.getLong(2),
                 durationSeconds = cursor.getLong(3),
                 moveCount = cursor.getInt(4),
-                setCount = cursor.getInt(5)
+                setCount = cursor.getInt(5),
+                updatedAtMillis = cursor.getLong(6)
             )
         }
     }
@@ -1700,7 +1702,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             SELECT h.id, h.started_at, COALESCE(h.ended_at, 0), COALESCE(h.duration_seconds, 0),
                    COALESCE(h.warmup_seconds, 0), COALESCE(h.cooldown_seconds, 0),
                    COALESCE(h.round_count, 0), COALESCE(h.total_activity_seconds, 0),
-                   COALESCE(h.total_rest_seconds, 0), t.name
+                   COALESCE(h.total_rest_seconds, 0), t.name, COALESCE(h.updated_at, 0)
             FROM hiit_workouts h
             INNER JOIN hiit_templates t ON t.id = h.template_id
             WHERE h.id = ?
@@ -1718,7 +1720,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 roundCount = cursor.getInt(6),
                 totalActivitySeconds = cursor.getInt(7),
                 totalRestSeconds = cursor.getInt(8),
-                templateName = cursor.getString(9)
+                templateName = cursor.getString(9),
+                updatedAtMillis = cursor.getLong(10)
             )
         }
     }

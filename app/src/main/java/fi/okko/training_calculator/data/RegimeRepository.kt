@@ -3,6 +3,12 @@ package fi.okko.training_calculator.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
+import fi.okko.training_calculator.sync.SyncActiveRegimeDto
+import fi.okko.training_calculator.sync.SyncRegimeLogDto
+import fi.okko.training_calculator.sync.SyncRegimeSlotDto
+import fi.okko.training_calculator.sync.SyncRegimeTemplateDto
+import fi.okko.training_calculator.sync.lwwShouldReplace
+import fi.okko.training_calculator.sync.tombstoneWins
 
 /**
  * Persistence + scheduling orchestration for regimes.
@@ -640,6 +646,286 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
     private fun getRegimeTemplateName(db: SQLiteDatabase, id: Long): String? {
         db.rawQuery("SELECT name FROM regime_templates WHERE id = ?", arrayOf(id.toString())).use { cursor ->
             return if (cursor.moveToNext()) cursor.getString(0) else null
+        }
+    }
+
+    // ── REST sync v2: regime documents ───────────────────────────────────────────
+
+    fun exportRegimeTemplates(): List<SyncRegimeTemplateDto> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<SyncRegimeTemplateDto>()
+        db.rawQuery(
+            """
+            SELECT id, name, total_loops, loop_gap_days, created_at, updated_at
+            FROM regime_templates ORDER BY name COLLATE NOCASE ASC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val templateId = cursor.getLong(0)
+                val slots = mutableListOf<SyncRegimeSlotDto>()
+                db.rawQuery(
+                    """
+                    SELECT slot_index, template_kind, template_id, gap_days
+                    FROM regime_template_slots WHERE regime_template_id = ?
+                    ORDER BY slot_index ASC, id ASC
+                    """.trimIndent(),
+                    arrayOf(templateId.toString())
+                ).use { slotCursor ->
+                    while (slotCursor.moveToNext()) {
+                        val kind = RegimeSlotKind.valueOf(slotCursor.getString(1))
+                        val name = templateName(db, kind, slotCursor.getLong(2)) ?: continue
+                        slots += SyncRegimeSlotDto(
+                            slotIndex = slotCursor.getInt(0),
+                            kind = kind.name,
+                            templateName = name,
+                            gapDays = slotCursor.getInt(3)
+                        )
+                    }
+                }
+                result += SyncRegimeTemplateDto(
+                    name = cursor.getString(1),
+                    totalLoops = cursor.getInt(2),
+                    loopGapDays = cursor.getInt(3),
+                    createdAt = cursor.getLong(4),
+                    updatedAt = cursor.getLong(5),
+                    slots = slots
+                )
+            }
+        }
+        return result
+    }
+
+    /**
+     * The active regime as a wire document; workout references travel as started_at
+     * (row ids are device-local). Transient in_progress_* state is excluded.
+     */
+    fun exportActiveRegime(
+        workoutStartedAtResolver: (Long) -> Long?,
+        hiitWorkoutStartedAtResolver: (Long) -> Long?
+    ): SyncActiveRegimeDto? {
+        val db = dbHelper.readableDatabase
+        val active = readActiveRegime(db) ?: return null
+        val updatedAt = activeRegimeUpdatedAt(db) ?: 0
+        val log = mutableListOf<SyncRegimeLogDto>()
+        db.rawQuery(
+            """
+            SELECT loop_no, slot_index, fulfilled_kind, workout_id, hiit_workout_id,
+                   fulfilled_template_id, label, completed_at
+            FROM regime_log WHERE active_regime_id = ?
+            ORDER BY completed_at ASC, id ASC
+            """.trimIndent(),
+            arrayOf(active.id.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val kind = RegimeSlotKind.valueOf(cursor.getString(2))
+                val fulfilledTemplateId = if (cursor.isNull(5)) null else cursor.getLong(5)
+                log += SyncRegimeLogDto(
+                    loopNo = cursor.getInt(0),
+                    slotIndex = cursor.getInt(1),
+                    fulfilledKind = kind.name,
+                    workoutStartedAt = if (cursor.isNull(3)) null else workoutStartedAtResolver(cursor.getLong(3)),
+                    hiitWorkoutStartedAt = if (cursor.isNull(4)) null else hiitWorkoutStartedAtResolver(cursor.getLong(4)),
+                    fulfilledTemplateName = fulfilledTemplateId?.let { templateName(db, kind, it) },
+                    label = cursor.getString(6),
+                    completedAt = cursor.getLong(7)
+                )
+            }
+        }
+        return SyncActiveRegimeDto(
+            name = active.name,
+            totalLoops = active.totalLoops,
+            loopGapDays = active.loopGapDays,
+            startedAt = active.startedAtMillis,
+            currentLoop = active.currentLoop,
+            currentSlotIndex = active.currentSlotIndex,
+            currentSlotDueAt = active.currentSlotDueAtMillis,
+            status = active.status.name,
+            updatedAt = updatedAt,
+            slots = active.slots.map { slot ->
+                SyncRegimeSlotDto(
+                    slotIndex = slot.slotIndex,
+                    kind = slot.kind.name,
+                    templateName = slot.templateName,
+                    gapDays = slot.gapDays
+                )
+            },
+            log = log
+        )
+    }
+
+    fun getRegimeTemplateUpdatedAtByName(name: String): Long? {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT updated_at FROM regime_templates WHERE name = ? COLLATE NOCASE",
+            arrayOf(name.trim())
+        ).use { cursor -> return if (cursor.moveToFirst()) cursor.getLong(0) else null }
+    }
+
+    private fun activeRegimeUpdatedAt(db: SQLiteDatabase): Long? {
+        db.rawQuery("SELECT updated_at FROM active_regime LIMIT 1", null).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    /**
+     * LWW import of a remote regime template. Skipped (false) when the local copy is
+     * newer/equal or any slot's workout/HIIT template cannot be resolved by name —
+     * the next sync retries once the templates have arrived.
+     */
+    fun applyRemoteRegimeTemplate(
+        dto: SyncRegimeTemplateDto,
+        templateIdResolver: (RegimeSlotKind, String) -> Long?
+    ): Boolean {
+        val name = dto.name.trim()
+        if (name.isEmpty()) return false
+        val local = getRegimeTemplateUpdatedAtByName(name)
+        if (local != null && !lwwShouldReplace(local, dto.updatedAt)) return false
+        val resolvedSlots = dto.slots.map { slot ->
+            val kind = try { RegimeSlotKind.valueOf(slot.kind) } catch (_: Exception) { return false }
+            val templateId = templateIdResolver(kind, slot.templateName) ?: return false
+            Triple(slot, kind, templateId)
+        }
+        val db = dbHelper.writableDatabase
+        return try {
+            db.transaction {
+                db.delete("regime_templates", "name = ? COLLATE NOCASE", arrayOf(name))
+                val newId = db.insertOrThrow(
+                    "regime_templates",
+                    null,
+                    ContentValues().apply {
+                        put("name", name)
+                        put("total_loops", dto.totalLoops)
+                        put("loop_gap_days", dto.loopGapDays)
+                        put("created_at", dto.createdAt)
+                        put("updated_at", dto.updatedAt)
+                    }
+                )
+                resolvedSlots.forEach { (slot, kind, templateId) ->
+                    db.insertOrThrow(
+                        "regime_template_slots",
+                        null,
+                        ContentValues().apply {
+                            put("regime_template_id", newId)
+                            put("slot_index", slot.slotIndex)
+                            put("template_kind", kind.name)
+                            put("template_id", templateId)
+                            put("gap_days", slot.gapDays)
+                        }
+                    )
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * LWW replace of the active-regime document. Preserves the local transient
+     * in_progress_* binding while its workout row is still open; unresolvable slot
+     * templates import with a null template_id (the snapshot keeps the name), and
+     * log workout references resolve to local ids or NULL.
+     */
+    fun applyRemoteActiveRegime(
+        dto: SyncActiveRegimeDto,
+        templateIdResolver: (RegimeSlotKind, String) -> Long?,
+        workoutIdByStartedAt: (Long) -> Long?,
+        hiitWorkoutIdByStartedAt: (Long) -> Long?
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        return try {
+            db.transaction {
+                val local = readActiveRegime(db)
+                val localUpdatedAt = if (local != null) activeRegimeUpdatedAt(db) ?: 0 else null
+                if (!lwwShouldReplace(localUpdatedAt, dto.updatedAt)) return@transaction false
+                val preserveInProgress = local != null && local.inProgressKind != null && isBoundWorkoutOpen(db, local)
+                clearActiveRegime(db)
+                val regimeTemplateId = findRegimeTemplateIdByName(db, dto.name)
+                val activeId = db.insertOrThrow(
+                    "active_regime",
+                    null,
+                    ContentValues().apply {
+                        if (regimeTemplateId != null) put("regime_template_id", regimeTemplateId)
+                        else putNull("regime_template_id")
+                        put("name", dto.name)
+                        put("total_loops", dto.totalLoops)
+                        put("loop_gap_days", dto.loopGapDays)
+                        put("started_at", dto.startedAt)
+                        put("current_loop", dto.currentLoop)
+                        put("current_slot_index", dto.currentSlotIndex)
+                        put("current_slot_due_at", dto.currentSlotDueAt)
+                        put("status", dto.status)
+                        put("updated_at", dto.updatedAt)
+                        if (preserveInProgress && local != null) {
+                            put("in_progress_kind", local.inProgressKind?.name)
+                            put("in_progress_label", local.inProgressLabel)
+                            if (local.inProgressWorkoutId != null) put("in_progress_workout_id", local.inProgressWorkoutId)
+                            if (local.inProgressHiitWorkoutId != null) put("in_progress_hiit_workout_id", local.inProgressHiitWorkoutId)
+                            if (local.inProgressTemplateId != null) put("in_progress_template_id", local.inProgressTemplateId)
+                        }
+                    }
+                )
+                dto.slots.forEach { slot ->
+                    val kind = try { RegimeSlotKind.valueOf(slot.kind) } catch (_: Exception) { return@forEach }
+                    val templateId = templateIdResolver(kind, slot.templateName)
+                    db.insertOrThrow(
+                        "active_regime_slots",
+                        null,
+                        ContentValues().apply {
+                            put("active_regime_id", activeId)
+                            put("slot_index", slot.slotIndex)
+                            put("template_kind", kind.name)
+                            if (templateId != null) put("template_id", templateId) else putNull("template_id")
+                            put("template_name", slot.templateName)
+                            put("gap_days", slot.gapDays)
+                        }
+                    )
+                }
+                dto.log.forEach { entry ->
+                    val kind = try { RegimeSlotKind.valueOf(entry.fulfilledKind) } catch (_: Exception) { return@forEach }
+                    val fulfilledTemplateId = entry.fulfilledTemplateName?.let { templateIdResolver(kind, it) }
+                    db.insertOrThrow(
+                        "regime_log",
+                        null,
+                        ContentValues().apply {
+                            put("active_regime_id", activeId)
+                            put("loop_no", entry.loopNo)
+                            put("slot_index", entry.slotIndex)
+                            put("fulfilled_kind", kind.name)
+                            val workoutId = entry.workoutStartedAt?.let(workoutIdByStartedAt)
+                            if (workoutId != null) put("workout_id", workoutId) else putNull("workout_id")
+                            val hiitId = entry.hiitWorkoutStartedAt?.let(hiitWorkoutIdByStartedAt)
+                            if (hiitId != null) put("hiit_workout_id", hiitId) else putNull("hiit_workout_id")
+                            if (fulfilledTemplateId != null) put("fulfilled_template_id", fulfilledTemplateId)
+                            else putNull("fulfilled_template_id")
+                            put("label", entry.label)
+                            put("completed_at", entry.completedAt)
+                        }
+                    )
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Applies a remote regime tombstone: deletes strictly-older local state, no new tombstone. */
+    fun applyRemoteRegimeTombstone(entity: String, deletedAt: Long, nameKey: String) {
+        val db = dbHelper.writableDatabase
+        when (entity) {
+            SyncMeta.REGIME_TEMPLATE -> {
+                val local = getRegimeTemplateUpdatedAtByName(nameKey)
+                if (local != null && tombstoneWins(deletedAt, local)) {
+                    db.delete("regime_templates", "name = ? COLLATE NOCASE", arrayOf(nameKey))
+                }
+            }
+            SyncMeta.ACTIVE_REGIME -> {
+                val local = activeRegimeUpdatedAt(db)
+                if (local != null && tombstoneWins(deletedAt, local)) {
+                    clearActiveRegime(db)
+                }
+            }
         }
     }
 }

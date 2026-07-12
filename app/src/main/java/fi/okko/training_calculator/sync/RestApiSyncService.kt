@@ -2,10 +2,14 @@ package fi.okko.training_calculator.sync
 
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.RegimeRepository
+import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.data.RemoteHiitPhase
 import fi.okko.training_calculator.data.RemoteHiitRound
 import fi.okko.training_calculator.data.RemoteTemplateEntry
 import fi.okko.training_calculator.data.RemoteWorkoutEntry
+import fi.okko.training_calculator.data.SyncMeta
+import fi.okko.training_calculator.data.TrainingDbHelper
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.settings.SyncSettingsStore
@@ -53,12 +57,22 @@ sealed class RestUploadResult {
     data class Failure(val message: String) : RestUploadResult()
 }
 
+/** Result of the two-way full sync (push all, then pull + LWW merge). */
+sealed class RestSyncAllResult {
+    data class Success(val pushed: RestUploadStats, val pulled: RestImportStats) : RestSyncAllResult()
+    data object NotConfigured : RestSyncAllResult()
+    data object SkippedActiveSession : RestSyncAllResult()
+    data class Failure(val message: String) : RestSyncAllResult()
+}
+
 // ── Service ────────────────────────────────────────────────────────────────────
 
 class RestApiSyncService(
     private val syncSettingsStore: SyncSettingsStore,
     private val moveRepository: MoveRepository,
-    private val workoutRepository: WorkoutRepository
+    private val workoutRepository: WorkoutRepository,
+    private val regimeRepository: RegimeRepository? = null,
+    private val dbHelper: TrainingDbHelper? = null
 ) {
 
     private data class MoveResolution(
@@ -94,6 +108,7 @@ class RestApiSyncService(
             put("is_enabled", m.isEnabled)
             put("laterality", m.laterality.name)
             put("tracking_mode", m.trackingMode.name)
+            put("updated_at", m.updatedAtMillis)
         }
 
         // Android's org.json optString() coerces a JSON null value to the
@@ -118,6 +133,7 @@ class RestApiSyncService(
             put("started_at", summary.startedAtMillis)
             put("ended_at", summary.endedAtMillis)
             put("duration_seconds", summary.durationSeconds)
+            put("updated_at", summary.updatedAtMillis)
             put("entries", JSONArray().also { arr ->
                 entries.forEach { e -> arr.put(workoutEntryJson(e)) }
             })
@@ -140,6 +156,7 @@ class RestApiSyncService(
             put("started_at", summary.startedAtMillis)
             put("ended_at", summary.endedAtMillis)
             put("duration_seconds", summary.durationSeconds)
+            put("updated_at", summary.updatedAtMillis)
             put("warmup_seconds", summary.warmupSeconds)
             put("cooldown_seconds", summary.cooldownSeconds)
             put("round_count", summary.roundCount)
@@ -504,6 +521,415 @@ class RestApiSyncService(
             importedTemplates = importedTemplates,
             importedHiitTemplates = importedHiitTemplates
         )
+    }
+
+    // ── Two-way full sync (contract v2) ─────────────────────────────────────────
+
+    /**
+     * Stateless two-way sync: push the complete local dataset (server merges LWW),
+     * then pull the server's dataset and merge it locally by the same rules. Any
+     * successful run converges both sides, so a lost after-workout upload needs no
+     * retry bookkeeping. Skipped while a session is open so live rows are never
+     * replaced mid-workout.
+     */
+    fun syncAll(): RestSyncAllResult {
+        val (baseUrl, apiKey, _) = getRestConfig() ?: return RestSyncAllResult.NotConfigured
+        if (regimeRepository == null || dbHelper == null) {
+            return RestSyncAllResult.Failure("Sync service is missing its regime/db wiring.")
+        }
+        if (workoutRepository.hasOpenSession()) return RestSyncAllResult.SkippedActiveSession
+
+        val local = try {
+            buildSyncDataset()
+        } catch (e: Exception) {
+            return RestSyncAllResult.Failure("Failed to build sync payload: ${e.message}")
+        }
+        val pushedStats = RestUploadStats(
+            uploadedMoves = local.moves.size,
+            uploadedWorkouts = local.workouts.size,
+            uploadedHiitWorkouts = local.hiitWorkouts.size,
+            uploadedTemplates = local.workoutTemplates.size,
+            uploadedHiitTemplates = local.hiitTemplates.size
+        )
+
+        when (val postResult = doPost(joinUrl(baseUrl, SYNC_PATH), apiKey, local.toJson().toString())) {
+            RestApiResult.Success -> Unit
+            RestApiResult.NotConfigured -> return RestSyncAllResult.NotConfigured
+            is RestApiResult.Failure -> return RestSyncAllResult.Failure(postResult.message)
+        }
+
+        val body = doGet(joinUrl(baseUrl, SYNC_PATH), apiKey)
+            .getOrElse { return RestSyncAllResult.Failure(it.message ?: "Network error") }
+        val remote = try {
+            parseSyncDataset(JSONObject(body))
+        } catch (e: Exception) {
+            return RestSyncAllResult.Failure("Failed to parse server response: ${e.message}")
+        }
+        return try {
+            RestSyncAllResult.Success(pushedStats, applySyncDataset(remote))
+        } catch (e: Exception) {
+            RestSyncAllResult.Failure("Failed to apply server data: ${e.message}")
+        }
+    }
+
+    private fun buildSyncDataset(): SyncDataset {
+        val moves = moveRepository.getMoves(includeDisabled = true).map { m ->
+            SyncMoveDto(
+                name = m.name,
+                movementHeight = m.movementHeight.name,
+                movementGroup = m.movementGroup.name,
+                weightNote = m.weightNote,
+                isEnabled = m.isEnabled,
+                laterality = m.laterality.name,
+                trackingMode = m.trackingMode.name,
+                updatedAt = m.updatedAtMillis
+            )
+        }
+        val workoutTemplates = workoutRepository.getTemplates().map { template ->
+            SyncTemplateDto(
+                name = template.name,
+                createdAt = template.createdAtMillis,
+                updatedAt = template.updatedAtMillis,
+                entries = workoutRepository.getTemplateEntries(template.id).map { e ->
+                    SyncTemplateEntryDto(
+                        moveName = e.moveName,
+                        moveIdx = e.moveIdx,
+                        setNo = e.setNo,
+                        reps = e.reps,
+                        weight = e.weight,
+                        durationSeconds = e.durationSeconds
+                    )
+                }
+            )
+        }
+        val hiitTemplates = workoutRepository.getHiitTemplates().map { template ->
+            SyncHiitTemplateDto(
+                name = template.name,
+                warmupSeconds = template.warmupSeconds,
+                cooldownSeconds = template.cooldownSeconds,
+                createdAt = template.createdAtMillis,
+                updatedAt = template.updatedAtMillis,
+                rounds = workoutRepository.getHiitTemplateRounds(template.id).map { r ->
+                    SyncHiitRoundDto(
+                        roundIndex = r.roundIndex,
+                        moveName = r.moveName,
+                        activitySeconds = r.activitySeconds,
+                        restSeconds = r.restSeconds
+                    )
+                }
+            )
+        }
+        val workouts = workoutRepository.getWorkoutHistory(includeComposition = false).map { w ->
+            SyncWorkoutDto(
+                startedAt = w.startedAtMillis,
+                endedAt = w.endedAtMillis,
+                durationSeconds = w.durationSeconds,
+                updatedAt = w.updatedAtMillis,
+                entries = workoutRepository.getWorkoutEntries(w.id).map { e ->
+                    SyncWorkoutEntryDto(
+                        moveName = e.moveName,
+                        moveIdx = e.moveIdx,
+                        setNo = e.setNo,
+                        reps = e.reps,
+                        weight = e.weight,
+                        performedAt = e.performedAtMillis,
+                        side = e.side.name,
+                        durationSeconds = e.durationSeconds
+                    )
+                }
+            )
+        }
+        val hiitWorkouts = workoutRepository.getHiitWorkoutHistory().map { w ->
+            SyncHiitWorkoutDto(
+                startedAt = w.startedAtMillis,
+                endedAt = w.endedAtMillis,
+                durationSeconds = w.durationSeconds,
+                warmupSeconds = w.warmupSeconds,
+                cooldownSeconds = w.cooldownSeconds,
+                roundCount = w.roundCount,
+                totalActivitySeconds = w.totalActivitySeconds,
+                totalRestSeconds = w.totalRestSeconds,
+                templateName = w.templateName,
+                updatedAt = w.updatedAtMillis,
+                phases = workoutRepository.getHiitWorkoutPhasesDetailed(w.id).map { p ->
+                    SyncHiitPhaseDto(
+                        phaseIndex = p.phaseIndex,
+                        phaseType = p.phaseType.name,
+                        roundIndex = p.roundIndex,
+                        moveName = p.moveName,
+                        durationSeconds = p.durationSeconds
+                    )
+                }
+            )
+        }
+        val tombstones = mutableListOf<SyncTombstoneDto>()
+        requireNotNull(dbHelper).readableDatabase.rawQuery(
+            "SELECT entity, key, deleted_at FROM sync_tombstones ORDER BY entity, key",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                tombstones += SyncTombstoneDto(
+                    entity = cursor.getString(0),
+                    key = cursor.getString(1),
+                    deletedAt = cursor.getLong(2)
+                )
+            }
+        }
+        val regime = requireNotNull(regimeRepository)
+        return SyncDataset(
+            moves = moves,
+            workoutTemplates = workoutTemplates,
+            hiitTemplates = hiitTemplates,
+            workouts = workouts,
+            hiitWorkouts = hiitWorkouts,
+            regimeTemplates = regime.exportRegimeTemplates(),
+            activeRegime = regime.exportActiveRegime(
+                workoutStartedAtResolver = workoutRepository::getWorkoutStartedAt,
+                hiitWorkoutStartedAtResolver = workoutRepository::getHiitWorkoutStartedAt
+            ),
+            tombstones = tombstones
+        )
+    }
+
+    /**
+     * LWW merge of the server dataset into the local DB. Each item applies in its
+     * own repository transaction — deliberately NOT one outer transaction, because a
+     * single bad item must not roll back the rest, and the merge is idempotent (the
+     * next sync re-applies anything missed).
+     */
+    private fun applySyncDataset(remote: SyncDataset): RestImportStats {
+        val db = requireNotNull(dbHelper).writableDatabase
+        val regime = requireNotNull(regimeRepository)
+        var importedMoves = 0
+        var importedWorkouts = 0
+        var importedHiitWorkouts = 0
+        var importedTemplates = 0
+        var importedHiitTemplates = 0
+
+        // 1. Tombstones: merge, then apply (delete strictly-older local rows).
+        remote.tombstones.forEach { t ->
+            SyncMeta.mergeTombstone(db, t.entity, t.key, t.deletedAt)
+            applyRemoteTombstone(db, t)
+        }
+
+        // 2. Moves: LWW update existing, insert missing (unless tombstoned newer).
+        remote.moves.forEach { m ->
+            val name = m.name.trim()
+            if (name.isEmpty()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.MOVE, SyncMeta.nameKey(name), m.updatedAt)) return@forEach
+            if (moveRepository.getMoveIdByName(name) != null) {
+                if (moveRepository.applyRemoteMove(
+                        name, m.movementHeight, m.movementGroup, m.weightNote,
+                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt
+                    )
+                ) {
+                    importedMoves++
+                }
+            } else if (
+                moveRepository.addMoveIfNotExists(
+                    name = name,
+                    movementHeight = m.movementHeight,
+                    movementGroup = m.movementGroup,
+                    weightNote = m.weightNote,
+                    isEnabled = m.isEnabled,
+                    laterality = m.laterality,
+                    trackingMode = m.trackingMode.ifEmpty { "WEIGHT" },
+                    updatedAtMillis = m.updatedAt
+                ) != null
+            ) {
+                importedMoves++
+            }
+        }
+
+        val moveIdByName: MutableMap<String, Long> = moveRepository.getMoves(includeDisabled = true)
+            .associate { normalizeMoveKey(it.name) to it.id }
+            .toMutableMap()
+
+        fun ensureMove(moveName: String?): Long? {
+            val trimmed = moveName?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            moveIdByName[normalizeMoveKey(trimmed)]?.let { return it }
+            val newId = moveRepository.addMoveIfNotExists(trimmed) ?: moveRepository.getMoveIdByName(trimmed)
+            if (newId != null) {
+                moveIdByName[normalizeMoveKey(trimmed)] = newId
+                importedMoves++
+            }
+            return newId
+        }
+
+        // 3. Workout templates.
+        remote.workoutTemplates.forEach { t ->
+            val name = t.name.trim()
+            if (name.isEmpty()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.WORKOUT_TEMPLATE, SyncMeta.nameKey(name), t.updatedAt)) return@forEach
+            t.entries.forEach { ensureMove(it.moveName) }
+            val entries = t.entries.map { e ->
+                RemoteTemplateEntry(
+                    moveName = e.moveName.trim(), moveIdx = e.moveIdx, setNo = e.setNo,
+                    reps = e.reps, weight = e.weight, durationSeconds = e.durationSeconds
+                )
+            }
+            val applied = if (workoutRepository.templateExistsByName(name)) {
+                workoutRepository.replaceWorkoutTemplateFromRemote(name, t.createdAt, entries, moveIdByName, t.updatedAt)
+            } else {
+                workoutRepository.insertWorkoutTemplateFromRemote(name, t.createdAt, entries, moveIdByName, t.updatedAt)
+            }
+            if (applied) importedTemplates++
+        }
+
+        // 4. HIIT templates.
+        remote.hiitTemplates.forEach { t ->
+            val name = t.name.trim()
+            if (name.isEmpty()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.HIIT_TEMPLATE, SyncMeta.nameKey(name), t.updatedAt)) return@forEach
+            t.rounds.forEach { ensureMove(it.moveName) }
+            val rounds = t.rounds.map { r ->
+                RemoteHiitRound(
+                    roundIndex = r.roundIndex, moveName = r.moveName.trim(),
+                    activitySeconds = r.activitySeconds, restSeconds = r.restSeconds
+                )
+            }
+            val applied = if (workoutRepository.hiitTemplateExistsByName(name)) {
+                workoutRepository.replaceHiitTemplateFromRemote(
+                    name, t.warmupSeconds, t.cooldownSeconds, t.createdAt, rounds, moveIdByName, t.updatedAt
+                )
+            } else {
+                workoutRepository.insertHiitTemplateFromRemote(
+                    name, t.warmupSeconds, t.cooldownSeconds, t.createdAt, rounds, moveIdByName, t.updatedAt
+                ) != null
+            }
+            if (applied) importedHiitTemplates++
+        }
+
+        // 5. Workouts.
+        remote.workouts.forEach { w ->
+            if (w.startedAt == 0L) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.WORKOUT, SyncMeta.startedAtKey(w.startedAt), w.updatedAt)) return@forEach
+            w.entries.forEach { ensureMove(it.moveName) }
+            val entries = w.entries.map { e ->
+                RemoteWorkoutEntry(
+                    moveName = e.moveName.trim(), moveIdx = e.moveIdx, setNo = e.setNo,
+                    reps = e.reps, weight = e.weight, performedAt = e.performedAt,
+                    side = e.side, durationSeconds = e.durationSeconds
+                )
+            }
+            val applied = if (workoutRepository.workoutExistsByStartedAt(w.startedAt)) {
+                workoutRepository.replaceWorkoutFromRemote(
+                    w.startedAt, w.endedAt, w.durationSeconds, entries, moveIdByName, w.updatedAt
+                )
+            } else {
+                workoutRepository.insertWorkoutFromRemote(
+                    w.startedAt, w.endedAt, w.durationSeconds, entries, moveIdByName, w.updatedAt
+                )
+            }
+            if (applied) importedWorkouts++
+        }
+
+        // 6. HIIT workouts.
+        remote.hiitWorkouts.forEach { w ->
+            if (w.startedAt == 0L) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.HIIT_WORKOUT, SyncMeta.startedAtKey(w.startedAt), w.updatedAt)) return@forEach
+            val templateId = workoutRepository.findOrCreateHiitTemplateByName(w.templateName.trim()) ?: return@forEach
+            w.phases.forEach { ensureMove(it.moveName) }
+            val phases = w.phases.map { p ->
+                RemoteHiitPhase(
+                    phaseIndex = p.phaseIndex, phaseType = p.phaseType,
+                    roundIndex = p.roundIndex, moveName = p.moveName?.trim(),
+                    durationSeconds = p.durationSeconds
+                )
+            }
+            val applied = if (workoutRepository.hiitWorkoutExistsByStartedAt(w.startedAt)) {
+                workoutRepository.replaceHiitWorkoutFromRemote(
+                    w.startedAt, w.endedAt, w.durationSeconds, w.warmupSeconds, w.cooldownSeconds,
+                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, templateId, phases,
+                    moveIdByName, w.updatedAt
+                )
+            } else {
+                workoutRepository.insertHiitWorkoutFromRemote(
+                    w.startedAt, w.endedAt, w.durationSeconds, w.warmupSeconds, w.cooldownSeconds,
+                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, templateId, phases,
+                    moveIdByName, w.updatedAt
+                )
+            }
+            if (applied) importedHiitWorkouts++
+        }
+
+        // 7. Regime documents (after templates and workouts, so references resolve).
+        val templateIdResolver: (RegimeSlotKind, String) -> Long? = { kind, name ->
+            when (kind) {
+                RegimeSlotKind.HIIT -> workoutRepository.getHiitTemplates()
+                    .firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.id
+                else -> workoutRepository.getTemplates()
+                    .firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.id
+            }
+        }
+        remote.regimeTemplates.forEach { t ->
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.REGIME_TEMPLATE, SyncMeta.nameKey(t.name), t.updatedAt)) return@forEach
+            regime.applyRemoteRegimeTemplate(t, templateIdResolver)
+        }
+        remote.activeRegime?.let { activeDto ->
+            if (!SyncMeta.isTombstonedAfter(db, SyncMeta.ACTIVE_REGIME, SyncMeta.ACTIVE_REGIME_KEY, activeDto.updatedAt)) {
+                regime.applyRemoteActiveRegime(
+                    dto = activeDto,
+                    templateIdResolver = templateIdResolver,
+                    workoutIdByStartedAt = workoutRepository::findWorkoutIdByStartedAt,
+                    hiitWorkoutIdByStartedAt = workoutRepository::findHiitWorkoutIdByStartedAt
+                )
+            }
+        }
+
+        return RestImportStats(
+            importedMoves = importedMoves,
+            importedWorkouts = importedWorkouts,
+            importedHiitWorkouts = importedHiitWorkouts,
+            importedTemplates = importedTemplates,
+            importedHiitTemplates = importedHiitTemplates
+        )
+    }
+
+    /** Deletes the strictly-older local row a remote tombstone points at. */
+    private fun applyRemoteTombstone(db: android.database.sqlite.SQLiteDatabase, t: SyncTombstoneDto) {
+        try {
+            when (t.entity) {
+                SyncMeta.MOVE ->
+                    // ON DELETE RESTRICT throws when the move is still referenced by
+                    // history — keep it in that case (the tombstone stays merged).
+                    db.execSQL(
+                        "DELETE FROM moves WHERE name = ? COLLATE NOCASE AND updated_at < ?",
+                        arrayOf<Any>(t.key, t.deletedAt)
+                    )
+                SyncMeta.WORKOUT_TEMPLATE ->
+                    db.execSQL(
+                        "DELETE FROM workout_templates WHERE name = ? COLLATE NOCASE AND updated_at < ?",
+                        arrayOf<Any>(t.key, t.deletedAt)
+                    )
+                SyncMeta.HIIT_TEMPLATE ->
+                    db.execSQL(
+                        "DELETE FROM hiit_templates WHERE name = ? COLLATE NOCASE AND updated_at < ?",
+                        arrayOf<Any>(t.key, t.deletedAt)
+                    )
+                SyncMeta.WORKOUT ->
+                    t.key.toLongOrNull()?.let { startedAt ->
+                        db.execSQL(
+                            "DELETE FROM workouts WHERE started_at = ? AND updated_at < ? AND ended_at IS NOT NULL",
+                            arrayOf<Any>(startedAt, t.deletedAt)
+                        )
+                    }
+                SyncMeta.HIIT_WORKOUT ->
+                    t.key.toLongOrNull()?.let { startedAt ->
+                        db.execSQL(
+                            "DELETE FROM hiit_workouts WHERE started_at = ? AND updated_at < ? AND ended_at IS NOT NULL",
+                            arrayOf<Any>(startedAt, t.deletedAt)
+                        )
+                    }
+                SyncMeta.REGIME_TEMPLATE ->
+                    regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.REGIME_TEMPLATE, t.deletedAt, t.key)
+                SyncMeta.ACTIVE_REGIME ->
+                    regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.ACTIVE_REGIME, t.deletedAt, t.key)
+            }
+        } catch (_: Exception) {
+            // Constraint-restricted deletes (referenced moves/templates) stay in place.
+        }
     }
 
     // ── HTTP helpers ───────────────────────────────────────────────────────────
