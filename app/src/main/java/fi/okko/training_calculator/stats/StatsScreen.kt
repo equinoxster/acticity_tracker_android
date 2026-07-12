@@ -987,6 +987,20 @@ private fun RunTabContent(
                     }
                 }
             }
+            if (uiState.runRecords.isNotEmpty()) {
+                item {
+                    SectionCard(title = "Best times") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            uiState.runRecords.forEach { r ->
+                                StatRow(
+                                    "${r.distanceKm} km",
+                                    "${formatDuration(r.seconds.toLong())} · ${formatRunDate(r.runStartedAtMillis)}"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 SectionCard(title = "Records & milestones") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

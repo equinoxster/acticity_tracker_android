@@ -16,6 +16,7 @@ object SyncMeta {
     const val BLOOD_PRESSURE = "blood_pressure"
     const val BODY_GIRTH = "body_girth"
     const val RUN_WORKOUT = "run_workout"
+    const val RUN_RECORD = "run_record"
 
     fun nameKey(name: String): String = name.trim().lowercase()
     fun startedAtKey(startedAtMillis: Long): String = startedAtMillis.toString()

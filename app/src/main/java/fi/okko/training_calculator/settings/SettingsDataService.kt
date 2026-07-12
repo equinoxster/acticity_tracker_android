@@ -78,6 +78,7 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
             "moves",
             "run_points",
             "run_workouts",
+            "run_records",
             "body_weights",
             "blood_pressures",
             "body_girths",

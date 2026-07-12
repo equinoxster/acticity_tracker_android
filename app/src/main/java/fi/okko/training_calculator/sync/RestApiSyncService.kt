@@ -436,6 +436,12 @@ class RestApiSyncService(
         val bodyGirths = requireNotNull(bodyGirthRepository).list().map { g ->
             SyncBodyGirthDto(date = g.dateKey, kind = g.kind, mm = g.mm, updatedAt = g.updatedAtMillis)
         }
+        val runRecords = requireNotNull(runRepository).getRunRecords().map { r ->
+            SyncRunRecordDto(
+                distanceKm = r.distanceKm, seconds = r.seconds,
+                runStartedAt = r.runStartedAtMillis, updatedAt = r.updatedAtMillis
+            )
+        }
         val regime = requireNotNull(regimeRepository)
         return SyncDataset(
             moves = moves,
@@ -453,6 +459,7 @@ class RestApiSyncService(
             profile = profile,
             bloodPressures = bloodPressures,
             bodyGirths = bodyGirths,
+            runRecords = runRecords,
             tombstones = tombstones
         )
     }
@@ -527,6 +534,13 @@ class RestApiSyncService(
             if (requireNotNull(bodyGirthRepository).applyRemote(g.date, g.kind, g.mm, g.updatedAt)) {
                 importedBodyGirths++
             }
+        }
+
+        // Run records: LWW by distance.
+        remote.runRecords.forEach { r ->
+            if (r.distanceKm <= 0) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.RUN_RECORD, r.distanceKm.toString(), r.updatedAt)) return@forEach
+            requireNotNull(runRepository).applyRemoteRecord(r.distanceKm, r.seconds, r.runStartedAt, r.updatedAt)
         }
 
         // Profile: single value, LWW (no tombstone — null height means cleared).
@@ -810,6 +824,13 @@ class RestApiSyncService(
                         "DELETE FROM body_weights WHERE date_key = ? AND updated_at < ?",
                         arrayOf<Any>(t.key, t.deletedAt)
                     )
+                SyncMeta.RUN_RECORD ->
+                    t.key.toIntOrNull()?.let { distance ->
+                        db.execSQL(
+                            "DELETE FROM run_records WHERE distance_km = ? AND updated_at < ?",
+                            arrayOf<Any>(distance, t.deletedAt)
+                        )
+                    }
                 SyncMeta.BODY_GIRTH -> {
                     val parts = t.key.split("|", limit = 2)
                     if (parts.size == 2) {

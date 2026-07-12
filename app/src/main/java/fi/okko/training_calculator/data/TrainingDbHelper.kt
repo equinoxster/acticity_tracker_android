@@ -22,6 +22,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createBodyMeasurementTables(db)
         createBodyGirthTable(db)
         db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
+        createRunRecordTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -76,6 +77,22 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             backfillMoveUuids(db)
             db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
         }
+        if (oldVersion < 18) {
+            createRunRecordTable(db)
+        }
+    }
+
+    private fun createRunRecordTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE run_records (
+                distance_km INTEGER PRIMARY KEY,
+                seconds INTEGER NOT NULL,
+                run_started_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     /** Deterministic per-name uuids so every device converges without coordination. */
@@ -458,7 +475,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 17
+        private const val DB_VERSION = 18
     }
 }
 

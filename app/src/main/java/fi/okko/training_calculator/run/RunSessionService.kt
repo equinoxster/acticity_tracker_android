@@ -292,6 +292,8 @@ class RunSessionService : Service() {
                 splitsJson = splitsJson,
                 simplifiedPoints = t.simplified(5.0)
             )
+            // Best-time check happens at finish (running only; no-op for walks/treadmill).
+            runRepository.updateRecordsAfterRun(runId)
             try {
                 restApiSyncService.syncAll()
             } catch (_: Exception) {

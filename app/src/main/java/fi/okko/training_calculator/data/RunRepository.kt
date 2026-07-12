@@ -175,6 +175,113 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         return runIds.map { loadPoints(it) }.filter { it.size >= 2 }
     }
 
+    // ── best-time records (spec: run-records) ──────────────────────────────
+
+    fun getRunRecords(): List<RunRecordEntry> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<RunRecordEntry>()
+        db.rawQuery(
+            "SELECT distance_km, seconds, run_started_at, updated_at FROM run_records ORDER BY distance_km",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += RunRecordEntry(cursor.getInt(0), cursor.getInt(1), cursor.getLong(2), cursor.getLong(3))
+            }
+        }
+        return result
+    }
+
+    /** Post-finish record check; returns the distances this run now owns. Running only. */
+    fun updateRecordsAfterRun(runId: Long): List<Int> {
+        val run = getRunSummary(runId) ?: return emptyList()
+        if (run.activityType != "running" || run.endedAtMillis == null) return emptyList()
+        val splits = RunRecords.parseSplitSeconds(run.splitsJson)
+        if (splits.isEmpty()) return emptyList()
+        val current = getRunRecords().associateBy { it.distanceKm }
+        val improved = mutableListOf<Int>()
+        RunRecords.DISTANCES_KM.forEach { k ->
+            val candidate = RunRecords.bestWindowSeconds(splits, k) ?: return@forEach
+            val existing = current[k]
+            if (existing == null || candidate < existing.seconds) {
+                writeRecord(k, candidate, run.startedAtMillis)
+                improved += k
+            }
+        }
+        return improved
+    }
+
+    /** Recomputes every record from scratch when none exist yet (first launch after upgrade). */
+    fun ensureRecordsBackfilled() {
+        if (getRunRecords().isNotEmpty()) return
+        recomputeRecords(RunRecords.DISTANCES_KM)
+    }
+
+    /** Recomputes [distances] from all finished running workouts; deletes + tombstones empties. */
+    fun recomputeRecords(distances: List<Int>) {
+        if (distances.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        data class Candidate(val seconds: Int, val startedAt: Long)
+        val best = mutableMapOf<Int, Candidate>()
+        db.rawQuery(
+            "SELECT started_at, splits_json FROM run_workouts WHERE ended_at IS NOT NULL AND activity_type = 'running'",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val startedAt = cursor.getLong(0)
+                val splits = RunRecords.parseSplitSeconds(cursor.getString(1))
+                distances.forEach { k ->
+                    RunRecords.bestWindowSeconds(splits, k)?.let { seconds ->
+                        val cur = best[k]
+                        if (cur == null || seconds < cur.seconds) best[k] = Candidate(seconds, startedAt)
+                    }
+                }
+            }
+        }
+        distances.forEach { k ->
+            val candidate = best[k]
+            if (candidate != null) {
+                writeRecord(k, candidate.seconds, candidate.startedAt)
+            } else {
+                val deleted = db.delete("run_records", "distance_km = ?", arrayOf(k.toString()))
+                if (deleted > 0) {
+                    SyncMeta.recordTombstone(db, SyncMeta.RUN_RECORD, k.toString())
+                }
+            }
+        }
+    }
+
+    /** LWW merge of a remote record. */
+    fun applyRemoteRecord(distanceKm: Int, seconds: Int, runStartedAt: Long, updatedAtMillis: Long): Boolean {
+        if (distanceKm <= 0 || seconds <= 0) return false
+        val db = dbHelper.writableDatabase
+        val localUpdatedAt = db.rawQuery(
+            "SELECT updated_at FROM run_records WHERE distance_km = ?",
+            arrayOf(distanceKm.toString())
+        ).use { if (it.moveToFirst()) it.getLong(0) else null }
+        if (localUpdatedAt != null && updatedAtMillis <= localUpdatedAt) return false
+        db.execSQL(
+            """
+            INSERT INTO run_records (distance_km, seconds, run_started_at, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(distance_km) DO UPDATE SET seconds = excluded.seconds,
+                run_started_at = excluded.run_started_at, updated_at = excluded.updated_at
+            """.trimIndent(),
+            arrayOf<Any>(distanceKm, seconds, runStartedAt, updatedAtMillis)
+        )
+        return true
+    }
+
+    private fun writeRecord(distanceKm: Int, seconds: Int, runStartedAt: Long) {
+        val db = dbHelper.writableDatabase
+        db.execSQL(
+            """
+            INSERT INTO run_records (distance_km, seconds, run_started_at, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(distance_km) DO UPDATE SET seconds = excluded.seconds,
+                run_started_at = excluded.run_started_at, updated_at = excluded.updated_at
+            """.trimIndent(),
+            arrayOf<Any>(distanceKm, seconds, runStartedAt, System.currentTimeMillis())
+        )
+    }
+
     fun getRunHistory(fromMillis: Long, toMillis: Long): List<RunSummary> {
         return querySummaries(
             "ended_at IS NOT NULL AND started_at >= ? AND started_at < ? ORDER BY started_at DESC",
@@ -197,15 +304,22 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
     /** Deletes a finished run and records a tombstone keyed by started_at. */
     fun deleteRun(runId: Long) {
         val db = dbHelper.writableDatabase
+        var deletedStartedAt: Long? = null
         db.transaction {
             val startedAt = rawQuery(
                 "SELECT started_at FROM run_workouts WHERE id = ? AND ended_at IS NOT NULL",
                 arrayOf(runId.toString())
             ).use { if (it.moveToFirst()) it.getLong(0) else null }
             if (startedAt != null) {
+                deletedStartedAt = startedAt
                 delete("run_workouts", "id = ?", arrayOf(runId.toString()))
                 SyncMeta.recordTombstone(this, SyncMeta.RUN_WORKOUT, SyncMeta.startedAtKey(startedAt))
             }
+        }
+        // A record owned by the deleted run must be recomputed from what remains.
+        deletedStartedAt?.let { startedAt ->
+            val affected = getRunRecords().filter { it.runStartedAtMillis == startedAt }.map { it.distanceKm }
+            recomputeRecords(affected)
         }
     }
 

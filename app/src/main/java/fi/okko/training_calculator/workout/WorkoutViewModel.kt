@@ -136,7 +136,11 @@ data class WorkoutUiState(
         get() = activeWorkoutId != null || activeHiitWorkoutId != null || isRunActive
 }
 
-data class CompletedRunUi(val summary: RunSummary, val points: List<TrackPoint>)
+data class CompletedRunUi(
+    val summary: RunSummary,
+    val points: List<TrackPoint>,
+    val newRecords: List<fi.okko.training_calculator.data.RunRecordEntry> = emptyList()
+)
 
 data class TemplateDraftEntry(
     val rowId: Long,
@@ -481,7 +485,13 @@ class WorkoutViewModel(
                 viewModelScope.launch {
                     val loaded = withContext(Dispatchers.IO) {
                         val summary = repo.getRunSummary(runId)
-                        if (summary != null) CompletedRunUi(summary, repo.loadPoints(runId)) else null
+                        if (summary != null) {
+                            val owned = repo.getRunRecords()
+                                .filter { it.runStartedAtMillis == summary.startedAtMillis }
+                            CompletedRunUi(summary, repo.loadPoints(runId), owned)
+                        } else {
+                            null
+                        }
                     }
                     uiState = uiState.copy(lastCompletedRun = loaded)
                     refreshRunTags()

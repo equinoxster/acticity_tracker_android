@@ -184,6 +184,13 @@ data class SyncBloodPressureDto(
     val updatedAt: Long
 )
 
+data class SyncRunRecordDto(
+    val distanceKm: Int,
+    val seconds: Int,
+    val runStartedAt: Long,
+    val updatedAt: Long
+)
+
 data class SyncBodyGirthDto(
     val date: String,
     val kind: String,
@@ -204,6 +211,7 @@ data class SyncDataset(
     val profile: SyncProfileDto?,
     val bloodPressures: List<SyncBloodPressureDto>,
     val bodyGirths: List<SyncBodyGirthDto>,
+    val runRecords: List<SyncRunRecordDto>,
     val tombstones: List<SyncTombstoneDto>
 )
 
@@ -431,6 +439,16 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                 put("kind", g.kind)
                 put("mm", g.mm)
                 put("updated_at", g.updatedAt)
+            })
+        }
+    })
+    put("run_records", JSONArray().also { arr ->
+        runRecords.forEach { r ->
+            arr.put(JSONObject().apply {
+                put("distance_km", r.distanceKm)
+                put("seconds", r.seconds)
+                put("run_started_at", r.runStartedAt)
+                put("updated_at", r.updatedAt)
             })
         }
     })
@@ -663,6 +681,15 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         )
     }
 
+    val runRecords = json.optJSONArray("run_records").mapObjects { r ->
+        SyncRunRecordDto(
+            distanceKm = r.optInt("distance_km", 0),
+            seconds = r.optInt("seconds", 0),
+            runStartedAt = r.optLong("run_started_at", 0),
+            updatedAt = r.optLong("updated_at", 0)
+        )
+    }
+
     return SyncDataset(
         moves = moves,
         workoutTemplates = workoutTemplates,
@@ -676,6 +703,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         profile = profile,
         bloodPressures = bloodPressures,
         bodyGirths = bodyGirths,
+        runRecords = runRecords,
         tombstones = tombstones
     )
 }

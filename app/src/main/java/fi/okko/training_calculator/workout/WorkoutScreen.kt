@@ -1049,6 +1049,13 @@ private fun RunSummaryCard(
                         .height(250.dp)
                 )
             }
+            completed.newRecords.forEach { record ->
+                Text(
+                    "New record — ${record.distanceKm} km in ${formatRunElapsed(record.seconds.toLong())}!",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             if (isTreadmill) {
                 Text(
                     "Distance: " + if (summary.distanceM > 0) {

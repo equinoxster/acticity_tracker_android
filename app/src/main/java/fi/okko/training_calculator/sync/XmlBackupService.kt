@@ -198,6 +198,12 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 converted.put("lon", values.getAsString("lon")?.toDoubleOrNull() ?: 0.0)
                 converted.put("t", values.getAsString("t")?.toLongOrNull() ?: 0L)
             }
+            "run_records" -> {
+                converted.put("distance_km", values.getAsString("distance_km")?.toIntOrNull() ?: 0)
+                converted.put("seconds", values.getAsString("seconds")?.toIntOrNull() ?: 0)
+                converted.put("run_started_at", values.getAsString("run_started_at")?.toLongOrNull() ?: 0L)
+                // updated_at deliberately omitted, same as body_weights.
+            }
             "body_weights" -> {
                 converted.put("date_key", values.getAsString("date_key") ?: "")
                 converted.put("grams", values.getAsString("grams")?.toLongOrNull() ?: 0L)
@@ -409,7 +415,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "blood_pressures",
             "body_girths",
             "run_workouts",
-            "run_points"
+            "run_points",
+            "run_records"
         )
 
         // Regime tables first: they reference workouts/templates (soft refs) and each other.
@@ -429,6 +436,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "hiit_template_rounds",
             "hiit_templates",
             "moves",
+            "run_records",
             "run_points",
             "run_workouts",
             "body_weights",
@@ -458,7 +466,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "blood_pressures",
             "body_girths",
             "run_workouts",
-            "run_points"
+            "run_points",
+            "run_records"
         )
     }
 }

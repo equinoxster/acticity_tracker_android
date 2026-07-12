@@ -75,6 +75,7 @@ data class StatsUiState(
     val hiitWeeklyMinutes: List<Pair<String, Long>> = emptyList(),
     val longestHiitSeconds: Long? = null,
     val runInsights: RunInsights? = null,
+    val runRecords: List<fi.okko.training_calculator.data.RunRecordEntry> = emptyList(),
     val routeHeatmap: List<List<TrackPoint>> = emptyList(),
     val showRouteHeatmap: Boolean = false
 )
@@ -125,6 +126,7 @@ class StatsViewModel(
                 }
                 val startDurations = repository.getWorkoutStartDurations(DateRange.ALL_TIME)
                 val hiitAll = repository.getHiitWorkoutHistory()
+                runRepository.ensureRecordsBackfilled()
                 val runsAll = runRepository.getRunHistory(0, Long.MAX_VALUE)
                 val prEventsAll = StatsAggregator.recentPRs(rowsAll, limit = 1000)
                 val yearStart = java.util.Calendar.getInstance().apply {
@@ -169,7 +171,8 @@ class StatsViewModel(
                         .map { (w, list) -> w to list.sumOf { it.durationSeconds } / 60 }
                         .sortedBy { it.first },
                     longestHiitSeconds = hiitAll.maxOfOrNull { it.durationSeconds },
-                    runInsights = StatsInsights.runInsights(runsAll, activity = null, nowMillis = now)
+                    runInsights = StatsInsights.runInsights(runsAll, activity = null, nowMillis = now),
+                    runRecords = runRepository.getRunRecords()
                 )
             }
             val routeTag = uiState.selectedRouteTag
@@ -229,6 +232,7 @@ class StatsViewModel(
                 hiitWeeklyMinutes = insights.hiitWeeklyMinutes,
                 longestHiitSeconds = insights.longestHiitSeconds,
                 runInsights = insights.runInsights,
+                runRecords = insights.runRecords,
                 isLoading = false
             )
         }
@@ -372,5 +376,6 @@ private class StatsInsightsBundle(
     val activityWeeks: List<ActivityWeek>,
     val hiitWeeklyMinutes: List<Pair<String, Long>>,
     val longestHiitSeconds: Long?,
-    val runInsights: RunInsights
+    val runInsights: RunInsights,
+    val runRecords: List<fi.okko.training_calculator.data.RunRecordEntry>
 )
