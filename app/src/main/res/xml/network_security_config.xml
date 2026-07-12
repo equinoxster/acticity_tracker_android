@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sync server uses a locally-managed CA (mkcert) that is installed on the
+     device as a *user* certificate, so user-store trust is enabled deliberately
+     for all builds of this personal app. Cleartext stays disabled. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
