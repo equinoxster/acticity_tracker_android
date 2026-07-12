@@ -216,7 +216,10 @@ class HiitSessionService : Service() {
                 durationSeconds = phase.durationSeconds
             )
         }
-        val endedAt = System.currentTimeMillis()
+        // A session can outlive its plan (doze catch-up, process-death recovery, or a
+        // forgotten finish): the recorded end never exceeds warmup + rounds + cooldown.
+        val plannedEndMillis = e.startedAtMillis + e.totalPlannedSeconds * 1000L
+        val endedAt = minOf(System.currentTimeMillis(), plannedEndMillis)
         withContext(Dispatchers.IO) {
             workoutRepository.completeHiitWorkout(
                 workoutId = e.workoutId,
