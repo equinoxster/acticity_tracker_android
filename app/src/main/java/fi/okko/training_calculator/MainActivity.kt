@@ -1,9 +1,13 @@
 package fi.okko.training_calculator
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -40,6 +44,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import fi.okko.training_calculator.data.RegimeSlotKind
+import fi.okko.training_calculator.hiit.HiitSessionHolder
 import fi.okko.training_calculator.history.HistoryScreen
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
@@ -61,6 +66,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The HIIT foreground service posts the phase/countdown notification; ask up
+        // front so the grant exists before the first session.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                .launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             Training_calculatorTheme {
                 TrainingTrackerApp()
@@ -75,6 +88,7 @@ private fun TrainingTrackerApp() {
     val app = context.applicationContext as TrainingApp
     val factory = remember(app) {
         AppViewModelFactory(
+            appContext = app,
             moveRepository = app.moveRepository,
             workoutRepository = app.workoutRepository,
             regimeRepository = app.regimeRepository,
@@ -115,6 +129,13 @@ private fun TrainingTrackerApp() {
                 regimeViewModel.onHiitWorkoutCompleted(it, System.currentTimeMillis())
             }
         }
+    }
+
+    // Mirror the service-owned HIIT session into the WorkoutViewModel. Lives here, not
+    // in WorkoutScreen: a session finishing while another tab is open must still bump
+    // completedHiitWorkoutVersion.
+    LaunchedEffect(HiitSessionHolder.state) {
+        workoutViewModel.onHiitSessionStateChanged(HiitSessionHolder.state)
     }
 
     // When the regime launches today's workout, start it in the WorkoutViewModel and jump to

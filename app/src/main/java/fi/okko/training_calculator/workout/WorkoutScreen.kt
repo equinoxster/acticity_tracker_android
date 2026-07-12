@@ -1,10 +1,5 @@
 package fi.okko.training_calculator.workout
 
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
 import kotlin.math.floor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,15 +38,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -83,26 +75,6 @@ fun WorkoutScreen(
     onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80) }
-    DisposableEffect(Unit) {
-        onDispose { toneGenerator.release() }
-    }
-    LaunchedEffect(uiState.hiitCueTickVersion, uiState.activeHiitWorkoutId) {
-        if (uiState.activeHiitWorkoutId != null && uiState.hiitPhaseRemainingSeconds in 1..3) {
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
-            val vibrator = context.getSystemService(Vibrator::class.java)
-            if (vibrator != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(80)
-                }
-            }
-        }
-    }
-
     val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null
 
     val activeMode = when {
