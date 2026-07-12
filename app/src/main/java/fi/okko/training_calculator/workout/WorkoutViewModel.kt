@@ -1,6 +1,6 @@
 package fi.okko.training_calculator.workout
 
-import android.os.SystemClock
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +24,10 @@ import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
+import fi.okko.training_calculator.hiit.HiitSessionHolder
+import fi.okko.training_calculator.hiit.HiitSessionService
+import fi.okko.training_calculator.hiit.HiitSessionState
+import fi.okko.training_calculator.hiit.HiitSessionStatus
 import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.ui.common.parseDecimalInput
 import kotlin.math.roundToInt
@@ -81,7 +85,6 @@ data class WorkoutUiState(
     val hiitCurrentRoundIndex: Int? = null,
     val hiitPhaseRemainingSeconds: Int = 0,
     val hiitTotalRemainingSeconds: Int = 0,
-    val hiitCueTickVersion: Int = 0,
     val hiitSessionMessage: String? = null,
     val completedHiitWorkoutVersion: Int = 0,
     val lastCompletedHiitWorkoutId: Long? = null,
@@ -144,7 +147,8 @@ data class PendingHiitTemplateOverwrite(
 class WorkoutViewModel(
     private val moveRepository: MoveRepository,
     private val workoutRepository: WorkoutRepository,
-    private val restApiSyncService: RestApiSyncService? = null
+    private val restApiSyncService: RestApiSyncService? = null,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf(WorkoutUiState())
@@ -152,8 +156,6 @@ class WorkoutViewModel(
 
     private var timerJob: Job? = null
     private var draftRowCounter: Long = 0L
-    private var hiitPhasePlans: List<HiitPhasePlan> = emptyList()
-    private var hiitPhaseIndex: Int = 0
 
     init {
         recoverOpenWorkout()
@@ -184,14 +186,6 @@ class WorkoutViewModel(
             }
         }
     }
-
-    data class HiitPhasePlan(
-        val phaseType: HiitPhaseType,
-        val roundIndex: Int?,
-        val moveId: Long?,
-        val moveName: String?,
-        val durationSeconds: Int
-    )
 
     fun refreshMoves() {
         viewModelScope.launch {
@@ -241,6 +235,58 @@ class WorkoutViewModel(
                 workoutRepository.getWorkoutEntries(workoutId)
             }
             uiState = uiState.copy(entries = entries)
+        }
+    }
+
+    /**
+     * Mirror of HiitSessionHolder into uiState, driven by a LaunchedEffect in
+     * MainActivity (always composed, unlike WorkoutScreen — a session finishing while
+     * another tab is open must still bump the version counters).
+     */
+    fun onHiitSessionStateChanged(state: HiitSessionState?) {
+        when (state?.status) {
+            null -> {
+                // Stop-silent or acknowledged terminal: drop mirrored session state,
+                // preserving whatever message the initiator set.
+                if (uiState.activeHiitWorkoutId != null) {
+                    uiState = uiState.clearedHiitSession()
+                }
+            }
+            HiitSessionStatus.RUNNING -> {
+                uiState = uiState.copy(
+                    selectedWorkoutMode = WorkoutMode.HIIT,
+                    activeHiitWorkoutId = state.workoutId,
+                    activeHiitTemplateId = state.templateId,
+                    activeHiitWorkoutStartMillis = state.startedAtMillis,
+                    activeHiitTemplateName = state.templateName,
+                    hiitCurrentPhaseType = state.phaseType,
+                    hiitCurrentMoveName = state.moveName,
+                    hiitNextMoveName = state.nextMoveName,
+                    hiitCurrentRoundIndex = state.roundIndex,
+                    hiitPhaseRemainingSeconds = state.phaseRemainingSeconds,
+                    hiitTotalRemainingSeconds = state.totalRemainingSeconds
+                )
+            }
+            HiitSessionStatus.FINISHED -> {
+                HiitSessionHolder.acknowledgeTerminal()
+                uiState = uiState.clearedHiitSession().copy(
+                    hiitSessionMessage = "HIIT workout completed.",
+                    completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
+                    lastCompletedHiitWorkoutId = state.workoutId,
+                    selectedWorkoutMode = WorkoutMode.HIIT
+                )
+                refreshHiitTemplates()
+            }
+            HiitSessionStatus.CANCELLED -> {
+                HiitSessionHolder.acknowledgeTerminal()
+                uiState = uiState.clearedHiitSession().copy(
+                    hiitSessionMessage = "HIIT workout discarded.",
+                    selectedWorkoutMode = WorkoutMode.HIIT,
+                    discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
+                    hasPendingDiscardNotice = true
+                )
+                refreshHiitTemplates()
+            }
         }
     }
 
@@ -985,58 +1031,20 @@ class WorkoutViewModel(
             uiState = uiState.copy(hiitSessionMessage = "Finish the current workout before starting a HIIT workout.")
             return
         }
+        val context = appContext ?: return
 
         viewModelScope.launch {
-            val templateItem = withContext(Dispatchers.IO) {
-                val template = workoutRepository.getHiitTemplates().firstOrNull { it.id == templateId }
-                val rounds = workoutRepository.getHiitTemplateRounds(templateId)
-                template?.let { it to rounds }
-            }
-            val (template, rounds) = templateItem ?: run {
-                uiState = uiState.copy(hiitSessionMessage = "Selected HIIT template has no rounds.")
-                return@launch
+            val rounds = withContext(Dispatchers.IO) {
+                workoutRepository.getHiitTemplateRounds(templateId)
             }
             if (rounds.isEmpty()) {
                 uiState = uiState.copy(hiitSessionMessage = "Selected HIIT template has no rounds.")
                 return@launch
             }
-
-            val workoutId = withContext(Dispatchers.IO) { workoutRepository.startHiitWorkout(templateId) }
-            val startMillis = withContext(Dispatchers.IO) {
-                workoutRepository.getHiitWorkoutStartMillis(workoutId)
-            }
-
-            val plannedPhases = buildHiitPhasePlans(template.warmupSeconds, rounds, template.cooldownSeconds)
-            hiitPhasePlans = plannedPhases
-            hiitPhaseIndex = 0
-
-            uiState = uiState.copy(
-                selectedWorkoutMode = WorkoutMode.HIIT,
-                activeHiitWorkoutId = workoutId,
-                activeHiitTemplateId = templateId,
-                activeHiitWorkoutStartMillis = startMillis,
-                activeHiitTemplateName = template.name,
-                hiitCurrentPhaseType = plannedPhases.firstOrNull()?.phaseType,
-                hiitCurrentMoveName = plannedPhases.firstOrNull()?.moveName,
-                hiitNextMoveName = nextHiitMovePreview(plannedPhases, 0),
-                hiitCurrentRoundIndex = plannedPhases.firstOrNull()?.roundIndex,
-                hiitPhaseRemainingSeconds = plannedPhases.firstOrNull()?.durationSeconds ?: 0,
-                hiitTotalRemainingSeconds = plannedPhases.sumOf { it.durationSeconds },
-                hiitCueTickVersion = 0,
-                hiitSessionMessage = null,
-                activeWorkoutId = null,
-                workoutStartMillis = null,
-                selectedMoveId = null,
-                repsInput = "",
-                weightInput = "",
-                durationInput = "",
-                entries = emptyList(),
-                copiedFromWorkoutId = null,
-                copiedFromTemplateId = null,
-                remainingTemplateEntries = emptyList(),
-                nowMillis = startMillis ?: System.currentTimeMillis()
-            )
-            startTimer()
+            uiState = uiState.copy(selectedWorkoutMode = WorkoutMode.HIIT, hiitSessionMessage = null)
+            // The service owns the session from here: it creates the DB row, ticks the
+            // engine, and publishes state through HiitSessionHolder.
+            HiitSessionService.start(context, templateId)
         }
     }
 
@@ -1194,7 +1202,7 @@ class WorkoutViewModel(
 
     fun endWorkout() {
         if (uiState.activeHiitWorkoutId != null) {
-            endHiitWorkout()
+            appContext?.let { HiitSessionService.finishEarly(it) }
             return
         }
         val workoutId = uiState.activeWorkoutId ?: return
@@ -1218,7 +1226,7 @@ class WorkoutViewModel(
 
     fun discardWorkout() {
         if (uiState.activeHiitWorkoutId != null) {
-            discardHiitWorkout()
+            appContext?.let { HiitSessionService.cancel(it) }
             return
         }
         val workoutId = uiState.activeWorkoutId ?: return
@@ -1258,8 +1266,9 @@ class WorkoutViewModel(
             }
             if (stillOpen) return@launch
             stopTimer()
-            hiitPhasePlans = emptyList()
-            hiitPhaseIndex = 0
+            if (hiitWorkoutId != null) {
+                appContext?.let { HiitSessionService.stopSilent(it) }
+            }
             // uiState in the copy arguments still reads the pre-reset state, preserving
             // whichever message the reset should not clobber.
             uiState = uiState.clearedStandardSession().clearedHiitSession().copy(
@@ -1267,62 +1276,6 @@ class WorkoutViewModel(
                 inlineError = if (workoutId != null) "The active workout was removed by the data reset/import." else uiState.inlineError,
                 hiitSessionMessage = if (hiitWorkoutId != null) "The active HIIT workout was removed by the data reset/import." else uiState.hiitSessionMessage
             )
-        }
-    }
-
-    /** Manual Finish mid-session: record only the phases that actually ran, not the full plan. */
-    private fun endHiitWorkout() {
-        finishHiitWorkout(buildHiitPhaseRecords(elapsedHiitPhasePlans()))
-    }
-
-    private fun finishHiitWorkout(phases: List<WorkoutRepository.HiitWorkoutPhaseRecord>) {
-        val workoutId = uiState.activeHiitWorkoutId ?: return
-        val templateId = uiState.activeHiitTemplateId ?: return
-        val startedAt = uiState.activeHiitWorkoutStartMillis ?: System.currentTimeMillis()
-        val endedAt = System.currentTimeMillis()
-        viewModelScope.launch {
-            stopTimer()
-            withContext(Dispatchers.IO) {
-                workoutRepository.completeHiitWorkout(
-                    workoutId = workoutId,
-                    templateId = templateId,
-                    startedAtMillis = startedAt,
-                    endedAtMillis = endedAt,
-                    phases = phases
-                )
-            }
-            // Upload to REST API in the background
-            launch(Dispatchers.IO) {
-                restApiSyncService?.uploadHiitWorkout(workoutId)
-            }
-            hiitPhasePlans = emptyList()
-            hiitPhaseIndex = 0
-            uiState = uiState.clearedHiitSession().copy(
-                hiitSessionMessage = "HIIT workout completed.",
-                completedHiitWorkoutVersion = uiState.completedHiitWorkoutVersion + 1,
-                lastCompletedHiitWorkoutId = workoutId,
-                selectedWorkoutMode = WorkoutMode.HIIT
-            )
-            refreshHiitTemplates()
-        }
-    }
-
-    private fun discardHiitWorkout() {
-        val workoutId = uiState.activeHiitWorkoutId ?: return
-        viewModelScope.launch {
-            stopTimer()
-            withContext(Dispatchers.IO) {
-                workoutRepository.deleteHiitWorkout(workoutId)
-            }
-            hiitPhasePlans = emptyList()
-            hiitPhaseIndex = 0
-            uiState = uiState.clearedHiitSession().copy(
-                hiitSessionMessage = "HIIT workout discarded.",
-                selectedWorkoutMode = WorkoutMode.HIIT,
-                discardedWorkoutVersion = uiState.discardedWorkoutVersion + 1,
-                hasPendingDiscardNotice = true
-            )
-            refreshHiitTemplates()
         }
     }
 
@@ -1376,75 +1329,11 @@ class WorkoutViewModel(
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
-            // Anchor HIIT ticking to the monotonic clock: every delay(1000) takes a little
-            // over a second (and stops entirely while the process is cached or Doze-throttled),
-            // so counting one second per iteration drifts. Ticking by the whole seconds that
-            // actually elapsed keeps phase timing and recorded durations honest, and catches
-            // up after the process is unfrozen.
-            var hiitTickAnchor = SystemClock.elapsedRealtime()
-            while (uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null) {
+            while (uiState.activeWorkoutId != null) {
                 uiState = uiState.copy(nowMillis = System.currentTimeMillis())
                 delay(1000)
-                if (uiState.activeHiitWorkoutId != null) {
-                    val ticks = HiitTimer.elapsedWholeSeconds(hiitTickAnchor, SystemClock.elapsedRealtime())
-                    hiitTickAnchor += ticks * 1000L
-                    var remainingTicks = ticks
-                    // The synchronous index/plans guard stops a catch-up burst at the end of
-                    // the session; the finalize path clears its state in a coroutine, so
-                    // relying on uiState alone could complete the workout twice.
-                    while (remainingTicks-- > 0 && hiitPhasePlans.isNotEmpty() && hiitPhaseIndex < hiitPhasePlans.size) {
-                        tickHiitSession()
-                    }
-                } else {
-                    hiitTickAnchor = SystemClock.elapsedRealtime()
-                }
             }
         }
-    }
-
-    private fun tickHiitSession() {
-        if (uiState.activeHiitWorkoutId == null || hiitPhasePlans.isEmpty()) return
-        if (uiState.hiitPhaseRemainingSeconds <= 0) {
-            hiitPhaseIndex += 1
-            loadCurrentHiitPhaseOrFinish()
-            return
-        }
-
-        val nextRemaining = uiState.hiitPhaseRemainingSeconds - 1
-        val nextTotal = (uiState.hiitTotalRemainingSeconds - 1).coerceAtLeast(0)
-        if (nextRemaining > 0) {
-            uiState = uiState.copy(
-                hiitPhaseRemainingSeconds = nextRemaining,
-                hiitTotalRemainingSeconds = nextTotal,
-                hiitCueTickVersion = if (nextRemaining in 1..3) uiState.hiitCueTickVersion + 1 else uiState.hiitCueTickVersion
-            )
-            return
-        }
-
-        hiitPhaseIndex += 1
-        loadCurrentHiitPhaseOrFinish(nextTotal)
-    }
-
-    private fun loadCurrentHiitPhaseOrFinish(totalRemainingSeconds: Int = hiitPhasePlans.drop(hiitPhaseIndex).sumOf { it.durationSeconds }) {
-        val nextPhase = hiitPhasePlans.getOrNull(hiitPhaseIndex)
-        if (nextPhase == null) {
-            finalizeHiitWorkoutFromTimer()
-            return
-        }
-        uiState = uiState.copy(
-            hiitCurrentPhaseType = nextPhase.phaseType,
-            hiitCurrentMoveName = nextPhase.moveName,
-            hiitNextMoveName = nextHiitMovePreview(hiitPhasePlans, hiitPhaseIndex),
-            hiitCurrentRoundIndex = nextPhase.roundIndex,
-            hiitPhaseRemainingSeconds = nextPhase.durationSeconds,
-            hiitTotalRemainingSeconds = totalRemainingSeconds,
-            hiitCueTickVersion = if (nextPhase.durationSeconds in 1..3) uiState.hiitCueTickVersion + 1 else 0
-        )
-    }
-
-    private fun finalizeHiitWorkoutFromTimer() {
-        // The timer walked the whole plan, so record it in full.
-        finishHiitWorkout(buildHiitPhaseRecords(hiitPhasePlans))
     }
 
     private fun stopTimer() {
@@ -1474,83 +1363,6 @@ class WorkoutViewModel(
             activitySecondsInput = "30",
             restSecondsInput = "15"
         )
-    }
-
-    private fun buildHiitPhasePlans(
-        warmupSeconds: Int,
-        rounds: List<HiitTemplateRound>,
-        cooldownSeconds: Int
-    ): List<HiitPhasePlan> {
-        val phases = mutableListOf<HiitPhasePlan>()
-        if (warmupSeconds > 0) {
-            phases += HiitPhasePlan(
-                phaseType = HiitPhaseType.WARMUP,
-                roundIndex = null,
-                moveId = null,
-                moveName = "Warmup",
-                durationSeconds = warmupSeconds
-            )
-        }
-        rounds.forEach { round ->
-            phases += HiitPhasePlan(
-                phaseType = HiitPhaseType.WORK,
-                roundIndex = round.roundIndex,
-                moveId = round.moveId,
-                moveName = round.moveName,
-                durationSeconds = round.activitySeconds
-            )
-            if (round.restSeconds > 0) {
-                phases += HiitPhasePlan(
-                    phaseType = HiitPhaseType.REST,
-                    roundIndex = round.roundIndex,
-                    moveId = round.moveId,
-                    moveName = round.moveName,
-                    durationSeconds = round.restSeconds
-                )
-            }
-        }
-        if (cooldownSeconds > 0) {
-            phases += HiitPhasePlan(
-                phaseType = HiitPhaseType.COOLDOWN,
-                roundIndex = null,
-                moveId = null,
-                moveName = "Cooldown",
-                durationSeconds = cooldownSeconds
-            )
-        }
-        return phases
-    }
-
-    /**
-     * The plan truncated to what actually ran: phases before the current one completed in
-     * full, the current phase counts only its elapsed seconds (dropped when none elapsed),
-     * and later phases never started.
-     */
-    private fun elapsedHiitPhasePlans(): List<HiitPhasePlan> {
-        val current = hiitPhasePlans.getOrNull(hiitPhaseIndex) ?: return hiitPhasePlans
-        val completed = hiitPhasePlans.take(hiitPhaseIndex)
-        val elapsedSeconds = (current.durationSeconds - uiState.hiitPhaseRemainingSeconds)
-            .coerceIn(0, current.durationSeconds)
-        return if (elapsedSeconds > 0) completed + current.copy(durationSeconds = elapsedSeconds) else completed
-    }
-
-    private fun buildHiitPhaseRecords(phases: List<HiitPhasePlan>): List<WorkoutRepository.HiitWorkoutPhaseRecord> {
-        return phases.mapIndexed { index, phase ->
-            WorkoutRepository.HiitWorkoutPhaseRecord(
-                phaseIndex = index + 1,
-                phaseType = phase.phaseType,
-                roundIndex = phase.roundIndex,
-                moveId = phase.moveId,
-                durationSeconds = phase.durationSeconds
-            )
-        }
-    }
-
-    private fun nextHiitMovePreview(phases: List<HiitPhasePlan>, fromIndex: Int): String? {
-        val futureWork = phases.drop(fromIndex + 1).firstOrNull { it.phaseType == HiitPhaseType.WORK }
-        if (futureWork != null) return futureWork.moveName
-        val futureCooldown = phases.drop(fromIndex + 1).firstOrNull { it.phaseType == HiitPhaseType.COOLDOWN }
-        return futureCooldown?.moveName
     }
 
     private fun nextDraftRowId(): Long {

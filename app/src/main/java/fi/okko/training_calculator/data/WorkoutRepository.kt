@@ -138,6 +138,38 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    data class OpenHiitWorkout(
+        val workoutId: Long,
+        val templateId: Long,
+        val startedAtMillis: Long
+    )
+
+    /** Newest HIIT workout row without an end timestamp; the service adopts it when
+     *  Android restarts the process mid-session. */
+    fun findOpenHiitWorkout(): OpenHiitWorkout? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT id, template_id, started_at
+            FROM hiit_workouts
+            WHERE ended_at IS NULL
+            ORDER BY started_at DESC
+            LIMIT 1
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) {
+                OpenHiitWorkout(
+                    workoutId = cursor.getLong(0),
+                    templateId = cursor.getLong(1),
+                    startedAtMillis = cursor.getLong(2)
+                )
+            } else {
+                null
+            }
+        }
+    }
+
     fun endWorkout(workoutId: Long) {
         val db = dbHelper.writableDatabase
         val startedAt = getWorkoutStart(db, workoutId) ?: return

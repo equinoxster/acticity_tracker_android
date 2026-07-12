@@ -1,0 +1,31 @@
+package fi.okko.training_calculator
+
+import android.app.Application
+import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.RegimeRepository
+import fi.okko.training_calculator.data.TrainingDbHelper
+import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.settings.SettingsDataService
+import fi.okko.training_calculator.settings.SyncSettingsStore
+import fi.okko.training_calculator.sync.RestApiSyncService
+import fi.okko.training_calculator.sync.SmbSyncService
+import fi.okko.training_calculator.sync.XmlBackupService
+
+/**
+ * Application-level composition root. The single shared TrainingDbHelper (and the
+ * repositories over it) must be reachable from both MainActivity and
+ * HiitSessionService, so they live here instead of inside the Activity's composition.
+ */
+class TrainingApp : Application() {
+    val dbHelper: TrainingDbHelper by lazy { TrainingDbHelper(this) }
+    val moveRepository: MoveRepository by lazy { MoveRepository(dbHelper) }
+    val workoutRepository: WorkoutRepository by lazy { WorkoutRepository(dbHelper) }
+    val regimeRepository: RegimeRepository by lazy { RegimeRepository(dbHelper) }
+    val backupService: XmlBackupService by lazy { XmlBackupService(this, dbHelper) }
+    val smbSyncService: SmbSyncService by lazy { SmbSyncService(backupService) }
+    val syncSettingsStore: SyncSettingsStore by lazy { SyncSettingsStore(this) }
+    val settingsDataService: SettingsDataService by lazy { SettingsDataService(dbHelper) }
+    val restApiSyncService: RestApiSyncService by lazy {
+        RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository)
+    }
+}
