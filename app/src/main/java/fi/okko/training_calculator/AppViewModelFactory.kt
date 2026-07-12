@@ -42,6 +42,7 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                 SettingsViewModel(
                     moveRepository = moveRepository,
+                    workoutRepository = workoutRepository,
                     backupService = backupService,
                     smbSyncService = smbSyncService,
                     syncSettingsStore = syncSettingsStore,

@@ -52,10 +52,13 @@ fun SettingsScreen(
     onInsertDefaultMoves: () -> Unit,
     // REST API
     onRestApiUrlChanged: (String) -> Unit,
-    onRestApiKeyChanged: (String) -> Unit,
-    onRestWorkoutPostPathChanged: (String) -> Unit,
+    onUsernameInput: (String) -> Unit,
+    onPasswordInput: (String) -> Unit,
+    onLogin: () -> Unit,
+    onRequestLogout: () -> Unit,
+    onConfirmLogout: () -> Unit,
+    onDismissLogout: () -> Unit,
     onSyncNow: () -> Unit,
-    onResetRestApiCredentials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -217,60 +220,86 @@ fun SettingsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("REST API Sync", style = MaterialTheme.typography.titleSmall)
+                Text("Account", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "After each workout the result is uploaded automatically. " +
-                        "Use the sync button to pull missing data from the server.",
+                    "Workouts sync to your account on the server; the same login works " +
+                        "in the web app. Logging out removes local data from this device.",
                     style = MaterialTheme.typography.bodySmall
                 )
 
                 OutlinedTextField(
                     value = uiState.restApiUrl,
                     onValueChange = onRestApiUrlChanged,
-                    label = { Text("API base URL (e.g. https://api.example.com)") },
+                    label = { Text("Server URL (e.g. https://192.168.3.5:8443)") },
                     singleLine = true,
+                    enabled = uiState.loggedInUsername == null,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = uiState.restApiKey,
-                    onValueChange = onRestApiKeyChanged,
-                    label = { Text("API key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = uiState.restWorkoutPostPath,
-                    onValueChange = onRestWorkoutPostPathChanged,
-                    label = { Text("Workout upload path suffix (e.g. /workouts)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                val restSyncAt = uiState.lastSuccessfulRestSyncAt
-                Text(
-                    if (restSyncAt != null) {
-                        "Last sync: ${DateFormat.getDateTimeInstance().format(Date(restSyncAt))}"
-                    } else {
-                        "Never synced"
+                if (uiState.loggedInUsername == null) {
+                    OutlinedTextField(
+                        value = uiState.usernameInput,
+                        onValueChange = onUsernameInput,
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = uiState.passwordInput,
+                        onValueChange = onPasswordInput,
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(onClick = onLogin, enabled = !uiState.isBusy) {
+                        Text("Log in")
                     }
-                )
+                } else {
+                    Text("Logged in as ${uiState.loggedInUsername}")
 
-                Button(onClick = onSyncNow, enabled = !uiState.isBusy) {
-                    Text("Sync now")
+                    val restSyncAt = uiState.lastSuccessfulRestSyncAt
+                    Text(
+                        if (restSyncAt != null) {
+                            "Last sync: ${DateFormat.getDateTimeInstance().format(Date(restSyncAt))}"
+                        } else {
+                            "Never synced"
+                        }
+                    )
+
+                    Button(onClick = onSyncNow, enabled = !uiState.isBusy) {
+                        Text("Sync now")
+                    }
+
+                    Button(
+                        onClick = onRequestLogout,
+                        enabled = !uiState.isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    ) {
+                        Text("Log out")
+                    }
                 }
 
-                Button(
-                    onClick = onResetRestApiCredentials,
-                    enabled = !uiState.isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                if (uiState.showLogoutConfirm) {
+                    AlertDialog(
+                        onDismissRequest = onDismissLogout,
+                        title = { Text("Log out?") },
+                        text = {
+                            Text(
+                                "Logging out removes all workout data from this device. " +
+                                    "Your data stays on the server and comes back when you log in again."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = onConfirmLogout) { Text("Log out and wipe") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = onDismissLogout) { Text("Cancel") }
+                        }
                     )
-                ) {
-                    Text("Clear REST API Credentials")
                 }
             }
         }

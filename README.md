@@ -118,6 +118,15 @@ additionally pushed immediately; a lost push heals on the next full sync.
 A local "Delete all data" or XML import clears local tombstones so the next
 sync restores from the server instead of wiping it.
 
+**Accounts (contract v3):** the app logs in with username/password
+(Settings → Account) against `POST /api/auth/login` and sends
+`Authorization: Bearer <token>` on every call; all endpoints live under
+`/api` and data is scoped to the logged-in user. Logging out removes local
+data from the device (the next login pulls that user's data). The server is
+HTTPS-only in practice: the app trusts user-installed CAs (mkcert), and
+cleartext is disabled. Server setup and the admin panel live in the sibling
+`training-calculator-backup` and `training-calculator-web` repos.
+
 ### Endpoints used by the app
 
 - `POST <baseUrl><workoutPostPathSuffix>`
