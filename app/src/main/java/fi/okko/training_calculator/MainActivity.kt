@@ -98,7 +98,8 @@ private fun TrainingTrackerApp() {
             settingsDataService = app.settingsDataService,
             restApiSyncService = app.restApiSyncService,
             bodyWeightRepository = app.bodyWeightRepository,
-            displayPrefs = app.displayPrefs
+            displayPrefs = app.displayPrefs,
+            runRepository = app.runRepository
         )
     }
 
@@ -138,6 +139,18 @@ private fun TrainingTrackerApp() {
     // completedHiitWorkoutVersion.
     LaunchedEffect(HiitSessionHolder.state) {
         workoutViewModel.onHiitSessionStateChanged(HiitSessionHolder.state)
+    }
+
+    // Mirror the service-owned run session the same way.
+    LaunchedEffect(fi.okko.training_calculator.run.RunSessionHolder.state) {
+        workoutViewModel.onRunSessionStateChanged(fi.okko.training_calculator.run.RunSessionHolder.state)
+    }
+
+    LaunchedEffect(workoutViewModel.uiState.completedRunWorkoutVersion) {
+        if (workoutViewModel.uiState.completedRunWorkoutVersion > 0) {
+            statsViewModel.refreshStats()
+            historyViewModel.refreshHistory()
+        }
     }
 
     // Two-way REST sync once per process at launch; skipped while a session is open
@@ -294,6 +307,7 @@ private fun TrainingTrackerApp() {
                     workoutViewModel.refreshMoves()
                     workoutViewModel.refreshTemplates()
                     workoutViewModel.refreshEntries()
+                    workoutViewModel.refreshRunTags()
                 }
                 WorkoutScreen(
                     uiState = workoutViewModel.uiState,
@@ -311,6 +325,16 @@ private fun TrainingTrackerApp() {
                     onEndWorkout = workoutViewModel::endWorkout,
                     onDiscardWorkout = workoutViewModel::discardWorkout,
                     onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
+                    onRunTypeChanged = workoutViewModel::onRunTypeChanged,
+                    onRunTagChanged = workoutViewModel::onRunTagChanged,
+                    onStartRun = workoutViewModel::startRun,
+                    onRunPermissionDenied = workoutViewModel::onRunPermissionDenied,
+                    onPauseRun = workoutViewModel::pauseRun,
+                    onResumeRun = workoutViewModel::resumeRun,
+                    onFinishRun = workoutViewModel::finishRun,
+                    onDiscardRun = workoutViewModel::discardRun,
+                    onDismissRunSummary = workoutViewModel::dismissRunSummary,
+                    onUpdateRunTag = workoutViewModel::updateCompletedRunTag,
                     modifier = Modifier.fillMaxSize()
                 )
             }

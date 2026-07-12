@@ -51,7 +51,18 @@ import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
+import fi.okko.training_calculator.run.RunSessionState
+import fi.okko.training_calculator.run.RunSessionStatus
+import fi.okko.training_calculator.run.RunMapView
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import java.util.Locale
 import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
 import fi.okko.training_calculator.ui.common.formatWeightKg
@@ -73,11 +84,23 @@ fun WorkoutScreen(
     onAddSet: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
     onDiscardWorkout: () -> Unit = {},
-    onAddExtraSet: () -> Unit = {}
+    onAddExtraSet: () -> Unit = {},
+    onRunTypeChanged: (String) -> Unit = {},
+    onRunTagChanged: (String) -> Unit = {},
+    onStartRun: () -> Unit = {},
+    onRunPermissionDenied: () -> Unit = {},
+    onPauseRun: () -> Unit = {},
+    onResumeRun: () -> Unit = {},
+    onFinishRun: () -> Unit = {},
+    onDiscardRun: () -> Unit = {},
+    onDismissRunSummary: () -> Unit = {},
+    onUpdateRunTag: (String) -> Unit = {}
 ) {
-    val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null
+    val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null ||
+        uiState.isRunActive
 
     val activeMode = when {
+        uiState.isRunActive -> WorkoutMode.RUN
         uiState.activeHiitWorkoutId != null -> WorkoutMode.HIIT
         uiState.activeWorkoutId != null -> WorkoutMode.STANDARD
         else -> uiState.selectedWorkoutMode
@@ -105,6 +128,20 @@ fun WorkoutScreen(
                 onDiscardWorkout = onDiscardWorkout,
                 onAddExtraSet = onAddExtraSet
             )
+        } else if (activeMode == WorkoutMode.RUN) {
+            RunContent(
+                uiState = uiState,
+                onRunTypeChanged = onRunTypeChanged,
+                onRunTagChanged = onRunTagChanged,
+                onStartRun = onStartRun,
+                onRunPermissionDenied = onRunPermissionDenied,
+                onPauseRun = onPauseRun,
+                onResumeRun = onResumeRun,
+                onFinishRun = onFinishRun,
+                onDiscardRun = onDiscardRun,
+                onDismissRunSummary = onDismissRunSummary,
+                onUpdateRunTag = onUpdateRunTag
+            )
         } else {
             HiitWorkoutContent(
                 uiState = uiState,
@@ -123,7 +160,11 @@ private fun WorkoutModeToggle(
     selectedMode: WorkoutMode,
     onWorkoutModeChanged: (WorkoutMode) -> Unit
 ) {
-    val modes = listOf(WorkoutMode.STANDARD to "Workout", WorkoutMode.HIIT to "HIIT")
+    val modes = listOf(
+        WorkoutMode.STANDARD to "Workout",
+        WorkoutMode.HIIT to "HIIT",
+        WorkoutMode.RUN to "Run"
+    )
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         modes.forEachIndexed { index, (mode, label) ->
             SegmentedButton(
@@ -774,4 +815,258 @@ private fun SaveDiscardWorkoutDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RunContent(
+    uiState: WorkoutUiState,
+    onRunTypeChanged: (String) -> Unit,
+    onRunTagChanged: (String) -> Unit,
+    onStartRun: () -> Unit,
+    onRunPermissionDenied: () -> Unit,
+    onPauseRun: () -> Unit,
+    onResumeRun: () -> Unit,
+    onFinishRun: () -> Unit,
+    onDiscardRun: () -> Unit,
+    onDismissRunSummary: () -> Unit,
+    onUpdateRunTag: (String) -> Unit
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            val runState = uiState.activeRunState
+            val completed = uiState.lastCompletedRun
+            when {
+                runState != null -> ActiveRunCard(runState, onPauseRun, onResumeRun, onFinishRun, onDiscardRun)
+                completed != null -> RunSummaryCard(completed, onDismissRunSummary, onUpdateRunTag)
+                else -> RunSetupCard(uiState, onRunTypeChanged, onRunTagChanged, onStartRun, onRunPermissionDenied)
+            }
+        }
+        uiState.runSessionMessage?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RunSetupCard(
+    uiState: WorkoutUiState,
+    onRunTypeChanged: (String) -> Unit,
+    onRunTagChanged: (String) -> Unit,
+    onStartRun: () -> Unit,
+    onRunPermissionDenied: () -> Unit
+) {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true) onStartRun() else onRunPermissionDenied()
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Run / Walk", style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf("running" to "Running", "walking" to "Walking").forEachIndexed { index, (value, label) ->
+                    SegmentedButton(
+                        selected = uiState.runSetupType == value,
+                        onClick = { onRunTypeChanged(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
+                    ) { Text(label) }
+                }
+            }
+            if (uiState.runTagOptions.isNotEmpty()) {
+                ReadOnlyDropdownPicker(
+                    label = "Known routes",
+                    options = uiState.runTagOptions,
+                    selected = uiState.runTagOptions.firstOrNull {
+                        it.equals(uiState.runSetupTag.trim(), ignoreCase = true)
+                    },
+                    optionLabel = { it },
+                    onSelect = { onRunTagChanged(it) },
+                    placeholder = "Pick a route (optional)"
+                )
+            }
+            OutlinedTextField(
+                value = uiState.runSetupTag,
+                onValueChange = onRunTagChanged,
+                label = { Text("Route tag (optional — same tag = same route)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        onStartRun()
+                    } else {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(if (uiState.runSetupType == "walking") "Start walk" else "Start run")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveRunCard(
+    state: RunSessionState,
+    onPauseRun: () -> Unit,
+    onResumeRun: () -> Unit,
+    onFinishRun: () -> Unit,
+    onDiscardRun: () -> Unit
+) {
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+    val title = buildString {
+        append(if (state.activityType == "walking") "Walking" else "Running")
+        if (state.routeTag.isNotBlank()) append(" · ${state.routeTag}")
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                formatRunElapsed(state.activeSeconds),
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                String.format(Locale.US, "%.2f km", state.distanceM / 1000.0),
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(formatRunPace(state.currentPaceSecPerKm), fontWeight = FontWeight.SemiBold)
+                    Text("Current pace", style = MaterialTheme.typography.labelSmall)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(formatRunPace(state.avgPaceSecPerKm), fontWeight = FontWeight.SemiBold)
+                    Text("Avg pace", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (state.status == RunSessionStatus.PAUSED) {
+                Text("Paused", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (state.status == RunSessionStatus.PAUSED) {
+                    OutlinedButton(onClick = onResumeRun) { Text("Resume") }
+                } else {
+                    OutlinedButton(onClick = onPauseRun) { Text("Pause") }
+                }
+                Button(onClick = onFinishRun) { Text("Finish") }
+                TextButton(onClick = { showDiscardConfirm = true }) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("Discard run?") },
+            text = { Text("The tracked route and stats will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { onDiscardRun(); showDiscardConfirm = false }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep tracking") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun RunSummaryCard(
+    completed: CompletedRunUi,
+    onDismissRunSummary: () -> Unit,
+    onUpdateRunTag: (String) -> Unit
+) {
+    val summary = completed.summary
+    var tagInput by remember(summary.id, summary.routeTag) { mutableStateOf(summary.routeTag) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (summary.activityType == "walking") "Walk finished" else "Run finished",
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (completed.points.size >= 2) {
+                RunMapView(
+                    points = completed.points,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                )
+            }
+            Text("Distance: " + String.format(Locale.US, "%.2f km", summary.distanceM / 1000.0))
+            Text("Time: ${formatRunElapsed(summary.durationS)}")
+            Text("Avg pace: ${formatRunPace(summary.avgPaceSPerKm)}")
+            Text("Max speed: " + String.format(Locale.US, "%.1f km/h", summary.maxSpeedMps * 3.6))
+            val splits = remember(summary.splitsJson) { parseRunSplits(summary.splitsJson) }
+            if (splits.isNotEmpty()) {
+                Text("Splits", fontWeight = FontWeight.SemiBold)
+                splits.forEach { (km, seconds) ->
+                    Text("km $km   ${formatRunElapsed(seconds.toLong())}")
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = tagInput,
+                    onValueChange = { tagInput = it },
+                    label = { Text("Route tag") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { onUpdateRunTag(tagInput) }) { Text("Save tag") }
+            }
+            Button(onClick = onDismissRunSummary, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+        }
+    }
+}
+
+private fun formatRunElapsed(seconds: Long): String {
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%d:%02d", m, s)
+}
+
+private fun formatRunPace(secPerKm: Double?): String {
+    if (secPerKm == null || secPerKm.isNaN() || secPerKm.isInfinite()) return "–:–– /km"
+    val total = Math.round(secPerKm)
+    return String.format(Locale.US, "%d:%02d /km", total / 60, total % 60)
+}
+
+private fun parseRunSplits(json: String): List<Pair<Int, Int>> {
+    return try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            o.optInt("km") to o.optInt("seconds")
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
 }

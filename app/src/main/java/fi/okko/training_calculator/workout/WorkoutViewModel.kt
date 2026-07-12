@@ -24,10 +24,17 @@ import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
+import fi.okko.training_calculator.data.RunRepository
+import fi.okko.training_calculator.data.RunSummary
 import fi.okko.training_calculator.hiit.HiitSessionHolder
 import fi.okko.training_calculator.hiit.HiitSessionService
 import fi.okko.training_calculator.hiit.HiitSessionState
 import fi.okko.training_calculator.hiit.HiitSessionStatus
+import fi.okko.training_calculator.run.RunSessionHolder
+import fi.okko.training_calculator.run.RunSessionService
+import fi.okko.training_calculator.run.RunSessionState
+import fi.okko.training_calculator.run.RunSessionStatus
+import fi.okko.training_calculator.run.TrackPoint
 import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.ui.common.parseDecimalInput
 import kotlin.math.roundToInt
@@ -88,6 +95,13 @@ data class WorkoutUiState(
     val hiitSessionMessage: String? = null,
     val completedHiitWorkoutVersion: Int = 0,
     val lastCompletedHiitWorkoutId: Long? = null,
+    val activeRunState: RunSessionState? = null,
+    val runSetupType: String = "running",
+    val runSetupTag: String = "",
+    val runTagOptions: List<String> = emptyList(),
+    val lastCompletedRun: CompletedRunUi? = null,
+    val completedRunWorkoutVersion: Int = 0,
+    val runSessionMessage: String? = null,
     val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null,
     val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
 ) {
@@ -115,9 +129,14 @@ data class WorkoutUiState(
         }
     val isHiitActive: Boolean
         get() = activeHiitWorkoutId != null
+    val isRunActive: Boolean
+        get() = activeRunState?.status == RunSessionStatus.RUNNING ||
+            activeRunState?.status == RunSessionStatus.PAUSED
     val isAnyWorkoutActive: Boolean
-        get() = activeWorkoutId != null || activeHiitWorkoutId != null
+        get() = activeWorkoutId != null || activeHiitWorkoutId != null || isRunActive
 }
+
+data class CompletedRunUi(val summary: RunSummary, val points: List<TrackPoint>)
 
 data class TemplateDraftEntry(
     val rowId: Long,
@@ -148,7 +167,8 @@ class WorkoutViewModel(
     private val moveRepository: MoveRepository,
     private val workoutRepository: WorkoutRepository,
     private val restApiSyncService: RestApiSyncService? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val runRepository: RunRepository? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf(WorkoutUiState())
@@ -336,6 +356,122 @@ class WorkoutViewModel(
 
     fun onWorkoutModeChanged(mode: WorkoutMode) {
         uiState = uiState.copy(selectedWorkoutMode = mode, inlineError = null)
+    }
+
+    // --- run sessions ---
+
+    fun onRunTypeChanged(type: String) {
+        uiState = uiState.copy(runSetupType = type, runSessionMessage = null)
+    }
+
+    fun onRunTagChanged(tag: String) {
+        uiState = uiState.copy(runSetupTag = tag)
+    }
+
+    fun onRunPermissionDenied() {
+        uiState = uiState.copy(runSessionMessage = "Location permission is required to track a run.")
+    }
+
+    fun refreshRunTags() {
+        val repo = runRepository ?: return
+        viewModelScope.launch {
+            val tags = withContext(Dispatchers.IO) { repo.distinctRouteTags() }
+            uiState = uiState.copy(runTagOptions = tags)
+        }
+    }
+
+    fun startRun() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(runSessionMessage = "Finish the current workout before starting a run.")
+            return
+        }
+        val context = appContext ?: return
+        uiState = uiState.copy(
+            selectedWorkoutMode = WorkoutMode.RUN,
+            runSessionMessage = null,
+            lastCompletedRun = null
+        )
+        // The service owns the session from here (DB row, GPS, recovery, notification).
+        RunSessionService.start(context, uiState.runSetupType, uiState.runSetupTag)
+    }
+
+    fun pauseRun() {
+        appContext?.let { RunSessionService.pause(it) }
+    }
+
+    fun resumeRun() {
+        appContext?.let { RunSessionService.resume(it) }
+    }
+
+    fun finishRun() {
+        appContext?.let { RunSessionService.finish(it) }
+    }
+
+    fun discardRun() {
+        appContext?.let { RunSessionService.discard(it) }
+    }
+
+    fun dismissRunSummary() {
+        uiState = uiState.copy(lastCompletedRun = null)
+    }
+
+    fun updateCompletedRunTag(tagInput: String) {
+        val repo = runRepository ?: return
+        val current = uiState.lastCompletedRun ?: return
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                repo.updateRouteTag(current.summary.id, tagInput)
+                repo.getRunSummary(current.summary.id)
+            }
+            if (updated != null) {
+                uiState = uiState.copy(lastCompletedRun = current.copy(summary = updated))
+            }
+            refreshRunTags()
+        }
+    }
+
+    fun onRunSessionStateChanged(state: RunSessionState?) {
+        when (state?.status) {
+            null -> {
+                if (uiState.activeRunState != null) {
+                    uiState = uiState.copy(activeRunState = null)
+                }
+            }
+            RunSessionStatus.RUNNING, RunSessionStatus.PAUSED -> {
+                uiState = uiState.copy(
+                    selectedWorkoutMode = WorkoutMode.RUN,
+                    activeRunState = state,
+                    runSessionMessage = null
+                )
+            }
+            RunSessionStatus.FINISHED -> {
+                RunSessionHolder.acknowledgeTerminal()
+                val runId = state.runId
+                uiState = uiState.copy(
+                    activeRunState = null,
+                    selectedWorkoutMode = WorkoutMode.RUN,
+                    completedRunWorkoutVersion = uiState.completedRunWorkoutVersion + 1,
+                    runSessionMessage = null
+                )
+                val repo = runRepository ?: return
+                viewModelScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        val summary = repo.getRunSummary(runId)
+                        if (summary != null) CompletedRunUi(summary, repo.loadPoints(runId)) else null
+                    }
+                    uiState = uiState.copy(lastCompletedRun = loaded)
+                    refreshRunTags()
+                }
+            }
+            RunSessionStatus.DISCARDED -> {
+                RunSessionHolder.acknowledgeTerminal()
+                uiState = uiState.copy(
+                    activeRunState = null,
+                    selectedWorkoutMode = WorkoutMode.RUN,
+                    runSessionMessage = "Run discarded."
+                )
+            }
+        }
     }
 
     fun onSelectHiitTemplate(templateId: Long) {

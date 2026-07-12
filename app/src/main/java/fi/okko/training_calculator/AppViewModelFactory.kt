@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
+import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MovesViewModel
@@ -31,14 +32,15 @@ class AppViewModelFactory(
     private val settingsDataService: SettingsDataService,
     private val restApiSyncService: RestApiSyncService,
     private val bodyWeightRepository: BodyWeightRepository,
-    private val displayPrefs: DisplayPrefs
+    private val displayPrefs: DisplayPrefs,
+    private val runRepository: RunRepository
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(MovesViewModel::class.java) -> MovesViewModel(moveRepository) as T
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) ->
-                WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService, appContext) as T
+                WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService, appContext, runRepository) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) -> HistoryViewModel(workoutRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) ->
                 StatsViewModel(workoutRepository, bodyWeightRepository, displayPrefs) as T

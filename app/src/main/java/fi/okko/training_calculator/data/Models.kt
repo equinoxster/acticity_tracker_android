@@ -16,7 +16,8 @@ enum class TrackingMode { WEIGHT, TIME }
 
 enum class WorkoutMode {
     STANDARD,
-    HIIT
+    HIIT,
+    RUN
 }
 
 enum class HiitPhaseType {
