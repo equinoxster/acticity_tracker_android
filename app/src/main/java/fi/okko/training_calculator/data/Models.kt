@@ -414,3 +414,11 @@ data class BodyWeightEntry(
     val grams: Long,
     val updatedAtMillis: Long
 )
+
+data class ProgressPhoto(
+    val localId: Long,
+    val serverId: Long?,
+    val takenAtMillis: Long,
+    val fileName: String,
+    val pendingUpload: Boolean
+)

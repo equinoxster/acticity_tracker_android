@@ -18,6 +18,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createSyncTables(db)
         createBodyWeightTable(db)
         createRunTables(db)
+        createProgressPhotoTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -58,6 +59,23 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 13) {
             createRunTables(db)
         }
+        if (oldVersion < 14) {
+            createProgressPhotoTable(db)
+        }
+    }
+
+    private fun createProgressPhotoTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE progress_photos (
+                local_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id INTEGER,
+                taken_at INTEGER NOT NULL,
+                file_name TEXT NOT NULL,
+                pending_upload INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createRunTables(db: SQLiteDatabase) {
@@ -370,7 +388,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 13
+        private const val DB_VERSION = 14
     }
 }
 
