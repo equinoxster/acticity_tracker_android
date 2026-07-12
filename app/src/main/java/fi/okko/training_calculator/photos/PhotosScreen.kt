@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -71,6 +75,7 @@ fun PhotosContent(
     modifier: Modifier = Modifier
 ) {
     var captureFile by remember { mutableStateOf<File?>(null) }
+    var showSlideshow by remember { mutableStateOf(false) }
     val pickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let(onPhotoPicked) }
@@ -110,6 +115,14 @@ fun PhotosContent(
                 Spacer(modifier = Modifier.size(8.dp))
                 Text("Gallery")
             }
+            OutlinedButton(
+                onClick = { showSlideshow = true },
+                enabled = uiState.photos.size >= 2
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Play")
+            }
             if (uiState.isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
@@ -127,32 +140,84 @@ fun PhotosContent(
             return@Column
         }
 
-        val groups = remember(uiState.photos) {
-            uiState.photos.groupBy { monthLabel(it.takenAtMillis) }
+        // Timeline: one bubble per calendar day, newest first; photos within a day ascending.
+        val dayGroups = remember(uiState.photos) {
+            uiState.photos
+                .groupBy { dayKey(it.takenAtMillis) }
+                .toList()
+                .sortedByDescending { it.first }
+                .map { (day, photos) -> day to photos.sortedBy { it.takenAtMillis } }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        var expandedDays by remember(uiState.photos) {
+            mutableStateOf(setOfNotNull(dayGroups.firstOrNull()?.first))
+        }
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            groups.forEach { (month, photos) ->
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        month,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                    )
-                }
-                items(photos, key = { it.localId }) { photo ->
-                    PhotoThumb(
-                        photo = photo,
-                        file = photoStorage.fileFor(photo.fileName),
-                        onClick = { onOpenFullscreen(photo) }
-                    )
+            dayGroups.forEach { (day, photos) ->
+                item(key = day) {
+                    val expanded = day in expandedDays
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expandedDays = if (expanded) expandedDays - day else expandedDays + day
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            DateBubble(millis = photos.first().takenAtMillis, selected = expanded)
+                            Column {
+                                Text(
+                                    formatPhotoDate(photos.first().takenAtMillis),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    if (photos.size == 1) "1 photo" else "${photos.size} photos",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = expanded,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                photos.chunked(3).forEach { rowPhotos ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        rowPhotos.forEach { photo ->
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                PhotoThumb(
+                                                    photo = photo,
+                                                    file = photoStorage.fileFor(photo.fileName),
+                                                    onClick = { onOpenFullscreen(photo) }
+                                                )
+                                            }
+                                        }
+                                        repeat(3 - rowPhotos.size) {
+                                            Box(modifier = Modifier.weight(1f)) {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showSlideshow) {
+        SlideshowDialog(
+            photos = remember(uiState.photos) { uiState.photos.sortedBy { it.takenAtMillis } },
+            photoStorage = photoStorage,
+            onClose = { showSlideshow = false }
+        )
     }
 
     uiState.fullscreen?.let { photo ->
@@ -248,8 +313,75 @@ private fun PhotoThumb(photo: ProgressPhoto, file: File, onClick: () -> Unit) {
     }
 }
 
-private fun monthLabel(millis: Long): String =
-    SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(millis))
+@Composable
+private fun DateBubble(millis: Long, selected: Boolean) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(52.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(SimpleDateFormat("d", Locale.getDefault()).format(Date(millis)),
+                style = MaterialTheme.typography.titleMedium)
+            Text(SimpleDateFormat("MMM", Locale.getDefault()).format(Date(millis)),
+                style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** Fullscreen chronological auto-play (~1 s/photo); tap the image to pause. */
+@Composable
+private fun SlideshowDialog(
+    photos: List<ProgressPhoto>,
+    photoStorage: PhotoStorage,
+    onClose: () -> Unit
+) {
+    var index by remember { mutableStateOf(0) }
+    var playing by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(playing, index) {
+        if (playing && photos.size > 1) {
+            kotlinx.coroutines.delay(1000)
+            index = (index + 1) % photos.size
+        }
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Crossfade(targetState = index, label = "slideshow") { i ->
+                val photo = photos[i]
+                val bitmap by produceState<Bitmap?>(null, photo.localId) {
+                    value = withContext(Dispatchers.IO) {
+                        BitmapFactory.decodeFile(photoStorage.fileFor(photo.fileName).absolutePath)
+                    }
+                }
+                bitmap?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = "Slideshow photo",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { playing = !playing }
+                    )
+                }
+            }
+            Text(
+                "${formatPhotoDate(photos[index].takenAtMillis)} · ${index + 1}/${photos.size}" +
+                    if (playing) "" else " · paused",
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+            Button(onClick = onClose) { Text("Close") }
+        }
+    }
+}
+
+private fun dayKey(millis: Long): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
 
 private fun formatPhotoDate(millis: Long): String =
     SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
