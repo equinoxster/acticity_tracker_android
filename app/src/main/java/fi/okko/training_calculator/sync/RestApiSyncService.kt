@@ -217,6 +217,7 @@ class RestApiSyncService(
                     RestLoginResult.Success(user, response.optString("role", "user"))
                 }
                 401 -> RestLoginResult.BadCredentials
+                429 -> RestLoginResult.Failure("Too many attempts — try again later.")
                 else -> RestLoginResult.Failure("HTTP $code")
             }
         } catch (e: Exception) {
