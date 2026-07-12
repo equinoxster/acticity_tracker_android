@@ -49,7 +49,14 @@ data class BodyUiState(
     val girthDateKey: String = DateKeys.today(),
     val girthWaistInput: String = "",
     val girthChestInput: String = "",
-    val girthError: String? = null
+    val girthError: String? = null,
+    // Analytics (computed on refresh)
+    val weightRollingKg: List<Pair<String, Double>> = emptyList(),
+    val weightSlopeKgPerWeek: Double? = null,
+    val indexedWeightWaist: Pair<List<Pair<String, Double>>, List<Pair<String, Double>>>? = null,
+    val bpWeekly: List<BpWeek> = emptyList(),
+    val bpNormalSharePct: Int? = null,
+    val bmiTrend: List<Pair<String, Double>> = emptyList()
 ) {
     val latestWeightGrams: Long? get() = bodyWeights.lastOrNull()?.grams
 }
@@ -82,6 +89,13 @@ class BodyViewModel(
                 )
             }
             val girths = withContext(Dispatchers.IO) { bodyGirthRepository.list() }
+            val now = System.currentTimeMillis()
+            val rolling = BodyInsights.rollingWeightKg(weights)
+            val slope = BodyInsights.weightSlopeKgPerWeek(weights, now)
+            val indexed = BodyInsights.indexedWeightWaist(weights, girths)
+            val bpWeeklyList = BodyInsights.bpWeekly(pressures)
+            val bpShare = BodyInsights.bpNormalSharePct(pressures)
+            val bmi = BodyInsights.bmiTrend(weights, profile?.heightCm)
             val heightCm = profile?.heightCm
             val (feet, inches) = heightCm?.let { HeightUnits.cmToFeetInches(it) } ?: (null to null)
             uiState = uiState.copy(
@@ -93,7 +107,13 @@ class BodyViewModel(
                 heightFeetInput = feet?.toString() ?: "",
                 heightInchesInput = inches?.toString() ?: "",
                 bloodPressures = pressures,
-                bodyGirths = girths
+                bodyGirths = girths,
+                weightRollingKg = rolling,
+                weightSlopeKgPerWeek = slope,
+                indexedWeightWaist = indexed,
+                bpWeekly = bpWeeklyList,
+                bpNormalSharePct = bpShare,
+                bmiTrend = bmi
             )
         }
     }

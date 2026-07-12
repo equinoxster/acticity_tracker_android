@@ -58,7 +58,7 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(HistoryViewModel::class.java) ->
                 HistoryViewModel(workoutRepository, runRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) ->
-                StatsViewModel(workoutRepository, runRepository) as T
+                StatsViewModel(workoutRepository, runRepository, regimeRepository) as T
             modelClass.isAssignableFrom(BodyViewModel::class.java) ->
                 BodyViewModel(bodyWeightRepository, profileRepository, bloodPressureRepository, bodyGirthRepository, displayPrefs) as T
             modelClass.isAssignableFrom(RegimeViewModel::class.java) ->

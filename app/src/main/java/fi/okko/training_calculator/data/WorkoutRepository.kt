@@ -49,15 +49,15 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return rows
     }
 
-    /** Start millis of finished workouts in range (for streaks/heatmap/habits). */
-    fun getWorkoutStartTimes(range: DateRange): List<Long> {
+    /** (started_at, duration_seconds) of finished workouts in range (habits/activity minutes). */
+    fun getWorkoutStartDurations(range: DateRange): List<Pair<Long, Long>> {
         val db = dbHelper.readableDatabase
         val start = range.startMillis(System.currentTimeMillis()) ?: 0L
-        val result = mutableListOf<Long>()
+        val result = mutableListOf<Pair<Long, Long>>()
         db.rawQuery(
-            "SELECT started_at FROM workouts WHERE ended_at IS NOT NULL AND started_at >= ?",
+            "SELECT started_at, COALESCE(duration_seconds, 0) FROM workouts WHERE ended_at IS NOT NULL AND started_at >= ?",
             arrayOf(start.toString())
-        ).use { cursor -> while (cursor.moveToNext()) result += cursor.getLong(0) }
+        ).use { cursor -> while (cursor.moveToNext()) result += cursor.getLong(0) to cursor.getLong(1) }
         return result
     }
 
