@@ -58,6 +58,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.play.services.location)
+    implementation(libs.osmdroid)
     implementation(libs.smbj)
     implementation(libs.vico.compose)
     implementation(libs.vico.compose.m3)
