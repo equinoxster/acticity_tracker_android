@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -94,7 +95,8 @@ fun WorkoutScreen(
     onFinishRun: () -> Unit = {},
     onDiscardRun: () -> Unit = {},
     onDismissRunSummary: () -> Unit = {},
-    onUpdateRunTag: (String) -> Unit = {}
+    onUpdateRunTag: (String) -> Unit = {},
+    onSaveTreadmillDistance: (String) -> Unit = {}
 ) {
     val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null ||
         uiState.isRunActive
@@ -140,7 +142,8 @@ fun WorkoutScreen(
                 onFinishRun = onFinishRun,
                 onDiscardRun = onDiscardRun,
                 onDismissRunSummary = onDismissRunSummary,
-                onUpdateRunTag = onUpdateRunTag
+                onUpdateRunTag = onUpdateRunTag,
+                onSaveTreadmillDistance = onSaveTreadmillDistance
             )
         } else {
             HiitWorkoutContent(
@@ -830,7 +833,8 @@ private fun RunContent(
     onFinishRun: () -> Unit,
     onDiscardRun: () -> Unit,
     onDismissRunSummary: () -> Unit,
-    onUpdateRunTag: (String) -> Unit
+    onUpdateRunTag: (String) -> Unit,
+    onSaveTreadmillDistance: (String) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -838,7 +842,9 @@ private fun RunContent(
             val completed = uiState.lastCompletedRun
             when {
                 runState != null -> ActiveRunCard(runState, onPauseRun, onResumeRun, onFinishRun, onDiscardRun)
-                completed != null -> RunSummaryCard(completed, onDismissRunSummary, onUpdateRunTag)
+                completed != null -> RunSummaryCard(
+                    completed, onDismissRunSummary, onUpdateRunTag, onSaveTreadmillDistance
+                )
                 else -> RunSetupCard(uiState, onRunTypeChanged, onRunTagChanged, onStartRun, onRunPermissionDenied)
             }
         }
@@ -866,16 +872,18 @@ private fun RunSetupCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Run / Walk", style = MaterialTheme.typography.titleSmall)
+            val runTypes = listOf("running" to "Running", "walking" to "Walking", "treadmill" to "Treadmill")
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                listOf("running" to "Running", "walking" to "Walking").forEachIndexed { index, (value, label) ->
+                runTypes.forEachIndexed { index, (value, label) ->
                     SegmentedButton(
                         selected = uiState.runSetupType == value,
                         onClick = { onRunTypeChanged(value) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = runTypes.size)
                     ) { Text(label) }
                 }
             }
-            if (uiState.runTagOptions.isNotEmpty()) {
+            val isTreadmill = uiState.runSetupType == "treadmill"
+            if (!isTreadmill && uiState.runTagOptions.isNotEmpty()) {
                 ReadOnlyDropdownPicker(
                     label = "Known routes",
                     options = uiState.runTagOptions,
@@ -887,16 +895,19 @@ private fun RunSetupCard(
                     placeholder = "Pick a route (optional)"
                 )
             }
-            OutlinedTextField(
-                value = uiState.runSetupTag,
-                onValueChange = onRunTagChanged,
-                label = { Text("Route tag (optional — same tag = same route)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (!isTreadmill) {
+                OutlinedTextField(
+                    value = uiState.runSetupTag,
+                    onValueChange = onRunTagChanged,
+                    label = { Text("Route tag (optional — same tag = same route)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Button(
                 onClick = {
-                    val granted = ContextCompat.checkSelfPermission(
+                    // Treadmill records no position, so it never asks for location.
+                    val granted = isTreadmill || ContextCompat.checkSelfPermission(
                         context, Manifest.permission.ACCESS_FINE_LOCATION
                     ) == PackageManager.PERMISSION_GRANTED
                     if (granted) {
@@ -916,7 +927,13 @@ private fun RunSetupCard(
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(if (uiState.runSetupType == "walking") "Start walk" else "Start run")
+                Text(
+                    when (uiState.runSetupType) {
+                        "walking" -> "Start walk"
+                        "treadmill" -> "Start treadmill"
+                        else -> "Start run"
+                    }
+                )
             }
         }
     }
@@ -931,8 +948,15 @@ private fun ActiveRunCard(
     onDiscardRun: () -> Unit
 ) {
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    val isTreadmill = state.activityType == "treadmill"
     val title = buildString {
-        append(if (state.activityType == "walking") "Walking" else "Running")
+        append(
+            when (state.activityType) {
+                "walking" -> "Walking"
+                "treadmill" -> "Treadmill"
+                else -> "Running"
+            }
+        )
         if (state.routeTag.isNotBlank()) append(" · ${state.routeTag}")
     }
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -949,18 +973,20 @@ private fun ActiveRunCard(
                 style = MaterialTheme.typography.displayMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                String.format(Locale.US, "%.2f km", state.distanceM / 1000.0),
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(formatRunPace(state.currentPaceSecPerKm), fontWeight = FontWeight.SemiBold)
-                    Text("Current pace", style = MaterialTheme.typography.labelSmall)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(formatRunPace(state.avgPaceSecPerKm), fontWeight = FontWeight.SemiBold)
-                    Text("Avg pace", style = MaterialTheme.typography.labelSmall)
+            if (!isTreadmill) {
+                Text(
+                    String.format(Locale.US, "%.2f km", state.distanceM / 1000.0),
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(formatRunPace(state.currentPaceSecPerKm), fontWeight = FontWeight.SemiBold)
+                        Text("Current pace", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(formatRunPace(state.avgPaceSecPerKm), fontWeight = FontWeight.SemiBold)
+                        Text("Avg pace", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
             if (state.status == RunSessionStatus.PAUSED) {
@@ -998,14 +1024,21 @@ private fun ActiveRunCard(
 private fun RunSummaryCard(
     completed: CompletedRunUi,
     onDismissRunSummary: () -> Unit,
-    onUpdateRunTag: (String) -> Unit
+    onUpdateRunTag: (String) -> Unit,
+    onSaveTreadmillDistance: (String) -> Unit
 ) {
     val summary = completed.summary
+    val isTreadmill = summary.activityType == "treadmill"
     var tagInput by remember(summary.id, summary.routeTag) { mutableStateOf(summary.routeTag) }
+    var distanceInput by remember(summary.id) { mutableStateOf("") }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (summary.activityType == "walking") "Walk finished" else "Run finished",
+                when (summary.activityType) {
+                    "walking" -> "Walk finished"
+                    "treadmill" -> "Treadmill finished"
+                    else -> "Run finished"
+                },
                 style = MaterialTheme.typography.titleMedium
             )
             if (completed.points.size >= 2) {
@@ -1016,10 +1049,24 @@ private fun RunSummaryCard(
                         .height(250.dp)
                 )
             }
-            Text("Distance: " + String.format(Locale.US, "%.2f km", summary.distanceM / 1000.0))
-            Text("Time: ${formatRunElapsed(summary.durationS)}")
-            Text("Avg pace: ${formatRunPace(summary.avgPaceSPerKm)}")
-            Text("Max speed: " + String.format(Locale.US, "%.1f km/h", summary.maxSpeedMps * 3.6))
+            if (isTreadmill) {
+                Text(
+                    "Distance: " + if (summary.distanceM > 0) {
+                        String.format(Locale.US, "%.2f km", summary.distanceM / 1000.0)
+                    } else {
+                        "—"
+                    }
+                )
+                Text("Time: ${formatRunElapsed(summary.durationS)}")
+                if (summary.distanceM > 0) {
+                    Text("Avg pace: ${formatRunPace(summary.avgPaceSPerKm)}")
+                }
+            } else {
+                Text("Distance: " + String.format(Locale.US, "%.2f km", summary.distanceM / 1000.0))
+                Text("Time: ${formatRunElapsed(summary.durationS)}")
+                Text("Avg pace: ${formatRunPace(summary.avgPaceSPerKm)}")
+                Text("Max speed: " + String.format(Locale.US, "%.1f km/h", summary.maxSpeedMps * 3.6))
+            }
             val splits = remember(summary.splitsJson) { parseRunSplits(summary.splitsJson) }
             if (splits.isNotEmpty()) {
                 Text("Splits", fontWeight = FontWeight.SemiBold)
@@ -1027,18 +1074,35 @@ private fun RunSummaryCard(
                     Text("km $km   ${formatRunElapsed(seconds.toLong())}")
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = tagInput,
-                    onValueChange = { tagInput = it },
-                    label = { Text("Route tag") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { onUpdateRunTag(tagInput) }) { Text("Save tag") }
+            if (isTreadmill) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = distanceInput,
+                        onValueChange = { distanceInput = it },
+                        label = { Text("Distance (km, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { onSaveTreadmillDistance(distanceInput) }) { Text("Save distance") }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = tagInput,
+                        onValueChange = { tagInput = it },
+                        label = { Text("Route tag") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { onUpdateRunTag(tagInput) }) { Text("Save tag") }
+                }
             }
             Button(onClick = onDismissRunSummary, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         }

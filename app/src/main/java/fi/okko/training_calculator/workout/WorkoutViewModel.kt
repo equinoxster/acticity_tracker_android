@@ -430,6 +430,30 @@ class WorkoutViewModel(
         }
     }
 
+    /** Optional distance for a finished treadmill session; recomputes pace, re-stamps updated_at. */
+    fun saveTreadmillDistance(kmInput: String) {
+        val repo = runRepository ?: return
+        val current = uiState.lastCompletedRun ?: return
+        val km = parseDecimalInput(kmInput)
+        if (km == null || km <= 0) {
+            uiState = uiState.copy(runSessionMessage = "Enter a distance like 5.0")
+            return
+        }
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                repo.updateRunDistance(current.summary.id, km * 1000.0)
+                repo.getRunSummary(current.summary.id)
+            }
+            if (updated != null) {
+                uiState = uiState.copy(
+                    lastCompletedRun = current.copy(summary = updated),
+                    completedRunWorkoutVersion = uiState.completedRunWorkoutVersion + 1,
+                    runSessionMessage = null
+                )
+            }
+        }
+    }
+
     fun onRunSessionStateChanged(state: RunSessionState?) {
         when (state?.status) {
             null -> {
