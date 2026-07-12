@@ -8,6 +8,7 @@ object Route {
     const val HISTORY = "history"
     const val STATS = "stats"
     const val SETTINGS = "settings"
+    const val PHOTOS = "photos"
 }
 
 

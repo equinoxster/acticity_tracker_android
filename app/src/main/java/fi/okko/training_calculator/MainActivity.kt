@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,7 @@ import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.navigation.Route
+import fi.okko.training_calculator.photos.PhotosScreen
 import fi.okko.training_calculator.regime.RegimeCreateScreen
 import fi.okko.training_calculator.regime.RegimeScreen
 import fi.okko.training_calculator.regime.RegimeViewModel
@@ -99,7 +101,10 @@ private fun TrainingTrackerApp() {
             restApiSyncService = app.restApiSyncService,
             bodyWeightRepository = app.bodyWeightRepository,
             displayPrefs = app.displayPrefs,
-            runRepository = app.runRepository
+            runRepository = app.runRepository,
+            photoRepository = app.photoRepository,
+            photosApiClient = app.photosApiClient,
+            photoStorage = app.photoStorage
         )
     }
 
@@ -113,6 +118,7 @@ private fun TrainingTrackerApp() {
     val statsViewModel: StatsViewModel = viewModel(factory = factory)
     val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
     val regimeViewModel: RegimeViewModel = viewModel(factory = factory)
+    val photosViewModel: fi.okko.training_calculator.photos.PhotosViewModel = viewModel(factory = factory)
 
     LaunchedEffect(workoutViewModel.uiState.completedWorkoutVersion) {
         if (workoutViewModel.uiState.completedWorkoutVersion > 0) {
@@ -157,6 +163,7 @@ private fun TrainingTrackerApp() {
     // and silent when the REST API is not configured.
     LaunchedEffect(Unit) {
         settingsViewModel.autoSyncOnLaunch()
+        photosViewModel.retryPending()
     }
 
     // When the regime launches today's workout, start it in the WorkoutViewModel and jump to
@@ -236,7 +243,8 @@ private fun TrainingTrackerApp() {
             if (!focusMode) {
                 AppTopBar(
                     currentRoute = currentRoute,
-                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
+                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) },
+                    onPhotosClick = { navController.navigateTopLevel(Route.PHOTOS) }
                 )
             }
         },
@@ -475,6 +483,23 @@ private fun TrainingTrackerApp() {
                 )
             }
 
+            composable(Route.PHOTOS) {
+                LaunchedEffect(Unit) {
+                    photosViewModel.refresh()
+                }
+                PhotosScreen(
+                    uiState = photosViewModel.uiState,
+                    photoStorage = app.photoStorage,
+                    onPhotoCaptured = photosViewModel::onPhotoCaptured,
+                    onOpenFullscreen = photosViewModel::openFullscreen,
+                    onCloseFullscreen = photosViewModel::closeFullscreen,
+                    onRequestDelete = photosViewModel::requestDelete,
+                    onCancelDelete = photosViewModel::cancelDelete,
+                    onConfirmDelete = photosViewModel::confirmDelete,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             composable(Route.SETTINGS) {
                 SettingsScreen(
                     uiState = settingsViewModel.uiState,
@@ -533,7 +558,8 @@ private val routeTitles = mapOf(
     Route.MOVES to "Moves",
     Route.HISTORY to "History",
     Route.STATS to "Stats",
-    Route.SETTINGS to "Settings"
+    Route.SETTINGS to "Settings",
+    Route.PHOTOS to "Progress photos"
 )
 
 internal fun NavHostController.navigateTopLevel(route: String) {
@@ -575,7 +601,8 @@ internal fun NavHostController.navigateTopLevel(route: String) {
 @Composable
 private fun AppTopBar(
     currentRoute: String?,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onPhotosClick: () -> Unit
 ) {
     CenterAlignedTopAppBar(
         title = {
@@ -585,6 +612,17 @@ private fun AppTopBar(
             )
         },
         actions = {
+            IconButton(onClick = onPhotosClick) {
+                Icon(
+                    imageVector = Icons.Filled.PhotoCamera,
+                    contentDescription = "Progress photos",
+                    tint = if (currentRoute == Route.PHOTOS) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
             IconButton(onClick = onSettingsClick) {
                 Icon(
                     imageVector = Icons.Filled.Settings,

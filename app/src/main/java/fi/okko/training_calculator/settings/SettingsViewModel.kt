@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.photos.PhotoStorage
 import fi.okko.training_calculator.sync.NetworkSyncResult
 import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.sync.RestLoginResult
@@ -67,7 +68,8 @@ class SettingsViewModel(
     private val syncSettingsStore: SyncSettingsStore,
     private val settingsDataService: SettingsDataService,
     private val restApiSyncService: RestApiSyncService,
-    private val displayPrefs: DisplayPrefs
+    private val displayPrefs: DisplayPrefs,
+    private val photoStorage: PhotoStorage
 ) : ViewModel() {
 
     var uiState by mutableStateOf(
@@ -488,6 +490,7 @@ class SettingsViewModel(
             withContext(Dispatchers.IO) {
                 restApiSyncService.logout()
                 settingsDataService.clearTrainingData()
+                photoStorage.clearAll()
             }
             reloadMoveCount()
             uiState = uiState.copy(
