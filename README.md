@@ -92,33 +92,47 @@ This app is now implemented as a local SQLite exercise tracker with a clean sepa
     - Upload-all command that pushes the full local dataset to server (`moves`, templates, workouts, HIIT data)
     - Push all moves to REST endpoint (`POST <baseUrl>/moves`)
 
-## REST API Sync Contract
+## REST API Sync Contract (v2)
 
 - Authentication header: `X-Api-Key: <api key>`
 - Base URL is set in Settings.
 - Upload URL for workouts is built as: `baseUrl + workoutPostPathSuffix`
 
+### Sync model
+
+Multi-device **last-write-wins** sync. Every synced item carries a client-set
+`updated_at` (epoch millis, stamped when the item last changed on a device);
+an incoming item replaces a stored one only when strictly newer. Deletions
+travel as **tombstones** (`{"entity","key","deleted_at"}`): a tombstone deletes
+an item only when newer than the item's `updated_at`, and a newer re-creation
+resurrects it. Natural keys only — names for moves/templates (lowercased +
+trimmed in tombstone keys), `started_at` for workouts, `"active"` for the
+active regime. The reference server implementation lives in the sibling
+`training-calculator-backup` repo (see its `RUNBOOK.md` for deployment).
+
+The app performs a stateless full sync (`syncAll`): POST the complete local
+dataset, then GET the server's and merge it locally by the same LWW rules.
+This runs automatically once per app launch (skipped while a workout is in
+progress), and manually via Settings → "Sync now". Each finished workout is
+additionally pushed immediately; a lost push heals on the next full sync.
+A local "Delete all data" or XML import clears local tombstones so the next
+sync restores from the server instead of wiping it.
+
 ### Endpoints used by the app
 
 - `POST <baseUrl><workoutPostPathSuffix>`
-  - Uploads one completed workout (`type: standard`) or one completed HIIT workout (`type: hiit`)
+  - Uploads one completed workout (`type: standard`) or one completed HIIT workout (`type: hiit`), including its `updated_at`
 - `GET <baseUrl>/sync`
-  - Returns a JSON object that may contain:
-    - `moves`
-    - `workout_templates`
-    - `hiit_templates`
-    - `workouts`
-    - `hiit_workouts`
+  - Returns the full dataset with keys:
+    - `moves`, `workout_templates`, `hiit_templates`, `workouts`, `hiit_workouts`
+    - `regime_templates` — regime definitions with slots referencing workout/HIIT templates by name
+    - `active_regime` — the single active regime document (or `null`), including its slot snapshot and completion log; log entries reference workouts by `started_at`
+    - `tombstones`
 - `POST <baseUrl>/sync`
-  - Uploads full local dataset in one request with keys:
-    - `moves`
-    - `workout_templates`
-    - `hiit_templates`
-    - `workouts`
-    - `hiit_workouts`
-  - The document shape is the same as the pull JSON below; workout entries include `side` and `duration_seconds` just like the per-workout upload
-- `POST <baseUrl>/moves`
-  - Uploads all moves
+  - Uploads the full local dataset in the same shape
+
+The regime documents deliberately exclude the transient `in_progress_*`
+session-arming state — that stays device-local.
 
 ### Pull JSON shape (accepted by app)
 

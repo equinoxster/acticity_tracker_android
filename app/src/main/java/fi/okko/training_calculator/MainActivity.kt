@@ -138,6 +138,12 @@ private fun TrainingTrackerApp() {
         workoutViewModel.onHiitSessionStateChanged(HiitSessionHolder.state)
     }
 
+    // Two-way REST sync once per process at launch; skipped while a session is open
+    // and silent when the REST API is not configured.
+    LaunchedEffect(Unit) {
+        settingsViewModel.autoSyncOnLaunch()
+    }
+
     // When the regime launches today's workout, start it in the WorkoutViewModel and jump to
     // the tab. The request is consumed before acting so re-runs of this effect after activity
     // recreation (the version counter survives in the ViewModel) are no-ops.
@@ -456,9 +462,7 @@ private fun TrainingTrackerApp() {
                     onRestApiUrlChanged = settingsViewModel::onRestApiUrlChanged,
                     onRestApiKeyChanged = settingsViewModel::onRestApiKeyChanged,
                     onRestWorkoutPostPathChanged = settingsViewModel::onRestWorkoutPostPathChanged,
-                    onSyncDataFromRestApi = settingsViewModel::syncDataFromRestApi,
-                    onSyncAllDataToRestApi = settingsViewModel::syncAllDataToRestApi,
-                    onPushAllMovesToRestApi = settingsViewModel::pushAllMovesToRestApi,
+                    onSyncNow = settingsViewModel::syncNow,
                     onResetRestApiCredentials = settingsViewModel::resetRestApiCredentials,
                     modifier = Modifier.fillMaxSize()
                 )

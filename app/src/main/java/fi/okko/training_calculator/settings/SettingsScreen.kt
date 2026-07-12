@@ -54,9 +54,7 @@ fun SettingsScreen(
     onRestApiUrlChanged: (String) -> Unit,
     onRestApiKeyChanged: (String) -> Unit,
     onRestWorkoutPostPathChanged: (String) -> Unit,
-    onSyncDataFromRestApi: () -> Unit,
-    onSyncAllDataToRestApi: () -> Unit,
-    onPushAllMovesToRestApi: () -> Unit,
+    onSyncNow: () -> Unit,
     onResetRestApiCredentials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -252,20 +250,16 @@ fun SettingsScreen(
                 )
 
                 val restSyncAt = uiState.lastSuccessfulRestSyncAt
-                if (restSyncAt != null) {
-                    Text("Last REST sync: ${DateFormat.getDateTimeInstance().format(Date(restSyncAt))}")
-                }
+                Text(
+                    if (restSyncAt != null) {
+                        "Last sync: ${DateFormat.getDateTimeInstance().format(Date(restSyncAt))}"
+                    } else {
+                        "Never synced"
+                    }
+                )
 
-                Button(onClick = onSyncDataFromRestApi, enabled = !uiState.isBusy) {
-                    Text("Pull Data from Server")
-                }
-
-                Button(onClick = onSyncAllDataToRestApi, enabled = !uiState.isBusy) {
-                    Text("Upload All Data to Server")
-                }
-
-                Button(onClick = onPushAllMovesToRestApi, enabled = !uiState.isBusy) {
-                    Text("Push All Moves to Server")
+                Button(onClick = onSyncNow, enabled = !uiState.isBusy) {
+                    Text("Sync now")
                 }
 
                 Button(

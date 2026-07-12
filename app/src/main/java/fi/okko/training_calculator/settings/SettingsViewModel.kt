@@ -8,10 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.sync.NetworkSyncResult
-import fi.okko.training_calculator.sync.RestApiResult
 import fi.okko.training_calculator.sync.RestApiSyncService
-import fi.okko.training_calculator.sync.RestUploadResult
-import fi.okko.training_calculator.sync.RestSyncResult
+import fi.okko.training_calculator.sync.RestSyncAllResult
 import fi.okko.training_calculator.sync.SmbBackupImportItem
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.SyncFailureReason
@@ -96,6 +94,11 @@ class SettingsViewModel(
     // Set by any user-initiated credential change so a slow first load cannot
     // clobber values typed (or reset) while the store was still being read.
     private var credentialsEdited = false
+
+    companion object {
+        // Once per process, not per ViewModel: activity recreation must not re-sync.
+        private val launchSyncStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
 
     private fun persistAsync(write: () -> Unit) {
         persistScope.launch { write() }
@@ -422,63 +425,48 @@ class SettingsViewModel(
         uiState = uiState.copy(restWorkoutPostPath = path)
     }
 
-    fun syncDataFromRestApi() {
+    /** Two-way full sync (push all, then pull + LWW merge), driven by the Sync now button. */
+    fun syncNow() {
         runBusyTask {
-            val result = withContext(Dispatchers.IO) { restApiSyncService.pullAndImportData() }
-            when (result) {
-                is RestSyncResult.Success -> {
-                    val s = result.stats
-                    val syncedAt = System.currentTimeMillis()
-                    withContext(persistDispatcher) { syncSettingsStore.setLastSuccessfulRestSyncAt(syncedAt) }
-                    reloadMoveCount()
-                    uiState = uiState.copy(
-                        lastSuccessfulRestSyncAt = syncedAt,
-                        statusMessage = "REST sync done. " +
-                            "Moves: +${s.importedMoves}, Workouts: +${s.importedWorkouts}, " +
-                            "HIIT: +${s.importedHiitWorkouts}, Templates: +${s.importedTemplates}, " +
-                            "HIIT Templates: +${s.importedHiitTemplates}.",
-                        dataReloadVersion = uiState.dataReloadVersion + 1
-                    )
-                }
-                RestSyncResult.NotConfigured -> uiState = uiState.copy(
-                    statusMessage = "REST API URL and key must be configured before syncing."
-                )
-                is RestSyncResult.Failure -> uiState = uiState.copy(
-                    statusMessage = "REST sync failed: ${result.message}"
+            performRestSync(silent = false)
+        }
+    }
+
+    /**
+     * Launch-time sync: once per process, silent when unconfigured, never blocks the
+     * UI. Failures only surface through the status line.
+     */
+    fun autoSyncOnLaunch() {
+        if (!launchSyncStarted.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            performRestSync(silent = true)
+        }
+    }
+
+    private suspend fun performRestSync(silent: Boolean) {
+        val result = withContext(Dispatchers.IO) { restApiSyncService.syncAll() }
+        when (result) {
+            is RestSyncAllResult.Success -> {
+                val syncedAt = System.currentTimeMillis()
+                withContext(persistDispatcher) { syncSettingsStore.setLastSuccessfulRestSyncAt(syncedAt) }
+                reloadMoveCount()
+                val pulled = result.pulled
+                uiState = uiState.copy(
+                    lastSuccessfulRestSyncAt = syncedAt,
+                    statusMessage = "Sync done. Pulled — moves: +${pulled.importedMoves}, " +
+                        "workouts: +${pulled.importedWorkouts}, HIIT: +${pulled.importedHiitWorkouts}, " +
+                        "templates: +${pulled.importedTemplates}, HIIT templates: +${pulled.importedHiitTemplates}.",
+                    dataReloadVersion = uiState.dataReloadVersion + 1
                 )
             }
-        }
-    }
-
-    fun syncAllDataToRestApi() {
-        runBusyTask {
-            val result = withContext(Dispatchers.IO) { restApiSyncService.pushAllDataToServer() }
-            uiState = uiState.copy(
-                statusMessage = when (result) {
-                    RestUploadResult.NotConfigured -> "REST API URL and key must be configured before upload."
-                    is RestUploadResult.Failure -> "REST upload failed: ${result.message}"
-                    is RestUploadResult.Success -> {
-                        val s = result.stats
-                        "REST upload done. " +
-                            "Moves: ${s.uploadedMoves}, Workouts: ${s.uploadedWorkouts}, " +
-                            "HIIT: ${s.uploadedHiitWorkouts}, Templates: ${s.uploadedTemplates}, " +
-                            "HIIT Templates: ${s.uploadedHiitTemplates}."
-                    }
+            RestSyncAllResult.NotConfigured ->
+                if (!silent) {
+                    uiState = uiState.copy(statusMessage = "REST API URL and key must be configured before syncing.")
                 }
-            )
-        }
-    }
-
-    fun pushAllMovesToRestApi() {
-        runBusyTask {
-            val result = withContext(Dispatchers.IO) { restApiSyncService.pushMoves(moveIds = null) }
-            uiState = uiState.copy(
-                statusMessage = when (result) {
-                    RestApiResult.Success -> "All moves pushed to REST API successfully."
-                    RestApiResult.NotConfigured -> "REST API URL and key must be configured."
-                    is RestApiResult.Failure -> "Push moves failed: ${result.message}"
-                }
-            )
+            RestSyncAllResult.SkippedActiveSession ->
+                uiState = uiState.copy(statusMessage = "Sync skipped: a workout is in progress.")
+            is RestSyncAllResult.Failure ->
+                uiState = uiState.copy(statusMessage = "Sync failed: ${result.message}")
         }
     }
 

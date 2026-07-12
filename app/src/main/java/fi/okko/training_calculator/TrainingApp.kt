@@ -26,6 +26,6 @@ class TrainingApp : Application() {
     val syncSettingsStore: SyncSettingsStore by lazy { SyncSettingsStore(this) }
     val settingsDataService: SettingsDataService by lazy { SettingsDataService(dbHelper) }
     val restApiSyncService: RestApiSyncService by lazy {
-        RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository)
+        RestApiSyncService(syncSettingsStore, moveRepository, workoutRepository, regimeRepository, dbHelper)
     }
 }

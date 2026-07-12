@@ -160,6 +160,9 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 TABLES_DELETE_ORDER.forEach { table ->
                     db.delete(table, null, null)
                 }
+                // Restoring a backup is a local reset: stale tombstones must not delete
+                // freshly restored rows on the next REST sync.
+                db.delete("sync_tombstones", null, null)
 
                 TABLES_INSERT_ORDER.forEach { table ->
                     tableRows[table].orEmpty().forEach { values ->

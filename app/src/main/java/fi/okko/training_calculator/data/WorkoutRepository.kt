@@ -178,6 +178,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val values = ContentValues().apply {
             put("ended_at", endedAt)
             put("duration_seconds", durationSeconds)
+            put("updated_at", endedAt)
         }
         db.update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
     }
@@ -344,13 +345,19 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             put("weight", weight)
             put("duration_seconds", durationSeconds)
         }
-        return db.update("workout_entries", values, "id = ?", arrayOf(entryId.toString())) > 0
+        val updated = db.update("workout_entries", values, "id = ?", arrayOf(entryId.toString())) > 0
+        if (updated) {
+            stampWorkoutOfEntry(db, entryId)
+        }
+        return updated
     }
 
     fun deleteWorkoutEntry(entryId: Long): Boolean {
         val db = dbHelper.writableDatabase
         db.beginTransaction()
         try {
+            // Stamp before deleting: the parent lookup needs the entry row.
+            stampWorkoutOfEntry(db, entryId)
             val deleted = db.delete("workout_entries", "id = ?", arrayOf(entryId.toString())) > 0
             if (deleted) {
                 // Remove workout_sets rows whose entries are all gone so move counts stay accurate
@@ -368,6 +375,21 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** History edits change the workout's synced content — bump its LWW timestamp. */
+    private fun stampWorkoutOfEntry(db: SQLiteDatabase, entryId: Long) {
+        db.execSQL(
+            """
+            UPDATE workouts SET updated_at = ?
+            WHERE id = (
+                SELECT ws.workout_id FROM workout_entries we
+                INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                WHERE we.id = ?
+            )
+            """.trimIndent(),
+            arrayOf<Any>(System.currentTimeMillis(), entryId)
+        )
     }
 
     fun getWorkoutHistory(
@@ -396,7 +418,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                      FROM workout_entries we
                      INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                      WHERE ws.workout_id = w.id
-                   ), 0)
+                   ), 0),
+                   COALESCE(w.updated_at, 0)
             FROM workouts w
                           WHERE w.ended_at IS NOT NULL$startedAtRangeClause
             ORDER BY w.started_at DESC
@@ -413,7 +436,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     durationSeconds = cursor.getLong(3),
                     moveCount = cursor.getInt(4),
                     setCount = cursor.getInt(5),
-                    composition = compositions[workoutId]
+                    composition = compositions[workoutId],
+                    updatedAtMillis = cursor.getLong(6)
                 )
             }
             return items
@@ -438,7 +462,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE(h.round_count, 0),
                    COALESCE(h.total_activity_seconds, 0),
                    COALESCE(h.total_rest_seconds, 0),
-                   t.name
+                   t.name,
+                   COALESCE(h.updated_at, 0)
             FROM hiit_workouts h
             INNER JOIN hiit_templates t ON t.id = h.template_id
             WHERE h.ended_at IS NOT NULL$startedAtRangeClause
@@ -458,7 +483,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     roundCount = cursor.getInt(6),
                     totalActivitySeconds = cursor.getInt(7),
                     totalRestSeconds = cursor.getInt(8),
-                    templateName = cursor.getString(9)
+                    templateName = cursor.getString(9),
+                    updatedAtMillis = cursor.getLong(10)
                 )
             }
             return items
@@ -727,7 +753,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT id, name, created_at
+            SELECT id, name, created_at, updated_at
             FROM workout_templates
             ORDER BY name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -738,7 +764,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 templates += WorkoutTemplate(
                     id = cursor.getLong(0),
                     name = cursor.getString(1),
-                    createdAtMillis = cursor.getLong(2)
+                    createdAtMillis = cursor.getLong(2),
+                    updatedAtMillis = cursor.getLong(3)
                 )
             }
             return templates
@@ -777,7 +804,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT id, name, warmup_seconds, cooldown_seconds, created_at
+            SELECT id, name, warmup_seconds, cooldown_seconds, created_at, updated_at
             FROM hiit_templates
             ORDER BY name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -790,7 +817,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     name = cursor.getString(1),
                     warmupSeconds = cursor.getInt(2),
                     cooldownSeconds = cursor.getInt(3),
-                    createdAtMillis = cursor.getLong(4)
+                    createdAtMillis = cursor.getLong(4),
+                    updatedAtMillis = cursor.getLong(5)
                 )
             }
             return templates
@@ -861,6 +889,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                             put("warmup_seconds", warmupSeconds.coerceAtLeast(0))
                             put("cooldown_seconds", cooldownSeconds.coerceAtLeast(0))
                             put("created_at", System.currentTimeMillis())
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -874,6 +903,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     put("name", name)
                     put("warmup_seconds", warmupSeconds.coerceAtLeast(0))
                     put("cooldown_seconds", cooldownSeconds.coerceAtLeast(0))
+                    put("updated_at", System.currentTimeMillis())
                 },
                 "id = ?",
                 arrayOf(targetTemplateId.toString())
@@ -905,7 +935,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 shouldDeleteOriginalTemplate(templateId, conflictingId) &&
                 !hiitTemplateHasWorkouts(db, templateId)
             ) {
+                val originalName = singleString(db, "SELECT name FROM hiit_templates WHERE id = ?", templateId)
                 db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString()))
+                if (originalName != null) {
+                    SyncMeta.recordTombstone(db, SyncMeta.HIIT_TEMPLATE, SyncMeta.nameKey(originalName))
+                }
             }
 
                 HiitTemplateUpsertResult.Saved(targetTemplateId)
@@ -924,7 +958,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         return try {
             db.transaction {
                 if (hiitTemplateHasWorkouts(db, templateId)) return@transaction false
-                db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
+                val name = singleString(db, "SELECT name FROM hiit_templates WHERE id = ?", templateId)
+                val deleted = db.delete("hiit_templates", "id = ?", arrayOf(templateId.toString())) > 0
+                if (deleted && name != null) {
+                    SyncMeta.recordTombstone(db, SyncMeta.HIIT_TEMPLATE, SyncMeta.nameKey(name))
+                }
+                deleted
             }
         } catch (_: SQLiteConstraintException) {
             false
@@ -983,6 +1022,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     put("total_rest_seconds", totalRestSeconds)
                     put("warmup_seconds", warmupSeconds)
                     put("cooldown_seconds", cooldownSeconds)
+                    put("updated_at", endedAtMillis)
                 },
                 "id = ?",
                 arrayOf(workoutId.toString())
@@ -1112,6 +1152,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     ContentValues().apply {
                         put("name", name)
                         put("created_at", System.currentTimeMillis())
+                        put("updated_at", System.currentTimeMillis())
                     }
                 )
 
@@ -1173,6 +1214,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         ContentValues().apply {
                             put("name", name)
                             put("created_at", System.currentTimeMillis())
+                            put("updated_at", System.currentTimeMillis())
                         }
                     )
                 }
@@ -1184,6 +1226,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 "workout_templates",
                 ContentValues().apply {
                     put("name", name)
+                    put("updated_at", System.currentTimeMillis())
                 },
                 "id = ?",
                 arrayOf(targetTemplateId.toString())
@@ -1212,7 +1255,11 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             }
 
             if (shouldDeleteOriginalTemplate(templateId, conflictingId)) {
+                val originalName = singleString(db, "SELECT name FROM workout_templates WHERE id = ?", templateId!!)
                 db.delete("workout_templates", "id = ?", arrayOf(templateId.toString()))
+                if (originalName != null) {
+                    SyncMeta.recordTombstone(db, SyncMeta.WORKOUT_TEMPLATE, SyncMeta.nameKey(originalName))
+                }
             }
 
                 TemplateUpsertResult.Saved(targetTemplateId)
@@ -1224,19 +1271,44 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun deleteTemplate(templateId: Long): Boolean {
         val db = dbHelper.writableDatabase
-        return db.delete("workout_templates", "id = ?", arrayOf(templateId.toString())) > 0
+        val name = singleString(db, "SELECT name FROM workout_templates WHERE id = ?", templateId)
+        val deleted = db.delete("workout_templates", "id = ?", arrayOf(templateId.toString())) > 0
+        if (deleted && name != null) {
+            SyncMeta.recordTombstone(db, SyncMeta.WORKOUT_TEMPLATE, SyncMeta.nameKey(name))
+        }
+        return deleted
     }
 
     fun deleteWorkout(workoutId: Long): Boolean {
         val db = dbHelper.writableDatabase
-        val deleted = db.delete("workouts", "id = ?", arrayOf(workoutId.toString()))
-        return deleted > 0
+        val startedAt = singleLong(db, "SELECT started_at FROM workouts WHERE id = ?", workoutId)
+        val deleted = db.delete("workouts", "id = ?", arrayOf(workoutId.toString())) > 0
+        if (deleted && startedAt != null) {
+            SyncMeta.recordTombstone(db, SyncMeta.WORKOUT, SyncMeta.startedAtKey(startedAt))
+        }
+        return deleted
     }
 
     fun deleteHiitWorkout(workoutId: Long): Boolean {
         val db = dbHelper.writableDatabase
-        val deleted = db.delete("hiit_workouts", "id = ?", arrayOf(workoutId.toString()))
-        return deleted > 0
+        val startedAt = singleLong(db, "SELECT started_at FROM hiit_workouts WHERE id = ?", workoutId)
+        val deleted = db.delete("hiit_workouts", "id = ?", arrayOf(workoutId.toString())) > 0
+        if (deleted && startedAt != null) {
+            SyncMeta.recordTombstone(db, SyncMeta.HIIT_WORKOUT, SyncMeta.startedAtKey(startedAt))
+        }
+        return deleted
+    }
+
+    private fun singleString(db: SQLiteDatabase, sql: String, id: Long): String? {
+        db.rawQuery(sql, arrayOf(id.toString())).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }
+
+    private fun singleLong(db: SQLiteDatabase, sql: String, id: Long): Long? {
+        db.rawQuery(sql, arrayOf(id.toString())).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
     }
 
     fun getWorkoutStats(dateRange: DateRange = DateRange.ALL_TIME): WorkoutStats? {
@@ -1604,7 +1676,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     SELECT COUNT(*) FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                     WHERE ws.workout_id = w.id
-                ), 0)
+                ), 0),
+                COALESCE(w.updated_at, 0)
             FROM workouts w WHERE w.id = ?
             """.trimIndent(),
             arrayOf(workoutId.toString())
@@ -1616,7 +1689,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 endedAtMillis = cursor.getLong(2),
                 durationSeconds = cursor.getLong(3),
                 moveCount = cursor.getInt(4),
-                setCount = cursor.getInt(5)
+                setCount = cursor.getInt(5),
+                updatedAtMillis = cursor.getLong(6)
             )
         }
     }
@@ -1628,7 +1702,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             SELECT h.id, h.started_at, COALESCE(h.ended_at, 0), COALESCE(h.duration_seconds, 0),
                    COALESCE(h.warmup_seconds, 0), COALESCE(h.cooldown_seconds, 0),
                    COALESCE(h.round_count, 0), COALESCE(h.total_activity_seconds, 0),
-                   COALESCE(h.total_rest_seconds, 0), t.name
+                   COALESCE(h.total_rest_seconds, 0), t.name, COALESCE(h.updated_at, 0)
             FROM hiit_workouts h
             INNER JOIN hiit_templates t ON t.id = h.template_id
             WHERE h.id = ?
@@ -1646,7 +1720,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 roundCount = cursor.getInt(6),
                 totalActivitySeconds = cursor.getInt(7),
                 totalRestSeconds = cursor.getInt(8),
-                templateName = cursor.getString(9)
+                templateName = cursor.getString(9),
+                updatedAtMillis = cursor.getLong(10)
             )
         }
     }
@@ -1735,7 +1810,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         endedAt: Long,
         durationSeconds: Long,
         entries: List<RemoteWorkoutEntry>,
-        moveIdByName: Map<String, Long>
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long = 0
     ): Boolean {
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -1744,6 +1820,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 put("started_at", startedAt)
                 put("ended_at", endedAt)
                 put("duration_seconds", durationSeconds)
+                put("updated_at", updatedAtMillis)
             })
             val setIdByMoveIdx = mutableMapOf<Int, Long>()
             entries.forEach { entry ->
@@ -1786,7 +1863,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         totalRestSeconds: Int,
         templateId: Long,
         phases: List<RemoteHiitPhase>,
-        moveIdByName: Map<String, Long>
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long = 0
     ): Boolean {
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -1801,6 +1879,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 put("round_count", roundCount)
                 put("total_activity_seconds", totalActivitySeconds)
                 put("total_rest_seconds", totalRestSeconds)
+                put("updated_at", updatedAtMillis)
             })
             phases.forEach { phase ->
                 val moveId = phase.moveName?.let { moveIdByName[it.lowercase()] }
@@ -1827,7 +1906,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         name: String,
         createdAt: Long,
         entries: List<RemoteTemplateEntry>,
-        moveIdByName: Map<String, Long>
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long = 0
     ): Boolean {
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -1835,6 +1915,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             val templateId = db.insertOrThrow("workout_templates", null, ContentValues().apply {
                 put("name", name)
                 put("created_at", createdAt)
+                put("updated_at", updatedAtMillis)
             })
             entries.forEach { entry ->
                 val moveId = moveIdByName[entry.moveName.lowercase()] ?: return@forEach
@@ -1864,7 +1945,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         cooldownSeconds: Int,
         createdAt: Long,
         rounds: List<RemoteHiitRound>,
-        moveIdByName: Map<String, Long>
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long = 0
     ): Long? {
         val db = dbHelper.writableDatabase
         db.beginTransaction()
@@ -1874,6 +1956,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 put("warmup_seconds", warmupSeconds)
                 put("cooldown_seconds", cooldownSeconds)
                 put("created_at", createdAt)
+                put("updated_at", updatedAtMillis)
             })
             rounds.forEach { round ->
                 val moveId = moveIdByName[round.moveName.lowercase()] ?: return@forEach
@@ -1891,6 +1974,177 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             null
         } finally {
             db.endTransaction()
+        }
+    }
+
+    /** True while any workout or HIIT session is still open — sync must not run then. */
+    fun hasOpenSession(): Boolean {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT EXISTS(SELECT 1 FROM workouts WHERE ended_at IS NULL)
+                OR EXISTS(SELECT 1 FROM hiit_workouts WHERE ended_at IS NULL)
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            return cursor.moveToFirst() && cursor.getInt(0) == 1
+        }
+    }
+
+    fun getWorkoutStartedAt(workoutId: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT started_at FROM workouts WHERE id = ?", workoutId)
+
+    fun getHiitWorkoutStartedAt(workoutId: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT started_at FROM hiit_workouts WHERE id = ?", workoutId)
+
+    fun findWorkoutIdByStartedAt(startedAt: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT id FROM workouts WHERE started_at = ?", startedAt)
+
+    fun findHiitWorkoutIdByStartedAt(startedAt: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT id FROM hiit_workouts WHERE started_at = ?", startedAt)
+
+    fun getWorkoutUpdatedAt(startedAt: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT updated_at FROM workouts WHERE started_at = ?", startedAt)
+
+    fun getHiitWorkoutUpdatedAt(startedAt: Long): Long? =
+        singleLong(dbHelper.readableDatabase, "SELECT updated_at FROM hiit_workouts WHERE started_at = ?", startedAt)
+
+    fun getTemplateUpdatedAtByName(name: String): Long? {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT updated_at FROM workout_templates WHERE name = ? COLLATE NOCASE",
+            arrayOf(name.trim())
+        ).use { cursor -> return if (cursor.moveToFirst()) cursor.getLong(0) else null }
+    }
+
+    fun getHiitTemplateUpdatedAtByName(name: String): Long? {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT updated_at FROM hiit_templates WHERE name = ? COLLATE NOCASE",
+            arrayOf(name.trim())
+        ).use { cursor -> return if (cursor.moveToFirst()) cursor.getLong(0) else null }
+    }
+
+    /**
+     * LWW replace of a synced workout: only applies when the remote copy is strictly
+     * newer than the local one, and never touches a still-open local session. The
+     * local row is deleted (children cascade) and reinserted from the remote payload
+     * WITHOUT recording a tombstone — this is a replacement, not a user deletion.
+     */
+    fun replaceWorkoutFromRemote(
+        startedAt: Long,
+        endedAt: Long,
+        durationSeconds: Long,
+        entries: List<RemoteWorkoutEntry>,
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val localId = findWorkoutIdByStartedAt(startedAt) ?: return false
+        val localUpdatedAt = getWorkoutUpdatedAt(startedAt) ?: 0
+        if (updatedAtMillis <= localUpdatedAt) return false
+        if (!isWorkoutClosed(db, localId)) return false
+        db.delete("workouts", "id = ?", arrayOf(localId.toString()))
+        return insertWorkoutFromRemote(startedAt, endedAt, durationSeconds, entries, moveIdByName, updatedAtMillis)
+    }
+
+    private fun isWorkoutClosed(db: SQLiteDatabase, workoutId: Long): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM workouts WHERE id = ? AND ended_at IS NOT NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor -> return cursor.moveToFirst() && cursor.getInt(0) == 1 }
+    }
+
+    fun replaceHiitWorkoutFromRemote(
+        startedAt: Long,
+        endedAt: Long,
+        durationSeconds: Long,
+        warmupSeconds: Int,
+        cooldownSeconds: Int,
+        roundCount: Int,
+        totalActivitySeconds: Int,
+        totalRestSeconds: Int,
+        templateId: Long,
+        phases: List<RemoteHiitPhase>,
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val localId = findHiitWorkoutIdByStartedAt(startedAt) ?: return false
+        val localUpdatedAt = getHiitWorkoutUpdatedAt(startedAt) ?: 0
+        if (updatedAtMillis <= localUpdatedAt) return false
+        if (!isHiitWorkoutClosed(db, localId)) return false
+        db.delete("hiit_workouts", "id = ?", arrayOf(localId.toString()))
+        return insertHiitWorkoutFromRemote(
+            startedAt, endedAt, durationSeconds, warmupSeconds, cooldownSeconds,
+            roundCount, totalActivitySeconds, totalRestSeconds, templateId, phases,
+            moveIdByName, updatedAtMillis
+        )
+    }
+
+    private fun isHiitWorkoutClosed(db: SQLiteDatabase, workoutId: Long): Boolean {
+        db.rawQuery(
+            "SELECT EXISTS(SELECT 1 FROM hiit_workouts WHERE id = ? AND ended_at IS NOT NULL)",
+            arrayOf(workoutId.toString())
+        ).use { cursor -> return cursor.moveToFirst() && cursor.getInt(0) == 1 }
+    }
+
+    fun replaceWorkoutTemplateFromRemote(
+        name: String,
+        createdAt: Long,
+        entries: List<RemoteTemplateEntry>,
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val localUpdatedAt = getTemplateUpdatedAtByName(name) ?: return false
+        if (updatedAtMillis <= localUpdatedAt) return false
+        db.delete("workout_templates", "name = ? COLLATE NOCASE", arrayOf(name.trim()))
+        return insertWorkoutTemplateFromRemote(name, createdAt, entries, moveIdByName, updatedAtMillis)
+    }
+
+    fun replaceHiitTemplateFromRemote(
+        name: String,
+        warmupSeconds: Int,
+        cooldownSeconds: Int,
+        createdAt: Long,
+        rounds: List<RemoteHiitRound>,
+        moveIdByName: Map<String, Long>,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val localUpdatedAt = getHiitTemplateUpdatedAtByName(name) ?: return false
+        if (updatedAtMillis <= localUpdatedAt) return false
+        // hiit_workouts.template_id is ON DELETE RESTRICT: replace content in place
+        // instead of delete+insert when workouts reference the template.
+        val templateId = singleLongByName(db, "SELECT id FROM hiit_templates WHERE name = ? COLLATE NOCASE", name.trim())
+            ?: return false
+        db.update(
+            "hiit_templates",
+            ContentValues().apply {
+                put("warmup_seconds", warmupSeconds)
+                put("cooldown_seconds", cooldownSeconds)
+                put("created_at", createdAt)
+                put("updated_at", updatedAtMillis)
+            },
+            "id = ?",
+            arrayOf(templateId.toString())
+        )
+        db.delete("hiit_template_rounds", "template_id = ?", arrayOf(templateId.toString()))
+        rounds.forEach { round ->
+            val moveId = moveIdByName[round.moveName.lowercase()] ?: return@forEach
+            db.insert("hiit_template_rounds", null, ContentValues().apply {
+                put("template_id", templateId)
+                put("round_index", round.roundIndex)
+                put("move_id", moveId)
+                put("activity_seconds", round.activitySeconds)
+                put("rest_seconds", round.restSeconds)
+            })
+        }
+        return true
+    }
+
+    private fun singleLongByName(db: SQLiteDatabase, sql: String, name: String): Long? {
+        db.rawQuery(sql, arrayOf(name)).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
         }
     }
 
