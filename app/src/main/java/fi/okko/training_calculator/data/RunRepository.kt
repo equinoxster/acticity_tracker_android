@@ -160,6 +160,21 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         return result
     }
 
+    /** Routes of the newest [limit] finished runs that have GPS points (route heatmap). */
+    fun loadAllRoutePoints(limit: Int = 50): List<List<TrackPoint>> {
+        val db = dbHelper.readableDatabase
+        val runIds = mutableListOf<Long>()
+        db.rawQuery(
+            """
+            SELECT DISTINCT w.id FROM run_workouts w
+            JOIN run_points p ON p.run_id = w.id
+            WHERE w.ended_at IS NOT NULL ORDER BY w.started_at DESC LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.toString())
+        ).use { cursor -> while (cursor.moveToNext()) runIds += cursor.getLong(0) }
+        return runIds.map { loadPoints(it) }.filter { it.size >= 2 }
+    }
+
     fun getRunHistory(fromMillis: Long, toMillis: Long): List<RunSummary> {
         return querySummaries(
             "ended_at IS NOT NULL AND started_at >= ? AND started_at < ? ORDER BY started_at DESC",

@@ -9,6 +9,58 @@ import androidx.core.database.sqlite.transaction
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
+    /** Flattened WEIGHT-tracked sets for statistics (see StatsAggregator). */
+    fun getSetRows(range: DateRange): List<SetRow> {
+        val db = dbHelper.readableDatabase
+        val start = range.startMillis(System.currentTimeMillis()) ?: 0L
+        val rows = mutableListOf<SetRow>()
+        db.rawQuery(
+            """
+            SELECT m.id, m.name, COALESCE(m.movement_group,'LEGS'), COALESCE(m.movement_height,'LOWER'),
+                   COALESCE(m.laterality,'BILATERAL'), e.reps, e.weight, COALESCE(e.side,'BOTH'),
+                   e.performed_at, w.id, w.started_at, COALESCE(w.duration_seconds, 0)
+            FROM workout_entries e
+            JOIN workout_sets ws ON ws.id = e.workout_set_id
+            JOIN workouts w ON w.id = ws.workout_id
+            JOIN moves m ON m.id = ws.move_id
+            WHERE w.ended_at IS NOT NULL AND w.started_at >= ?
+              AND COALESCE(m.tracking_mode,'WEIGHT') = 'WEIGHT'
+            ORDER BY e.performed_at
+            """.trimIndent(),
+            arrayOf(start.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rows += SetRow(
+                    moveId = cursor.getLong(0),
+                    moveName = cursor.getString(1),
+                    movementGroup = cursor.getString(2),
+                    movementHeight = cursor.getString(3),
+                    laterality = cursor.getString(4),
+                    reps = cursor.getInt(5),
+                    weight = cursor.getDouble(6),
+                    side = cursor.getString(7),
+                    performedAtMillis = cursor.getLong(8),
+                    workoutId = cursor.getLong(9),
+                    workoutStartedAtMillis = cursor.getLong(10),
+                    workoutDurationSeconds = cursor.getLong(11)
+                )
+            }
+        }
+        return rows
+    }
+
+    /** Start millis of finished workouts in range (for streaks/heatmap/habits). */
+    fun getWorkoutStartTimes(range: DateRange): List<Long> {
+        val db = dbHelper.readableDatabase
+        val start = range.startMillis(System.currentTimeMillis()) ?: 0L
+        val result = mutableListOf<Long>()
+        db.rawQuery(
+            "SELECT started_at FROM workouts WHERE ended_at IS NOT NULL AND started_at >= ?",
+            arrayOf(start.toString())
+        ).use { cursor -> while (cursor.moveToNext()) result += cursor.getLong(0) }
+        return result
+    }
+
     /**
      * Move-type composition of every completed workout matching the started_at filter,
      * keyed by workout id. One grouped query so getWorkoutHistory does not pay a

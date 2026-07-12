@@ -21,6 +21,52 @@ import fi.okko.training_calculator.sync.tombstoneWins
  */
 class RegimeRepository(private val dbHelper: TrainingDbHelper) {
 
+    data class RegimeAdherence(
+        val fulfilled: Int,
+        val plannedSoFar: Int,
+        val avgSlipDays: Double?,
+        val completedLoops: Int
+    )
+
+    /** Adherence of the active regime; null when no regime is active. */
+    fun getAdherence(): RegimeAdherence? {
+        val db = dbHelper.readableDatabase
+        val regime = db.rawQuery(
+            "SELECT id, current_loop, current_slot_index FROM active_regime LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            Triple(cursor.getLong(0), cursor.getInt(1), cursor.getInt(2))
+        }
+        val (regimeId, currentLoop, currentSlotIndex) = regime
+        val slotGaps = mutableMapOf<Int, Int>()
+        db.rawQuery(
+            "SELECT slot_index, gap_days FROM active_regime_slots WHERE active_regime_id = ? ORDER BY slot_index",
+            arrayOf(regimeId.toString())
+        ).use { cursor -> while (cursor.moveToNext()) slotGaps[cursor.getInt(0)] = cursor.getInt(1) }
+        if (slotGaps.isEmpty()) return null
+
+        data class LogRow(val slotIndex: Int, val completedAt: Long)
+        val log = mutableListOf<LogRow>()
+        db.rawQuery(
+            "SELECT slot_index, completed_at FROM regime_log WHERE active_regime_id = ? ORDER BY completed_at",
+            arrayOf(regimeId.toString())
+        ).use { cursor -> while (cursor.moveToNext()) log += LogRow(cursor.getInt(0), cursor.getLong(1)) }
+
+        val slotCount = slotGaps.size
+        val plannedSoFar = maxOf(log.size, (currentLoop - 1).coerceAtLeast(0) * slotCount + currentSlotIndex)
+        val slips = log.zipWithNext { a, b ->
+            val plannedGap = slotGaps[b.slotIndex] ?: return@zipWithNext null
+            (b.completedAt - a.completedAt) / 86_400_000.0 - plannedGap
+        }.filterNotNull()
+        return RegimeAdherence(
+            fulfilled = log.size,
+            plannedSoFar = plannedSoFar,
+            avgSlipDays = if (slips.isEmpty()) null else slips.average(),
+            completedLoops = (currentLoop - 1).coerceAtLeast(0)
+        )
+    }
+
     // ---- Regime template CRUD ----
 
     fun getRegimeTemplates(): List<RegimeTemplate> {
