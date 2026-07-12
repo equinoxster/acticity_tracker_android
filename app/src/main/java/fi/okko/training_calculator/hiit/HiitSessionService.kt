@@ -70,6 +70,7 @@ class HiitSessionService : Service() {
     private var cuePlayer: HiitCuePlayer? = null
 
     private val workoutRepository get() = (application as TrainingApp).workoutRepository
+    private val regimeRepository get() = (application as TrainingApp).regimeRepository
     private val restApiSyncService get() = (application as TrainingApp).restApiSyncService
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -215,14 +216,20 @@ class HiitSessionService : Service() {
                 durationSeconds = phase.durationSeconds
             )
         }
+        val endedAt = System.currentTimeMillis()
         withContext(Dispatchers.IO) {
             workoutRepository.completeHiitWorkout(
                 workoutId = e.workoutId,
                 templateId = e.templateId,
                 startedAtMillis = e.startedAtMillis,
-                endedAtMillis = System.currentTimeMillis(),
+                endedAtMillis = endedAt,
                 phases = records
             )
+            // Advance the regime here, not only via the UI's version-counter path: with
+            // the app swiped away there is no Activity to relay completion, and startup
+            // reconciliation would then cancel the armed slot as stale. The repository
+            // call is idempotent, so the UI path repeating it is a no-op.
+            regimeRepository.onHiitWorkoutCompleted(e.workoutId, endedAt)
             restApiSyncService.uploadHiitWorkout(e.workoutId)
         }
         HiitSessionHolder.state = e.state(HiitSessionStatus.FINISHED)
