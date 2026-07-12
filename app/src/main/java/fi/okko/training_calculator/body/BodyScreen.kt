@@ -1,5 +1,9 @@
 package fi.okko.training_calculator.body
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -670,30 +675,67 @@ private fun BodyWeightSection(
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     val unitLabel = if (uiState.useKg) "kg" else "lb"
 
+    var showEditor by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Body weight", style = MaterialTheme.typography.titleSmall)
-            uiState.bodyWeights.lastOrNull()?.let { latest ->
-                Text("Current: ${WeightUnits.format(latest.grams, uiState.useKg)} (${latest.dateKey})")
-            }
+            // Weight changes rarely: a tappable summary keeps the card calm, the
+            // editor appears only on demand.
+            val latest = uiState.bodyWeights.lastOrNull()
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showEditor = !showEditor }
             ) {
-                OutlinedTextField(
-                    value = uiState.weightInput,
-                    onValueChange = onWeightInputChanged,
-                    label = { Text("Weight ($unitLabel)") },
-                    isError = uiState.weightInputError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        latest?.let { "Your weight: ${WeightUnits.format(it.grams, uiState.useKg)}" }
+                            ?: "Add your weight",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    latest?.let {
+                        Text(
+                            it.dateKey,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit weight",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = { showDatePicker = true }) { Text(uiState.weightDateKey) }
-                Button(onClick = onSaveWeight) { Text("Save") }
             }
-            uiState.weightInputError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            AnimatedVisibility(visible = showEditor, enter = expandVertically(), exit = shrinkVertically()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = uiState.weightInput,
+                            onValueChange = onWeightInputChanged,
+                            label = { Text("Weight ($unitLabel)") },
+                            isError = uiState.weightInputError != null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { showDatePicker = true }) { Text(uiState.weightDateKey) }
+                        Button(onClick = {
+                            onSaveWeight()
+                            // Collapse only when the input will actually save.
+                            if (WeightUnits.parseToGrams(uiState.weightInput, uiState.useKg) != null) {
+                                showEditor = false
+                            }
+                        }) { Text("Save") }
+                    }
+                    uiState.weightInputError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             if (uiState.bodyWeights.isNotEmpty()) {
                 BodyWeightChart(
