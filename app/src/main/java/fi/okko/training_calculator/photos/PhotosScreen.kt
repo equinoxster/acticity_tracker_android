@@ -54,7 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PhotosScreen(
+fun PhotosContent(
     uiState: PhotosUiState,
     photoStorage: PhotoStorage,
     onPhotoCaptured: (File) -> Unit,

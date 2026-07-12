@@ -3,9 +3,12 @@ package fi.okko.training_calculator
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import fi.okko.training_calculator.body.BodyViewModel
+import fi.okko.training_calculator.data.BloodPressureRepository
 import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.PhotoRepository
+import fi.okko.training_calculator.data.ProfileRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.WorkoutRepository
@@ -36,6 +39,8 @@ class AppViewModelFactory(
     private val settingsDataService: SettingsDataService,
     private val restApiSyncService: RestApiSyncService,
     private val bodyWeightRepository: BodyWeightRepository,
+    private val profileRepository: ProfileRepository,
+    private val bloodPressureRepository: BloodPressureRepository,
     private val displayPrefs: DisplayPrefs,
     private val runRepository: RunRepository,
     private val photoRepository: PhotoRepository,
@@ -51,7 +56,9 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(HistoryViewModel::class.java) ->
                 HistoryViewModel(workoutRepository, runRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) ->
-                StatsViewModel(workoutRepository, bodyWeightRepository, displayPrefs, runRepository) as T
+                StatsViewModel(workoutRepository, runRepository) as T
+            modelClass.isAssignableFrom(BodyViewModel::class.java) ->
+                BodyViewModel(bodyWeightRepository, profileRepository, bloodPressureRepository, displayPrefs) as T
             modelClass.isAssignableFrom(RegimeViewModel::class.java) ->
                 RegimeViewModel(regimeRepository, workoutRepository) as T
             modelClass.isAssignableFrom(PhotosViewModel::class.java) ->

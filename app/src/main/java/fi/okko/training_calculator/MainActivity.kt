@@ -17,7 +17,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,7 +51,7 @@ import fi.okko.training_calculator.history.HistoryViewModel
 import fi.okko.training_calculator.moves.MoveManagementScreen
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.navigation.Route
-import fi.okko.training_calculator.photos.PhotosScreen
+import fi.okko.training_calculator.photos.PhotosContent
 import fi.okko.training_calculator.regime.RegimeCreateScreen
 import fi.okko.training_calculator.regime.RegimeScreen
 import fi.okko.training_calculator.regime.RegimeViewModel
@@ -100,6 +100,8 @@ private fun TrainingTrackerApp() {
             settingsDataService = app.settingsDataService,
             restApiSyncService = app.restApiSyncService,
             bodyWeightRepository = app.bodyWeightRepository,
+            profileRepository = app.profileRepository,
+            bloodPressureRepository = app.bloodPressureRepository,
             displayPrefs = app.displayPrefs,
             runRepository = app.runRepository,
             photoRepository = app.photoRepository,
@@ -119,6 +121,7 @@ private fun TrainingTrackerApp() {
     val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
     val regimeViewModel: RegimeViewModel = viewModel(factory = factory)
     val photosViewModel: fi.okko.training_calculator.photos.PhotosViewModel = viewModel(factory = factory)
+    val bodyViewModel: fi.okko.training_calculator.body.BodyViewModel = viewModel(factory = factory)
 
     LaunchedEffect(workoutViewModel.uiState.completedWorkoutVersion) {
         if (workoutViewModel.uiState.completedWorkoutVersion > 0) {
@@ -228,6 +231,7 @@ private fun TrainingTrackerApp() {
             workoutViewModel.refreshTemplates()
             workoutViewModel.refreshHiitTemplates()
             regimeViewModel.refresh()
+            bodyViewModel.refresh()
         }
     }
 
@@ -243,8 +247,7 @@ private fun TrainingTrackerApp() {
             if (!focusMode) {
                 AppTopBar(
                     currentRoute = currentRoute,
-                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) },
-                    onPhotosClick = { navController.navigateTopLevel(Route.PHOTOS) }
+                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
                 )
             }
         },
@@ -475,27 +478,45 @@ private fun TrainingTrackerApp() {
                     onMoveSelected = statsViewModel::onMoveSelected,
                     onHiitMoveSelected = statsViewModel::onHiitMoveSelected,
                     onRouteTagSelected = statsViewModel::onRouteTagSelected,
-                    onWeightInputChanged = statsViewModel::onWeightInputChanged,
-                    onWeightDateSelected = statsViewModel::onWeightDateSelected,
-                    onSaveWeight = statsViewModel::saveBodyWeight,
-                    onDeleteWeight = statsViewModel::deleteBodyWeight,
                     modifier = Modifier.fillMaxSize()
                 )
             }
 
-            composable(Route.PHOTOS) {
+            composable(Route.BODY) {
                 LaunchedEffect(Unit) {
+                    bodyViewModel.refresh()
                     photosViewModel.refresh()
                 }
-                PhotosScreen(
-                    uiState = photosViewModel.uiState,
-                    photoStorage = app.photoStorage,
-                    onPhotoCaptured = photosViewModel::onPhotoCaptured,
-                    onOpenFullscreen = photosViewModel::openFullscreen,
-                    onCloseFullscreen = photosViewModel::closeFullscreen,
-                    onRequestDelete = photosViewModel::requestDelete,
-                    onCancelDelete = photosViewModel::cancelDelete,
-                    onConfirmDelete = photosViewModel::confirmDelete,
+                fi.okko.training_calculator.body.BodyScreen(
+                    uiState = bodyViewModel.uiState,
+                    onWeightInputChanged = bodyViewModel::onWeightInputChanged,
+                    onWeightDateSelected = bodyViewModel::onWeightDateSelected,
+                    onSaveWeight = bodyViewModel::saveBodyWeight,
+                    onDeleteWeight = bodyViewModel::deleteBodyWeight,
+                    onHeightCmChanged = bodyViewModel::onHeightCmChanged,
+                    onHeightFeetChanged = bodyViewModel::onHeightFeetChanged,
+                    onHeightInchesChanged = bodyViewModel::onHeightInchesChanged,
+                    onSaveHeight = bodyViewModel::saveHeight,
+                    onBpDateSelected = bodyViewModel::onBpDateSelected,
+                    onBpSlotChanged = bodyViewModel::onBpSlotChanged,
+                    onBpSystolicChanged = bodyViewModel::onBpSystolicChanged,
+                    onBpDiastolicChanged = bodyViewModel::onBpDiastolicChanged,
+                    onBpPulseChanged = bodyViewModel::onBpPulseChanged,
+                    onSaveBloodPressure = bodyViewModel::saveBloodPressure,
+                    onDeleteBloodPressure = bodyViewModel::deleteBloodPressure,
+                    photosContent = {
+                        PhotosContent(
+                            uiState = photosViewModel.uiState,
+                            photoStorage = app.photoStorage,
+                            onPhotoCaptured = photosViewModel::onPhotoCaptured,
+                            onOpenFullscreen = photosViewModel::openFullscreen,
+                            onCloseFullscreen = photosViewModel::closeFullscreen,
+                            onRequestDelete = photosViewModel::requestDelete,
+                            onCancelDelete = photosViewModel::cancelDelete,
+                            onConfirmDelete = photosViewModel::confirmDelete,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -549,7 +570,8 @@ private val bottomBarDestinations = listOf(
     TopLevelDestination(Route.TEMPLATES, "Templates", Icons.AutoMirrored.Filled.ListAlt),
     TopLevelDestination(Route.MOVES, "Moves", Icons.Filled.DirectionsRun),
     TopLevelDestination(Route.HISTORY, "History", Icons.Filled.History),
-    TopLevelDestination(Route.STATS, "Stats", Icons.Filled.BarChart)
+    TopLevelDestination(Route.STATS, "Stats", Icons.Filled.BarChart),
+    TopLevelDestination(Route.BODY, "Body", Icons.Filled.MonitorHeart)
 )
 
 private val routeTitles = mapOf(
@@ -560,7 +582,7 @@ private val routeTitles = mapOf(
     Route.HISTORY to "History",
     Route.STATS to "Stats",
     Route.SETTINGS to "Settings",
-    Route.PHOTOS to "Progress photos"
+    Route.BODY to "Body"
 )
 
 internal fun NavHostController.navigateTopLevel(route: String) {
@@ -602,8 +624,7 @@ internal fun NavHostController.navigateTopLevel(route: String) {
 @Composable
 private fun AppTopBar(
     currentRoute: String?,
-    onSettingsClick: () -> Unit,
-    onPhotosClick: () -> Unit
+    onSettingsClick: () -> Unit
 ) {
     CenterAlignedTopAppBar(
         title = {
@@ -613,17 +634,6 @@ private fun AppTopBar(
             )
         },
         actions = {
-            IconButton(onClick = onPhotosClick) {
-                Icon(
-                    imageVector = Icons.Filled.PhotoCamera,
-                    contentDescription = "Progress photos",
-                    tint = if (currentRoute == Route.PHOTOS) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
             IconButton(onClick = onSettingsClick) {
                 Icon(
                     imageVector = Icons.Filled.Settings,

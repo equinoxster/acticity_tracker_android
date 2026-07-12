@@ -5,9 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import fi.okko.training_calculator.data.BodyWeightEntry
-import fi.okko.training_calculator.data.BodyWeightRepository
-import fi.okko.training_calculator.data.DateKeys
 import fi.okko.training_calculator.data.DateRange
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.RunStats
@@ -19,8 +16,6 @@ import fi.okko.training_calculator.data.MoveStats
 import fi.okko.training_calculator.data.MoveTrendPoint
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutStats
-import fi.okko.training_calculator.settings.DisplayPrefs
-import fi.okko.training_calculator.ui.common.WeightUnits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,11 +41,6 @@ data class StatsUiState(
     val selectedHiitMoveId: Long? = null,
     val hiitSelectionMessage: String? = null,
     val isLoading: Boolean = false,
-    val bodyWeights: List<BodyWeightEntry> = emptyList(),
-    val useKg: Boolean = true,
-    val weightInput: String = "",
-    val weightInputError: String? = null,
-    val weightDateKey: String = DateKeys.today(),
     val runStats: RunStats? = null,
     val weeklyRunDistance: List<Pair<Long, Double>> = emptyList(),
     val routeTags: List<String> = emptyList(),
@@ -60,8 +50,6 @@ data class StatsUiState(
 
 class StatsViewModel(
     private val repository: WorkoutRepository,
-    private val bodyWeightRepository: BodyWeightRepository,
-    private val displayPrefs: DisplayPrefs,
     private val runRepository: RunRepository
 ) : ViewModel() {
 
@@ -85,7 +73,6 @@ class StatsViewModel(
                 val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
                 StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
             }
-            val bodyWeights = withContext(Dispatchers.IO) { bodyWeightRepository.list() }
             val runBundle = withContext(Dispatchers.IO) {
                 Triple(
                     runRepository.getRunStats(selectedRange),
@@ -121,8 +108,6 @@ class StatsViewModel(
                 moveSelectionMessage = resolvedMove.message,
                 selectedHiitMoveId = resolvedHiitMove.id,
                 hiitSelectionMessage = resolvedHiitMove.message,
-                bodyWeights = bodyWeights,
-                useKg = displayPrefs.useKg(),
                 runStats = runBundle.first,
                 weeklyRunDistance = runBundle.second,
                 routeTags = runBundle.third,
@@ -168,44 +153,6 @@ class StatsViewModel(
         viewModelScope.launch {
             val attempts = withContext(Dispatchers.IO) { runRepository.getRunsByTag(tag) }
             uiState = uiState.copy(routeAttempts = attempts)
-        }
-    }
-
-    fun onWeightInputChanged(value: String) {
-        uiState = uiState.copy(weightInput = value, weightInputError = null)
-    }
-
-    fun onWeightDateSelected(utcMillis: Long) {
-        uiState = uiState.copy(weightDateKey = DateKeys.fromUtcMillis(utcMillis))
-    }
-
-    fun saveBodyWeight() {
-        val grams = WeightUnits.parseToGrams(uiState.weightInput, uiState.useKg)
-        if (grams == null) {
-            uiState = uiState.copy(weightInputError = "Enter a weight like 84.6")
-            return
-        }
-        val dateKey = uiState.weightDateKey
-        viewModelScope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                bodyWeightRepository.upsert(dateKey, grams)
-                bodyWeightRepository.list()
-            }
-            uiState = uiState.copy(
-                bodyWeights = entries,
-                weightInput = "",
-                weightDateKey = DateKeys.today()
-            )
-        }
-    }
-
-    fun deleteBodyWeight(dateKey: String) {
-        viewModelScope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                bodyWeightRepository.delete(dateKey)
-                bodyWeightRepository.list()
-            }
-            uiState = uiState.copy(bodyWeights = entries)
         }
     }
 
