@@ -21,6 +21,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createProgressPhotoTable(db)
         createBodyMeasurementTables(db)
         createBodyGirthTable(db)
+        db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -69,6 +70,27 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         }
         if (oldVersion < 16) {
             createBodyGirthTable(db)
+        }
+        if (oldVersion < 17) {
+            db.execSQL("ALTER TABLE moves ADD COLUMN uuid TEXT")
+            backfillMoveUuids(db)
+            db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
+        }
+    }
+
+    /** Deterministic per-name uuids so every device converges without coordination. */
+    private fun backfillMoveUuids(db: SQLiteDatabase) {
+        val names = mutableListOf<Pair<Long, String>>()
+        db.rawQuery("SELECT id, name FROM moves", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                names += cursor.getLong(0) to cursor.getString(1)
+            }
+        }
+        names.forEach { (id, name) ->
+            db.execSQL(
+                "UPDATE moves SET uuid = ? WHERE id = ?",
+                arrayOf<Any>(MoveUuid.derive(name), id)
+            )
         }
     }
 
@@ -194,7 +216,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 weight_note TEXT NOT NULL DEFAULT '',
                 laterality TEXT NOT NULL DEFAULT 'BILATERAL',
                 tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT',
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                uuid TEXT
             )
             """.trimIndent()
         )
@@ -435,7 +458,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 16
+        private const val DB_VERSION = 17
     }
 }
 

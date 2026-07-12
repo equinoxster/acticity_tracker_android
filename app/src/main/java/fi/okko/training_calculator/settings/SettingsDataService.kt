@@ -2,7 +2,9 @@ package fi.okko.training_calculator.settings
 
 import androidx.core.database.sqlite.transaction
 import fi.okko.training_calculator.data.MovementGroup
+import fi.okko.training_calculator.data.Laterality
 import fi.okko.training_calculator.data.MovementHeight
+import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.TrainingDbHelper
 
@@ -36,10 +38,22 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
         }
         
         var insertedCount = 0
-        DEFAULT_MOVES.forEach { (name, height, group) ->
-            val result = moveRepository.addMove(name, height, group)
+        DEFAULT_MOVES.forEach { m ->
+            val result = moveRepository.addMove(
+                name = m.name,
+                movementHeight = m.height,
+                movementGroup = m.group,
+                weightNote = m.weightNote,
+                laterality = m.laterality,
+                trackingMode = m.trackingMode
+            )
             if (result is fi.okko.training_calculator.data.MoveSaveResult.Saved) {
                 insertedCount++
+                if (!m.enabled) {
+                    moveRepository.getMoveIdByName(m.name)?.let {
+                        moveRepository.setMoveEnabled(it, false)
+                    }
+                }
             }
         }
         insertedCount
@@ -71,48 +85,77 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
             "progress_photos"
         )
 
+        private data class DefaultMove(
+            val name: String,
+            val height: MovementHeight,
+            val group: MovementGroup,
+            val weightNote: String,
+            val laterality: Laterality,
+            val trackingMode: TrackingMode,
+            val enabled: Boolean
+        )
+
+        // Snapshot of the reference device's move library (2026-07-12).
         private val DEFAULT_MOVES = listOf(
-            Triple("Dumbbell one hand row", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dumbbell row", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Barbell row", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dumbbell bicep curl", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dumbbell hammer curl", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dumbbell Zottman curl", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dumbbell triceps kickback", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell triceps pullover", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell lying extensions", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell seated extensions", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell bench press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Barbell bench press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell flys", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell lateral raise", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell military press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Barbell overhead press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell rear delt fly", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Push-ups", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Dumbbell incline bench press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Barbell incline bench press", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Pull ups", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dipbar pull up", MovementHeight.UPPER, MovementGroup.PULL),
-            Triple("Dips", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Seated dips", MovementHeight.UPPER, MovementGroup.PUSH),
-            Triple("Barbell squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Barbell split squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Barbell bulgarian split squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Barbell deadlift", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Barbell stiff legged deadlift", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Barbell lunge", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell split squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell bulgarian split squat", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell deadlift", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell stiff legged deadlift", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Dumbbell lunge", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Exercise ball hamstring curl", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Glute bridge", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Hip Thrusts", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Calf raises", MovementHeight.LOWER, MovementGroup.LEGS),
-            Triple("Seated calf raises", MovementHeight.LOWER, MovementGroup.LEGS)
+            DefaultMove("Barbell bench press", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell bulgarian split squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.UNILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell deadlift", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell incline bench press", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell lunge", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell overhead press", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell row", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell split squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.UNILATERAL, TrackingMode.WEIGHT, false),
+            DefaultMove("Barbell squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Barbell stiff legged deadlift", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Calf raises", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dipbar pull up", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dips", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell bench press", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell bicep curl", MovementHeight.UPPER, MovementGroup.PULL, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell bulgarian split squat", MovementHeight.LOWER, MovementGroup.LEGS, "total weight", Laterality.UNILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell close grib press", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell deadlift", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell floor press", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell flyes", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell goblet reverse lunge", MovementHeight.LOWER, MovementGroup.LEGS, "total weight", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell goblet squat", MovementHeight.LOWER, MovementGroup.LEGS, "total weight", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell hammer curl", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell incline bench press", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell incline bicep curl", MovementHeight.UPPER, MovementGroup.PULL, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell incline chest flyes", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell incline chest-supported row", MovementHeight.UPPER, MovementGroup.PULL, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell lateral raise", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell lunge", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell lying extensions", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell military press", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell one arm row", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.UNILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell one arm seated extensions", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.UNILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell overhead triceps extension", MovementHeight.UPPER, MovementGroup.PUSH, "use one weight with both hands", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell plie squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell pullover", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell rear delt fly", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell rear lunge", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell reverse grib press", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell row", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell seated shoulder press", MovementHeight.UPPER, MovementGroup.PUSH, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell seated shrug", MovementHeight.UPPER, MovementGroup.PULL, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell shrugs", MovementHeight.UPPER, MovementGroup.PULL, "per hand", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell split squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.UNILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell squat", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell step up 20 cm", MovementHeight.LOWER, MovementGroup.LEGS, "total weight", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell stiff legged deadlift", MovementHeight.LOWER, MovementGroup.LEGS, "total weight", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell triceps kickback", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell triceps pullover", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Dumbbell Zottman curl", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Exercise ball hamstring curl", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Glute bridge", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Hip Thrusts", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Plank", MovementHeight.CORE, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.TIME, true),
+            DefaultMove("Pull ups", MovementHeight.UPPER, MovementGroup.PULL, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Push-ups", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Running", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Seated calf raises", MovementHeight.LOWER, MovementGroup.LEGS, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true),
+            DefaultMove("Seated dips", MovementHeight.UPPER, MovementGroup.PUSH, "", Laterality.BILATERAL, TrackingMode.WEIGHT, true)
         )
     }
 }

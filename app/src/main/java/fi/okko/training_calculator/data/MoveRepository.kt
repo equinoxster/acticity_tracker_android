@@ -69,6 +69,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         return try {
             val values = ContentValues().apply {
                 put("name", normalized)
+                put("uuid", MoveUuid.random())
                 put("is_enabled", 1)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
@@ -227,10 +228,12 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     return@transaction MoveDeleteResult.UsedCannotDelete
                 }
                 val name = moveName(this, moveId)
+                val uuid = moveUuid(this, moveId)
                 val deleted = delete("moves", "id = ?", arrayOf(moveId.toString()))
                 if (deleted > 0) {
-                    if (name != null) {
-                        SyncMeta.recordTombstone(this, SyncMeta.MOVE, SyncMeta.nameKey(name))
+                    when {
+                        uuid != null -> SyncMeta.recordTombstone(this, SyncMeta.MOVE, uuid)
+                        name != null -> SyncMeta.recordTombstone(this, SyncMeta.MOVE, SyncMeta.nameKey(name))
                     }
                     MoveDeleteResult.Deleted
                 } else {
@@ -248,6 +251,31 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         db.rawQuery("SELECT name FROM moves WHERE id = ?", arrayOf(moveId.toString())).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getString(0) else null
         }
+    }
+
+    private fun moveUuid(db: SQLiteDatabase, moveId: Long): String? {
+        db.rawQuery("SELECT uuid FROM moves WHERE id = ?", arrayOf(moveId.toString())).use { cursor ->
+            return if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
+    }
+
+    fun getMoveIdByUuid(uuid: String): Long? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery("SELECT id FROM moves WHERE uuid = ? LIMIT 1", arrayOf(uuid)).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else null
+        }
+    }
+
+    /** Normalized name -> uuid, for stamping entry move_uuid at export time. */
+    fun getMoveUuidsByName(): Map<String, String> {
+        val db = dbHelper.readableDatabase
+        val result = mutableMapOf<String, String>()
+        db.rawQuery("SELECT name, uuid FROM moves WHERE uuid IS NOT NULL", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                result[SyncMeta.nameKey(cursor.getString(0))] = cursor.getString(1)
+            }
+        }
+        return result
     }
 
     fun getMoveIdByName(name: String): Long? {
@@ -272,7 +300,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         isEnabled: Boolean = true,
         laterality: String = "BILATERAL",
         trackingMode: String = "WEIGHT",
-        updatedAtMillis: Long = System.currentTimeMillis()
+        updatedAtMillis: Long = System.currentTimeMillis(),
+        uuid: String? = null
     ): Long? {
         val normalized = name.trim()
         if (normalized.isEmpty()) return null
@@ -282,6 +311,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         return try {
             val values = ContentValues().apply {
                 put("name", normalized)
+                put("uuid", uuid ?: MoveUuid.derive(normalized))
                 put("is_enabled", if (isEnabled) 1 else 0)
                 put("movement_height", movementHeight)
                 put("movement_group", movementGroup)
@@ -328,6 +358,45 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
             arrayOf(name.trim(), updatedAtMillis.toString())
         )
         return updated > 0
+    }
+
+    /**
+     * v4 LWW merge keyed by uuid: applies attrs AND name (renames follow the uuid).
+     * Returns false when the local copy is newer, the uuid is unknown, or the new
+     * name collides with a different move (the rename loses, sync continues).
+     */
+    fun applyRemoteMoveByUuid(
+        uuid: String,
+        name: String,
+        movementHeight: String,
+        movementGroup: String,
+        weightNote: String,
+        isEnabled: Boolean,
+        laterality: String,
+        trackingMode: String,
+        updatedAtMillis: Long
+    ): Boolean {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("name", name.trim())
+            put("movement_height", movementHeight)
+            put("movement_group", movementGroup)
+            put("weight_note", weightNote.trim())
+            put("is_enabled", if (isEnabled) 1 else 0)
+            put("laterality", laterality)
+            put("tracking_mode", trackingMode)
+            put("updated_at", updatedAtMillis)
+        }
+        return try {
+            db.update(
+                "moves",
+                values,
+                "uuid = ? AND updated_at < ?",
+                arrayOf(uuid, updatedAtMillis.toString())
+            ) > 0
+        } catch (_: SQLiteConstraintException) {
+            false
+        }
     }
 
     fun getMoveCount(): Int {
