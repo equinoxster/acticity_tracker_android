@@ -12,6 +12,7 @@ object SyncMeta {
     const val REGIME_TEMPLATE = "regime_template"
     const val ACTIVE_REGIME = "active_regime"
     const val ACTIVE_REGIME_KEY = "active"
+    const val BODY_WEIGHT = "body_weight"
 
     fun nameKey(name: String): String = name.trim().lowercase()
     fun startedAtKey(startedAtMillis: Long): String = startedAtMillis.toString()

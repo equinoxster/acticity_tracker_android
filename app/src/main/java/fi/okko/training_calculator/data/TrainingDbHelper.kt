@@ -16,6 +16,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createHiitTables(db)
         createRegimeTables(db)
         createSyncTables(db)
+        createBodyWeightTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -50,6 +51,21 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             }
             createSyncTables(db)
         }
+        if (oldVersion < 12) {
+            createBodyWeightTable(db)
+        }
+    }
+
+    private fun createBodyWeightTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE body_weights (
+                date_key TEXT NOT NULL PRIMARY KEY,
+                grams INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createSyncTables(db: SQLiteDatabase) {
@@ -318,7 +334,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 11
+        private const val DB_VERSION = 12
     }
 }
 

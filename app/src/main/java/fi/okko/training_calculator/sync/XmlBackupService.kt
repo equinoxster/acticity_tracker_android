@@ -179,6 +179,12 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
     private fun convertTypes(values: ContentValues, table: String): ContentValues {
         val converted = ContentValues()
         when (table) {
+            "body_weights" -> {
+                converted.put("date_key", values.getAsString("date_key") ?: "")
+                converted.put("grams", values.getAsString("grams")?.toLongOrNull() ?: 0L)
+                // updated_at deliberately omitted (defaults to 0), matching every other
+                // table: a restore is a local reset, and the server re-wins on next sync.
+            }
             "moves" -> {
                 converted.put("id", values.getAsString("id")?.toLongOrNull())
                 converted.put("name", values.getAsString("name") ?: "")
@@ -353,7 +359,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "regime_template_slots",
             "active_regime",
             "active_regime_slots",
-            "regime_log"
+            "regime_log",
+            "body_weights"
         )
 
         // Regime tables first: they reference workouts/templates (soft refs) and each other.
@@ -372,7 +379,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "hiit_workouts",
             "hiit_template_rounds",
             "hiit_templates",
-            "moves"
+            "moves",
+            "body_weights"
         )
 
         private val TABLES_INSERT_ORDER = listOf(
@@ -390,7 +398,8 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             "regime_template_slots",
             "active_regime",
             "active_regime_slots",
-            "regime_log"
+            "regime_log",
+            "body_weights"
         )
     }
 }

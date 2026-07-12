@@ -61,7 +61,8 @@ class SettingsDataService(private val dbHelper: TrainingDbHelper) {
             "hiit_workouts",
             "hiit_template_rounds",
             "hiit_templates",
-            "moves"
+            "moves",
+            "body_weights"
         )
 
         private val DEFAULT_MOVES = listOf(

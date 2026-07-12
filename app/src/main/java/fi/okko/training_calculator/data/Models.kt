@@ -407,3 +407,9 @@ sealed interface StartRegimeResult {
     data object Failed : StartRegimeResult
 }
 
+
+data class BodyWeightEntry(
+    val dateKey: String,
+    val grams: Long,
+    val updatedAtMillis: Long
+)

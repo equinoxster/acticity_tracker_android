@@ -1,6 +1,7 @@
 package fi.okko.training_calculator
 
 import android.app.Application
+import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.TrainingDbHelper
@@ -21,6 +22,7 @@ class TrainingApp : Application() {
     val moveRepository: MoveRepository by lazy { MoveRepository(dbHelper) }
     val workoutRepository: WorkoutRepository by lazy { WorkoutRepository(dbHelper) }
     val regimeRepository: RegimeRepository by lazy { RegimeRepository(dbHelper) }
+    val bodyWeightRepository: BodyWeightRepository by lazy { BodyWeightRepository(dbHelper) }
     val backupService: XmlBackupService by lazy { XmlBackupService(this, dbHelper) }
     val smbSyncService: SmbSyncService by lazy { SmbSyncService(backupService) }
     val syncSettingsStore: SyncSettingsStore by lazy { SyncSettingsStore(this) }
