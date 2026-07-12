@@ -67,18 +67,16 @@ class SyncSettingsStore(context: Context) {
         prefs.edit().putString(KEY_REST_API_URL, url).apply()
     }
 
-    fun getRestApiKey(): String = prefs.getString(KEY_REST_API_KEY, "") ?: ""
+    fun getAuthToken(): String = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
 
-    fun setRestApiKey(key: String) {
-        prefs.edit().putString(KEY_REST_API_KEY, key).apply()
+    fun setAuthToken(token: String) {
+        prefs.edit().putString(KEY_AUTH_TOKEN, token).apply()
     }
 
-    fun getRestWorkoutPostPath(): String =
-        prefs.getString(KEY_REST_WORKOUT_POST_PATH, DEFAULT_REST_WORKOUT_POST_PATH)
-            ?: DEFAULT_REST_WORKOUT_POST_PATH
+    fun getLoggedInUsername(): String = prefs.getString(KEY_LOGGED_IN_USERNAME, "") ?: ""
 
-    fun setRestWorkoutPostPath(path: String) {
-        prefs.edit().putString(KEY_REST_WORKOUT_POST_PATH, path).apply()
+    fun setLoggedInUsername(username: String) {
+        prefs.edit().putString(KEY_LOGGED_IN_USERNAME, username).apply()
     }
 
     fun getLastSuccessfulRestSyncAt(): Long? {
@@ -93,8 +91,16 @@ class SyncSettingsStore(context: Context) {
     fun clearRestApiCredentials() {
         prefs.edit()
             .remove(KEY_REST_API_URL)
-            .remove(KEY_REST_API_KEY)
-            .remove(KEY_REST_WORKOUT_POST_PATH)
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_LOGGED_IN_USERNAME)
+            .apply()
+    }
+
+    /** Logout: drop the session but keep the server URL for the next login. */
+    fun clearAuthSession() {
+        prefs.edit()
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_LOGGED_IN_USERNAME)
             .apply()
     }
 
@@ -166,10 +172,9 @@ class SyncSettingsStore(context: Context) {
         private const val KEY_LAST_SUCCESSFUL_SYNC_AT = "last_successful_sync_at"
         // REST API
         private const val KEY_REST_API_URL = "rest_api_url"
-        private const val KEY_REST_API_KEY = "rest_api_key"
-        private const val KEY_REST_WORKOUT_POST_PATH = "rest_workout_post_path"
+        private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_LOGGED_IN_USERNAME = "logged_in_username"
         private const val KEY_LAST_SUCCESSFUL_REST_SYNC_AT = "last_successful_rest_sync_at"
-        const val DEFAULT_REST_WORKOUT_POST_PATH = "/workouts"
     }
 }
 

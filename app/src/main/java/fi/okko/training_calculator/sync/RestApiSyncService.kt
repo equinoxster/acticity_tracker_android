@@ -53,6 +53,13 @@ sealed class RestSyncAllResult {
     data class Failure(val message: String) : RestSyncAllResult()
 }
 
+sealed class RestLoginResult {
+    data class Success(val username: String, val role: String) : RestLoginResult()
+    data object BadCredentials : RestLoginResult()
+    data object NotConfigured : RestLoginResult()
+    data class Failure(val message: String) : RestLoginResult()
+}
+
 // ── Service ────────────────────────────────────────────────────────────────────
 
 class RestApiSyncService(
@@ -64,7 +71,11 @@ class RestApiSyncService(
 ) {
 
     companion object {
-        const val SYNC_PATH = "/sync"
+        const val SYNC_PATH = "/api/sync"
+        const val WORKOUTS_PATH = "/api/workouts"
+        const val LOGIN_PATH = "/api/auth/login"
+        const val LOGOUT_PATH = "/api/auth/logout"
+        const val LOGIN_REQUIRED_MESSAGE = "Login required."
 
         // Single serializer for workout entries so the per-workout upload and the
         // bulk /sync upload cannot drift apart: the pull side defaults a missing
@@ -104,7 +115,7 @@ class RestApiSyncService(
     // ── Upload workout (called after standard workout completion) ──────────────
 
     fun uploadWorkout(workoutId: Long): RestApiResult {
-        val (baseUrl, apiKey, postPath) = getRestConfig() ?: return RestApiResult.NotConfigured
+        val (baseUrl, token) = getRestConfig() ?: return RestApiResult.NotConfigured
 
         val summary = workoutRepository.getWorkoutSummaryById(workoutId)
             ?: return RestApiResult.Failure("Workout $workoutId not found.")
@@ -121,13 +132,13 @@ class RestApiSyncService(
             })
         }
 
-        return doPost(joinUrl(baseUrl, postPath), apiKey, json.toString())
+        return doPost(joinUrl(baseUrl, WORKOUTS_PATH), token, json.toString())
     }
 
     // ── Upload HIIT workout (called after HIIT workout completion) ─────────────
 
     fun uploadHiitWorkout(workoutId: Long): RestApiResult {
-        val (baseUrl, apiKey, postPath) = getRestConfig() ?: return RestApiResult.NotConfigured
+        val (baseUrl, token) = getRestConfig() ?: return RestApiResult.NotConfigured
 
         val summary = workoutRepository.getHiitWorkoutSummaryById(workoutId)
             ?: return RestApiResult.Failure("HIIT workout $workoutId not found.")
@@ -158,7 +169,51 @@ class RestApiSyncService(
             })
         }
 
-        return doPost(joinUrl(baseUrl, postPath), apiKey, json.toString())
+        return doPost(joinUrl(baseUrl, WORKOUTS_PATH), token, json.toString())
+    }
+
+    // ── Account ──────────────────────────────────────────────────────────────────
+
+    /** Logs in and stores the bearer token + username on success. */
+    fun login(username: String, password: String): RestLoginResult {
+        val baseUrl = syncSettingsStore.getRestApiUrl().trim()
+        if (baseUrl.isEmpty()) return RestLoginResult.NotConfigured
+        val body = JSONObject().apply {
+            put("username", username)
+            put("password", password)
+        }
+        return try {
+            val connection = URL(joinUrl(baseUrl, LOGIN_PATH)).openConnection() as HttpURLConnection
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 30_000
+            connection.doOutput = true
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            when (val code = connection.responseCode) {
+                in 200..299 -> {
+                    val response = JSONObject(BufferedReader(InputStreamReader(connection.inputStream)).readText())
+                    val token = response.optString("token")
+                    val user = response.optString("username", username)
+                    if (token.isEmpty()) return RestLoginResult.Failure("Server returned no token.")
+                    syncSettingsStore.setAuthToken(token)
+                    syncSettingsStore.setLoggedInUsername(user)
+                    RestLoginResult.Success(user, response.optString("role", "user"))
+                }
+                401 -> RestLoginResult.BadCredentials
+                else -> RestLoginResult.Failure("HTTP $code")
+            }
+        } catch (e: Exception) {
+            RestLoginResult.Failure("Network error: ${e.message}")
+        }
+    }
+
+    /** Revokes the server session (best effort) and clears the local one. */
+    fun logout() {
+        getRestConfig()?.let { (baseUrl, token) ->
+            runCatching { doPost(joinUrl(baseUrl, LOGOUT_PATH), token, "{}") }
+        }
+        syncSettingsStore.clearAuthSession()
     }
 
     // ── Two-way full sync (contract v2) ─────────────────────────────────────────
@@ -171,7 +226,7 @@ class RestApiSyncService(
      * replaced mid-workout.
      */
     fun syncAll(): RestSyncAllResult {
-        val (baseUrl, apiKey, _) = getRestConfig() ?: return RestSyncAllResult.NotConfigured
+        val (baseUrl, token) = getRestConfig() ?: return RestSyncAllResult.NotConfigured
         if (regimeRepository == null || dbHelper == null) {
             return RestSyncAllResult.Failure("Sync service is missing its regime/db wiring.")
         }
@@ -190,13 +245,13 @@ class RestApiSyncService(
             uploadedHiitTemplates = local.hiitTemplates.size
         )
 
-        when (val postResult = doPost(joinUrl(baseUrl, SYNC_PATH), apiKey, local.toJson().toString())) {
+        when (val postResult = doPost(joinUrl(baseUrl, SYNC_PATH), token, local.toJson().toString())) {
             RestApiResult.Success -> Unit
             RestApiResult.NotConfigured -> return RestSyncAllResult.NotConfigured
             is RestApiResult.Failure -> return RestSyncAllResult.Failure(postResult.message)
         }
 
-        val body = doGet(joinUrl(baseUrl, SYNC_PATH), apiKey)
+        val body = doGet(joinUrl(baseUrl, SYNC_PATH), token)
             .getOrElse { return RestSyncAllResult.Failure(it.message ?: "Network error") }
         val remote = try {
             parseSyncDataset(JSONObject(body))
@@ -572,14 +627,14 @@ class RestApiSyncService(
 
     // ── HTTP helpers ───────────────────────────────────────────────────────────
 
-    private data class RestConfig(val baseUrl: String, val apiKey: String, val workoutPostPath: String)
+    private data class RestConfig(val baseUrl: String, val token: String)
 
+    /** Configured and logged in; null when either the URL or the session is missing. */
     private fun getRestConfig(): RestConfig? {
         val baseUrl = syncSettingsStore.getRestApiUrl().trim()
-        val apiKey = syncSettingsStore.getRestApiKey().trim()
-        val postPath = syncSettingsStore.getRestWorkoutPostPath().trim().ifBlank { SyncSettingsStore.DEFAULT_REST_WORKOUT_POST_PATH }
-        if (baseUrl.isEmpty() || apiKey.isEmpty()) return null
-        return RestConfig(baseUrl, apiKey, postPath)
+        val token = syncSettingsStore.getAuthToken().trim()
+        if (baseUrl.isEmpty() || token.isEmpty()) return null
+        return RestConfig(baseUrl, token)
     }
 
     private fun normalizeMoveKey(name: String): String = name.trim().lowercase()
@@ -590,12 +645,12 @@ class RestApiSyncService(
         return baseUrl.trimEnd('/') + normalizedSuffix
     }
 
-    private fun doPost(url: String, apiKey: String, body: String): RestApiResult {
+    private fun doPost(url: String, auth: String, body: String): RestApiResult {
         return try {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("X-Api-Key", apiKey)
+            if (auth.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer " + auth)
             connection.connectTimeout = 30_000
             connection.readTimeout = 30_000
             connection.doOutput = true
@@ -605,6 +660,8 @@ class RestApiSyncService(
             val code = connection.responseCode
             if (code in 200..299) {
                 RestApiResult.Success
+            } else if (code == 401) {
+                RestApiResult.Failure(LOGIN_REQUIRED_MESSAGE)
             } else {
                 val errorBody = runCatching {
                     BufferedReader(InputStreamReader(connection.errorStream)).readText()
@@ -616,12 +673,12 @@ class RestApiSyncService(
         }
     }
 
-    private fun doGet(url: String, apiKey: String): Result<String> {
+    private fun doGet(url: String, auth: String): Result<String> {
         return try {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("X-Api-Key", apiKey)
+            if (auth.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer " + auth)
             connection.connectTimeout = 30_000
             connection.readTimeout = 30_000
 
@@ -629,6 +686,8 @@ class RestApiSyncService(
             if (code in 200..299) {
                 val body = BufferedReader(InputStreamReader(connection.inputStream)).readText()
                 Result.success(body)
+            } else if (code == 401) {
+                Result.failure(Exception(LOGIN_REQUIRED_MESSAGE))
             } else {
                 val errorBody = runCatching {
                     BufferedReader(InputStreamReader(connection.errorStream)).readText()

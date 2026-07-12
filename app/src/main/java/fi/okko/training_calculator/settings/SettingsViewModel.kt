@@ -7,8 +7,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.sync.NetworkSyncResult
 import fi.okko.training_calculator.sync.RestApiSyncService
+import fi.okko.training_calculator.sync.RestLoginResult
 import fi.okko.training_calculator.sync.RestSyncAllResult
 import fi.okko.training_calculator.sync.SmbBackupImportItem
 import fi.okko.training_calculator.sync.SmbSyncService
@@ -42,10 +44,12 @@ data class SettingsUiState(
     val lastSuccessfulSyncAt: Long? = null,
     val syncTargetUrl: String = "",
     val hasMoves: Boolean = false,
-    // REST API
+    // REST API account
     val restApiUrl: String = "",
-    val restApiKey: String = "",
-    val restWorkoutPostPath: String = "",
+    val loggedInUsername: String? = null,
+    val usernameInput: String = "",
+    val passwordInput: String = "",
+    val showLogoutConfirm: Boolean = false,
     val lastSuccessfulRestSyncAt: Long? = null,
 )
 
@@ -56,6 +60,7 @@ data class SmbImportOption(
 
 class SettingsViewModel(
     private val moveRepository: MoveRepository,
+    private val workoutRepository: WorkoutRepository,
     private val backupService: XmlBackupService,
     private val smbSyncService: SmbSyncService,
     private val syncSettingsStore: SyncSettingsStore,
@@ -74,8 +79,7 @@ class SettingsViewModel(
                 host = SmbSyncService.DEFAULT_SMB_HOST,
                 folderName = ""
             ),
-            hasMoves = true,
-            restWorkoutPostPath = SyncSettingsStore.DEFAULT_REST_WORKOUT_POST_PATH
+            hasMoves = true
         )
     )
         private set
@@ -128,8 +132,7 @@ class SettingsViewModel(
                     ),
                     hasMoves = moveRepository.getMoveCount() > 0,
                     restApiUrl = syncSettingsStore.getRestApiUrl(),
-                    restApiKey = syncSettingsStore.getRestApiKey(),
-                    restWorkoutPostPath = syncSettingsStore.getRestWorkoutPostPath(),
+                    loggedInUsername = syncSettingsStore.getLoggedInUsername().ifBlank { null },
                     lastSuccessfulRestSyncAt = syncSettingsStore.getLastSuccessfulRestSyncAt()
                 )
             }
@@ -141,6 +144,7 @@ class SettingsViewModel(
                 uiState.copy(
                     lastSuccessfulSyncAt = loaded.lastSuccessfulSyncAt,
                     hasMoves = loaded.hasMoves,
+                    loggedInUsername = loaded.loggedInUsername,
                     lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
                 )
             } else {
@@ -153,8 +157,7 @@ class SettingsViewModel(
                     syncTargetUrl = loaded.syncTargetUrl,
                     hasMoves = loaded.hasMoves,
                     restApiUrl = loaded.restApiUrl,
-                    restApiKey = loaded.restApiKey,
-                    restWorkoutPostPath = loaded.restWorkoutPostPath,
+                    loggedInUsername = loaded.loggedInUsername,
                     lastSuccessfulRestSyncAt = loaded.lastSuccessfulRestSyncAt
                 )
             }
@@ -415,14 +418,75 @@ class SettingsViewModel(
         uiState = uiState.copy(restApiUrl = url)
     }
 
-    fun onRestApiKeyChanged(key: String) {
-        persistUserEdit { syncSettingsStore.setRestApiKey(key) }
-        uiState = uiState.copy(restApiKey = key)
+    fun onUsernameInput(value: String) {
+        uiState = uiState.copy(usernameInput = value)
     }
 
-    fun onRestWorkoutPostPathChanged(path: String) {
-        persistUserEdit { syncSettingsStore.setRestWorkoutPostPath(path) }
-        uiState = uiState.copy(restWorkoutPostPath = path)
+    fun onPasswordInput(value: String) {
+        uiState = uiState.copy(passwordInput = value)
+    }
+
+    fun login() {
+        val username = uiState.usernameInput.trim()
+        val password = uiState.passwordInput
+        if (username.isEmpty() || password.isEmpty()) {
+            uiState = uiState.copy(statusMessage = "Enter username and password.")
+            return
+        }
+        runBusyTask {
+            credentialsEdited = true
+            val result = withContext(Dispatchers.IO) { restApiSyncService.login(username, password) }
+            when (result) {
+                is RestLoginResult.Success -> {
+                    uiState = uiState.copy(
+                        loggedInUsername = result.username,
+                        passwordInput = "",
+                        statusMessage = "Logged in as ${result.username}."
+                    )
+                    // Pull this user's data right away.
+                    performRestSync(silent = true)
+                }
+                RestLoginResult.BadCredentials ->
+                    uiState = uiState.copy(statusMessage = "Wrong username or password.")
+                RestLoginResult.NotConfigured ->
+                    uiState = uiState.copy(statusMessage = "Set the server URL first.")
+                is RestLoginResult.Failure ->
+                    uiState = uiState.copy(statusMessage = "Login failed: ${result.message}")
+            }
+        }
+    }
+
+    fun requestLogout() {
+        viewModelScope.launch {
+            val sessionOpen = withContext(Dispatchers.IO) { workoutRepository.hasOpenSession() }
+            uiState = if (sessionOpen) {
+                uiState.copy(statusMessage = "Finish the active workout before logging out.")
+            } else {
+                uiState.copy(showLogoutConfirm = true)
+            }
+        }
+    }
+
+    fun dismissLogout() {
+        uiState = uiState.copy(showLogoutConfirm = false)
+    }
+
+    /** Logout wipes this device: the next login pulls that user's data from the server. */
+    fun confirmLogout() {
+        runBusyTask {
+            credentialsEdited = true
+            withContext(Dispatchers.IO) {
+                restApiSyncService.logout()
+                settingsDataService.clearTrainingData()
+            }
+            reloadMoveCount()
+            uiState = uiState.copy(
+                showLogoutConfirm = false,
+                loggedInUsername = null,
+                statusMessage = "Logged out. Local data removed.",
+                dataReloadVersion = uiState.dataReloadVersion + 1
+            )
+        }
     }
 
     /** Two-way full sync (push all, then pull + LWW merge), driven by the Sync now button. */
@@ -467,19 +531,6 @@ class SettingsViewModel(
                 uiState = uiState.copy(statusMessage = "Sync skipped: a workout is in progress.")
             is RestSyncAllResult.Failure ->
                 uiState = uiState.copy(statusMessage = "Sync failed: ${result.message}")
-        }
-    }
-
-    fun resetRestApiCredentials() {
-        viewModelScope.launch {
-            credentialsEdited = true
-            withContext(persistDispatcher) { syncSettingsStore.clearRestApiCredentials() }
-            uiState = uiState.copy(
-                restApiUrl = "",
-                restApiKey = "",
-                restWorkoutPostPath = SyncSettingsStore.DEFAULT_REST_WORKOUT_POST_PATH,
-                statusMessage = "REST API credentials cleared."
-            )
         }
     }
 

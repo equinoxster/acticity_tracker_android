@@ -460,10 +460,13 @@ private fun TrainingTrackerApp() {
                     onInsertDefaultMoves = settingsViewModel::insertDefaultMoves,
                     // REST API
                     onRestApiUrlChanged = settingsViewModel::onRestApiUrlChanged,
-                    onRestApiKeyChanged = settingsViewModel::onRestApiKeyChanged,
-                    onRestWorkoutPostPathChanged = settingsViewModel::onRestWorkoutPostPathChanged,
+                    onUsernameInput = settingsViewModel::onUsernameInput,
+                    onPasswordInput = settingsViewModel::onPasswordInput,
+                    onLogin = settingsViewModel::login,
+                    onRequestLogout = settingsViewModel::requestLogout,
+                    onConfirmLogout = settingsViewModel::confirmLogout,
+                    onDismissLogout = settingsViewModel::dismissLogout,
                     onSyncNow = settingsViewModel::syncNow,
-                    onResetRestApiCredentials = settingsViewModel::resetRestApiCredentials,
                     modifier = Modifier.fillMaxSize()
                 )
             }
