@@ -141,6 +141,12 @@ data class SyncTombstoneDto(
     val deletedAt: Long
 )
 
+data class SyncBodyWeightDto(
+    val date: String,
+    val grams: Long,
+    val updatedAt: Long
+)
+
 data class SyncDataset(
     val moves: List<SyncMoveDto>,
     val workoutTemplates: List<SyncTemplateDto>,
@@ -149,6 +155,7 @@ data class SyncDataset(
     val hiitWorkouts: List<SyncHiitWorkoutDto>,
     val regimeTemplates: List<SyncRegimeTemplateDto>,
     val activeRegime: SyncActiveRegimeDto?,
+    val bodyWeights: List<SyncBodyWeightDto>,
     val tombstones: List<SyncTombstoneDto>
 )
 
@@ -309,6 +316,15 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
             })
         }
     } ?: JSONObject.NULL)
+    put("body_weights", JSONArray().also { arr ->
+        bodyWeights.forEach { b ->
+            arr.put(JSONObject().apply {
+                put("date", b.date)
+                put("grams", b.grams)
+                put("updated_at", b.updatedAt)
+            })
+        }
+    })
     put("tombstones", JSONArray().also { arr ->
         tombstones.forEach { t ->
             arr.put(JSONObject().apply {
@@ -466,6 +482,14 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             deletedAt = t.optLong("deleted_at", 0)
         )
     }
+    val bodyWeights = json.optJSONArray("body_weights").mapObjects { b ->
+        SyncBodyWeightDto(
+            date = b.optString("date"),
+            grams = b.optLong("grams", 0),
+            updatedAt = b.optLong("updated_at", 0)
+        )
+    }
+
     return SyncDataset(
         moves = moves,
         workoutTemplates = workoutTemplates,
@@ -474,6 +498,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
         hiitWorkouts = hiitWorkouts,
         regimeTemplates = regimeTemplates,
         activeRegime = activeRegime,
+        bodyWeights = bodyWeights,
         tombstones = tombstones
     )
 }

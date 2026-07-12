@@ -83,6 +83,9 @@ class SyncContractTest {
                 )
             )
         ),
+        bodyWeights = listOf(
+            SyncBodyWeightDto(date = "2026-07-10", grams = 84600, updatedAt = 1720000000001)
+        ),
         tombstones = listOf(
             SyncTombstoneDto(entity = "workout", key = "999", deletedAt = 108)
         )
@@ -147,4 +150,11 @@ class SyncContractTest {
         assertFalse(json.contains("\"round_index\":null"))
         assertFalse(json.contains("\"move_name\":null"))
     }
+
+    @Test
+    fun missing_body_weights_array_parses_to_empty_list() {
+        val parsed = parseSyncDataset(JSONObject("{}"))
+        assertEquals(emptyList<SyncBodyWeightDto>(), parsed.bodyWeights)
+    }
+
 }

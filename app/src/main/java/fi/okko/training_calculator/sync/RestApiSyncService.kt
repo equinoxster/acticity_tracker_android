@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.sync
 
 import fi.okko.training_calculator.data.MoveItem
+import fi.okko.training_calculator.data.BodyWeightRepository
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RegimeSlotKind
@@ -34,7 +35,8 @@ data class RestImportStats(
     val importedWorkouts: Int = 0,
     val importedHiitWorkouts: Int = 0,
     val importedTemplates: Int = 0,
-    val importedHiitTemplates: Int = 0
+    val importedHiitTemplates: Int = 0,
+    val importedBodyWeights: Int = 0
 )
 
 data class RestUploadStats(
@@ -42,7 +44,8 @@ data class RestUploadStats(
     val uploadedWorkouts: Int = 0,
     val uploadedHiitWorkouts: Int = 0,
     val uploadedTemplates: Int = 0,
-    val uploadedHiitTemplates: Int = 0
+    val uploadedHiitTemplates: Int = 0,
+    val uploadedBodyWeights: Int = 0
 )
 
 /** Result of the two-way full sync (push all, then pull + LWW merge). */
@@ -67,7 +70,8 @@ class RestApiSyncService(
     private val moveRepository: MoveRepository,
     private val workoutRepository: WorkoutRepository,
     private val regimeRepository: RegimeRepository? = null,
-    private val dbHelper: TrainingDbHelper? = null
+    private val dbHelper: TrainingDbHelper? = null,
+    private val bodyWeightRepository: BodyWeightRepository? = null
 ) {
 
     companion object {
@@ -242,7 +246,8 @@ class RestApiSyncService(
             uploadedWorkouts = local.workouts.size,
             uploadedHiitWorkouts = local.hiitWorkouts.size,
             uploadedTemplates = local.workoutTemplates.size,
-            uploadedHiitTemplates = local.hiitTemplates.size
+            uploadedHiitTemplates = local.hiitTemplates.size,
+            uploadedBodyWeights = local.bodyWeights.size
         )
 
         when (val postResult = doPost(joinUrl(baseUrl, SYNC_PATH), token, local.toJson().toString())) {
@@ -368,6 +373,9 @@ class RestApiSyncService(
                 )
             }
         }
+        val bodyWeights = requireNotNull(bodyWeightRepository).list().map { b ->
+            SyncBodyWeightDto(date = b.dateKey, grams = b.grams, updatedAt = b.updatedAtMillis)
+        }
         val regime = requireNotNull(regimeRepository)
         return SyncDataset(
             moves = moves,
@@ -380,6 +388,7 @@ class RestApiSyncService(
                 workoutStartedAtResolver = workoutRepository::getWorkoutStartedAt,
                 hiitWorkoutStartedAtResolver = workoutRepository::getHiitWorkoutStartedAt
             ),
+            bodyWeights = bodyWeights,
             tombstones = tombstones
         )
     }
@@ -403,6 +412,16 @@ class RestApiSyncService(
         remote.tombstones.forEach { t ->
             SyncMeta.mergeTombstone(db, t.entity, t.key, t.deletedAt)
             applyRemoteTombstone(db, t)
+        }
+
+        // Body weights: LWW by date key.
+        var importedBodyWeights = 0
+        remote.bodyWeights.forEach { b ->
+            if (b.date.isBlank()) return@forEach
+            if (SyncMeta.isTombstonedAfter(db, SyncMeta.BODY_WEIGHT, b.date, b.updatedAt)) return@forEach
+            if (requireNotNull(bodyWeightRepository).applyRemote(b.date, b.grams, b.updatedAt)) {
+                importedBodyWeights++
+            }
         }
 
         // 2. Moves: LWW update existing, insert missing (unless tombstoned newer).
@@ -576,7 +595,8 @@ class RestApiSyncService(
             importedWorkouts = importedWorkouts,
             importedHiitWorkouts = importedHiitWorkouts,
             importedTemplates = importedTemplates,
-            importedHiitTemplates = importedHiitTemplates
+            importedHiitTemplates = importedHiitTemplates,
+            importedBodyWeights = importedBodyWeights
         )
     }
 
@@ -619,6 +639,11 @@ class RestApiSyncService(
                     regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.REGIME_TEMPLATE, t.deletedAt, t.key)
                 SyncMeta.ACTIVE_REGIME ->
                     regimeRepository?.applyRemoteRegimeTombstone(SyncMeta.ACTIVE_REGIME, t.deletedAt, t.key)
+                SyncMeta.BODY_WEIGHT ->
+                    db.execSQL(
+                        "DELETE FROM body_weights WHERE date_key = ? AND updated_at < ?",
+                        arrayOf<Any>(t.key, t.deletedAt)
+                    )
             }
         } catch (_: Exception) {
             // Constraint-restricted deletes (referenced moves/templates) stay in place.
