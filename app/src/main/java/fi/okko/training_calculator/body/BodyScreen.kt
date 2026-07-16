@@ -55,6 +55,8 @@ import com.patrykandpatrick.vico.compose.chart.line.lineSpec
 import com.patrykandpatrick.vico.compose.component.shape.shader.fromBrush
 import com.patrykandpatrick.vico.core.axis.AxisPosition
 import com.patrykandpatrick.vico.core.axis.formatter.AxisValueFormatter
+import com.patrykandpatrick.vico.core.chart.scale.AutoScaleUp
+import com.patrykandpatrick.vico.core.chart.values.AxisValuesOverrider
 import com.patrykandpatrick.vico.core.component.shape.shader.DynamicShaders
 import com.patrykandpatrick.vico.core.entry.FloatEntry
 import com.patrykandpatrick.vico.core.entry.entryModelOf
@@ -390,7 +392,10 @@ private fun BmiCard(uiState: BodyUiState) {
                     entryModelOf(uiState.bmiTrend.mapIndexed { i, (_, v) -> FloatEntry(i.toFloat(), v.toFloat()) })
                 }
                 Chart(
-                    chart = lineChart(lines = listOf(gradientLineSpec(ROLLING_SERIES_COLOR))),
+                    chart = lineChart(lines = listOf(gradientLineSpec(ROLLING_SERIES_COLOR)),
+                        axisValuesOverrider = AxisValuesOverrider.fixed(
+                            minY = 10.0f
+                        )),
                     model = model,
                     startAxis = rememberStartAxis(),
                     bottomAxis = rememberBottomAxis(
@@ -679,11 +684,18 @@ private fun BloodPressureChart(entries: List<BloodPressureEntry>) {
         val diastolic = entries.mapIndexed { index, e -> FloatEntry(index.toFloat(), e.diastolic.toFloat()) }
         entryModelOf(systolic, diastolic)
     }
+
+    val maxUnitValue = entries.maxOf { it.systolic }.toFloat()
+
     Chart(
         chart = lineChart(
             lines = listOf(
                 lineSpec(lineColor = BP_SYSTOLIC_COLOR),
                 lineSpec(lineColor = BP_DIASTOLIC_COLOR)
+            ),
+            axisValuesOverrider = AxisValuesOverrider.fixed(
+                maxY = maxUnitValue,
+                minY = 35.0f
             )
         ),
         model = model,
@@ -849,6 +861,11 @@ private fun BodyWeightChart(
     val current = entries.last()
     val min = entries.minBy { it.grams }
     val max = entries.maxBy { it.grams }
+
+    // Calculate raw numeric min/max values in the correct unit for the axis
+    val minUnitValue = toUnit(WeightUnits.gramsToKg(min.grams)).toFloat()
+    val maxUnitValue = toUnit(WeightUnits.gramsToKg(max.grams)).toFloat()
+
     val slopeText = slopeKgPerWeek?.let {
         val unit = if (useKg) "kg" else "lb"
         String.format(Locale.US, " · %+.1f %s/week", toUnit(it), unit)
@@ -865,6 +882,10 @@ private fun BodyWeightChart(
             lines = listOf(
                 gradientLineSpec(BODY_WEIGHT_SERIES_COLOR),
                 lineSpec(lineColor = ROLLING_SERIES_COLOR)
+            ),
+            axisValuesOverrider = AxisValuesOverrider.fixed(
+                maxY = maxUnitValue,
+                minY = minUnitValue
             )
         ),
         model = model,
