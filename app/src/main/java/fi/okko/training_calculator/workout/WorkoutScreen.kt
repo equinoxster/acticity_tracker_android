@@ -949,6 +949,7 @@ private fun ActiveRunCard(
 ) {
     var showDiscardConfirm by remember { mutableStateOf(false) }
     val isTreadmill = state.activityType == "treadmill"
+    val isCountdown = state.status == RunSessionStatus.COUNTDOWN
     val title = buildString {
         append(
             when (state.activityType) {
@@ -968,11 +969,20 @@ private fun ActiveRunCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                formatRunElapsed(state.activeSeconds),
-                style = MaterialTheme.typography.displayMedium,
-                fontWeight = FontWeight.Bold
-            )
+            if (isCountdown) {
+                val remaining = state.countdownSecondsRemaining ?: 0
+                Text(
+                    "Starting in $remaining…",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Text(
+                    formatRunElapsed(state.activeSeconds),
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             if (!isTreadmill) {
                 Text(
                     String.format(Locale.US, "%.2f km", state.distanceM / 1000.0),
@@ -991,16 +1001,24 @@ private fun ActiveRunCard(
             }
             if (state.status == RunSessionStatus.PAUSED) {
                 Text("Paused", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+            } else if (isCountdown) {
+                Text("Get ready", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.status == RunSessionStatus.PAUSED) {
-                    OutlinedButton(onClick = onResumeRun) { Text("Resume") }
+                if (isCountdown) {
+                    TextButton(onClick = { showDiscardConfirm = true }) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.error)
+                    }
                 } else {
-                    OutlinedButton(onClick = onPauseRun) { Text("Pause") }
-                }
-                Button(onClick = onFinishRun) { Text("Finish") }
-                TextButton(onClick = { showDiscardConfirm = true }) {
-                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                    if (state.status == RunSessionStatus.PAUSED) {
+                        OutlinedButton(onClick = onResumeRun) { Text("Resume") }
+                    } else {
+                        OutlinedButton(onClick = onPauseRun) { Text("Pause") }
+                    }
+                    Button(onClick = onFinishRun) { Text("Finish") }
+                    TextButton(onClick = { showDiscardConfirm = true }) {
+                        Text("Discard", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }

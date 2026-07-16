@@ -61,6 +61,7 @@ class RunSessionService : Service() {
         private const val NOTIFICATION_ID = 1002
         private const val WAKE_LOCK_TAG = "training_calculator:run_session"
         private const val WAKE_LOCK_TIMEOUT_MILLIS = 4 * 60 * 60 * 1000L
+        private const val START_COUNTDOWN_SECONDS = 5
         private const val FLUSH_EVERY_SECONDS = 10
         private const val NOTIFY_EVERY_SECONDS = 15
 
@@ -95,6 +96,7 @@ class RunSessionService : Service() {
     private var tickerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var locationUpdatesActive = false
+    private var countdownSecondsRemaining: Int? = null
 
     private val runRepository get() = (application as TrainingApp).runRepository
     private val restApiSyncService get() = (application as TrainingApp).restApiSyncService
@@ -132,12 +134,12 @@ class RunSessionService : Service() {
                     startSession(type, tag)
                 }
             }
-            ACTION_PAUSE -> if (tracker != null && !paused) {
+            ACTION_PAUSE -> if (tracker != null && !paused && countdownSecondsRemaining == null) {
                 paused = true
                 stopLocationUpdates()
                 publishState(RunSessionStatus.PAUSED)
             }
-            ACTION_RESUME -> if (tracker != null && paused) {
+            ACTION_RESUME -> if (tracker != null && paused && countdownSecondsRemaining == null) {
                 paused = false
                 tracker?.resetAnchor()
                 requestLocationUpdates()   // no-op on treadmill
@@ -196,10 +198,25 @@ class RunSessionService : Service() {
             }
             paused = false
             acquireWakeLock()
+            if (adopted == null) {
+                runStartCountdown()
+            }
+            if (tracker == null) return@launch
             requestLocationUpdates()
             startTicker()
             publishState(RunSessionStatus.RUNNING)
         }
+    }
+
+    private suspend fun runStartCountdown() {
+        for (remaining in START_COUNTDOWN_SECONDS downTo 1) {
+            countdownSecondsRemaining = remaining
+            publishState(RunSessionStatus.COUNTDOWN)
+            updateNotification()
+            delay(1000)
+            if (tracker == null) return
+        }
+        countdownSecondsRemaining = null
     }
 
     @SuppressLint("MissingPermission")
@@ -313,6 +330,7 @@ class RunSessionService : Service() {
             routeTag = routeTag,
             startedAtMillis = startedAtMillis,
             status = status,
+            countdownSecondsRemaining = countdownSecondsRemaining,
             activeSeconds = activeSeconds,
             distanceM = distance,
             currentPaceSecPerKm = t.currentPaceSecPerKm(System.currentTimeMillis()),
@@ -321,6 +339,7 @@ class RunSessionService : Service() {
     }
 
     private fun stopSession() {
+        countdownSecondsRemaining = null
         tracker = null
         stopLocationUpdates()
         releaseWakeLock()
@@ -402,6 +421,16 @@ class RunSessionService : Service() {
 
     private fun updateNotification() {
         val t = tracker ?: return
+        countdownSecondsRemaining?.let { remaining ->
+            val label = when (activityType) {
+                "walking" -> "Walk"
+                "treadmill" -> "Treadmill"
+                else -> "Run"
+            }
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification("$label starts in $remaining", "Get ready"))
+            return
+        }
         if (isTreadmill) {
             getSystemService(NotificationManager::class.java)
                 ?.notify(NOTIFICATION_ID, buildNotification("Treadmill", formatElapsed(activeSeconds)))

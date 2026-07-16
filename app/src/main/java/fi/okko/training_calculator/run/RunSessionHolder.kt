@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-enum class RunSessionStatus { RUNNING, PAUSED, FINISHED, DISCARDED }
+enum class RunSessionStatus { COUNTDOWN, RUNNING, PAUSED, FINISHED, DISCARDED }
 
 data class RunSessionState(
     val runId: Long,
@@ -12,6 +12,7 @@ data class RunSessionState(
     val routeTag: String,
     val startedAtMillis: Long,
     val status: RunSessionStatus,
+    val countdownSecondsRemaining: Int? = null,
     val activeSeconds: Long,
     val distanceM: Double,
     val currentPaceSecPerKm: Double?,
@@ -28,7 +29,11 @@ object RunSessionHolder {
 
     fun acknowledgeTerminal() {
         val status = state?.status
-        if (status != RunSessionStatus.RUNNING && status != RunSessionStatus.PAUSED) {
+        if (
+            status != RunSessionStatus.COUNTDOWN &&
+            status != RunSessionStatus.RUNNING &&
+            status != RunSessionStatus.PAUSED
+        ) {
             state = null
         }
     }

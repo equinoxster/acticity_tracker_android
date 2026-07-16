@@ -130,7 +130,8 @@ data class WorkoutUiState(
     val isHiitActive: Boolean
         get() = activeHiitWorkoutId != null
     val isRunActive: Boolean
-        get() = activeRunState?.status == RunSessionStatus.RUNNING ||
+        get() = activeRunState?.status == RunSessionStatus.COUNTDOWN ||
+            activeRunState?.status == RunSessionStatus.RUNNING ||
             activeRunState?.status == RunSessionStatus.PAUSED
     val isAnyWorkoutActive: Boolean
         get() = activeWorkoutId != null || activeHiitWorkoutId != null || isRunActive
@@ -465,7 +466,7 @@ class WorkoutViewModel(
                     uiState = uiState.copy(activeRunState = null)
                 }
             }
-            RunSessionStatus.RUNNING, RunSessionStatus.PAUSED -> {
+            RunSessionStatus.COUNTDOWN, RunSessionStatus.RUNNING, RunSessionStatus.PAUSED -> {
                 uiState = uiState.copy(
                     selectedWorkoutMode = WorkoutMode.RUN,
                     activeRunState = state,
