@@ -1,0 +1,3 @@
+db=postgres
+user=postgres
+pw=H1KtVjBFea82t3yx6r&V

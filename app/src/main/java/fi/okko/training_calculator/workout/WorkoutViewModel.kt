@@ -102,6 +102,9 @@ data class WorkoutUiState(
     val lastCompletedRun: CompletedRunUi? = null,
     val completedRunWorkoutVersion: Int = 0,
     val runSessionMessage: String? = null,
+    val isLoadingRunSummary: Boolean = false,
+    val runLoadingStep: String = "",
+    val runLoadingError: String? = null,
     val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null,
     val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
 ) {
@@ -480,22 +483,53 @@ class WorkoutViewModel(
                     activeRunState = null,
                     selectedWorkoutMode = WorkoutMode.RUN,
                     completedRunWorkoutVersion = uiState.completedRunWorkoutVersion + 1,
-                    runSessionMessage = null
+                    runSessionMessage = null,
+                    isLoadingRunSummary = true,
+                    runLoadingStep = "Saving run data…",
+                    runLoadingError = null
                 )
                 val repo = runRepository ?: return
                 viewModelScope.launch {
-                    val loaded = withContext(Dispatchers.IO) {
-                        val summary = repo.getRunSummary(runId)
-                        if (summary != null) {
-                            val owned = repo.getRunRecords()
-                                .filter { it.runStartedAtMillis == summary.startedAtMillis }
-                            CompletedRunUi(summary, repo.loadPoints(runId), owned)
-                        } else {
-                            null
+                    try {
+                        val loaded = withContext(Dispatchers.IO) {
+                            try {
+                                uiState = uiState.copy(runLoadingStep = "Saving run data…")
+                                val summary = repo.getRunSummary(runId)
+                                if (summary != null) {
+                                    uiState = uiState.copy(runLoadingStep = "Loading GPS points…")
+                                    val points = repo.loadPoints(runId)
+                                    
+                                    uiState = uiState.copy(runLoadingStep = "Processing records…")
+                                    val owned = repo.getRunRecords()
+                                        .filter { it.runStartedAtMillis == summary.startedAtMillis }
+                                    
+                                    uiState = uiState.copy(runLoadingStep = "Preparing map…")
+                                    CompletedRunUi(summary, points, owned)
+                                } else {
+                                    null
+                                }
+                            } catch (e: Exception) {
+                                uiState = uiState.copy(
+                                    runLoadingError = "Error: ${e.message ?: "Unknown error"}"
+                                )
+                                null
+                            }
                         }
+                        uiState = uiState.copy(
+                            lastCompletedRun = loaded,
+                            isLoadingRunSummary = false,
+                            runLoadingStep = "",
+                            runLoadingError = if (loaded == null && uiState.runLoadingError == null) 
+                                "Failed to load run data" else uiState.runLoadingError
+                        )
+                        refreshRunTags()
+                    } catch (e: Exception) {
+                        uiState = uiState.copy(
+                            isLoadingRunSummary = false,
+                            runLoadingStep = "",
+                            runLoadingError = "Error: ${e.message ?: "Unknown error"}"
+                        )
                     }
-                    uiState = uiState.copy(lastCompletedRun = loaded)
-                    refreshRunTags()
                 }
             }
             RunSessionStatus.DISCARDED -> {
@@ -1096,7 +1130,8 @@ class WorkoutViewModel(
         reference: Map<LastLoopSetKey, LastLoopSet>?
     ): Pair<String, String> {
         val ref = WorkoutSetPlanner.lastLoopSetFor(reference, entry.moveId, entry.setNo, side)
-        return (ref?.reps ?: entry.reps).toString() to (ref?.weight ?: entry.weight).toString()
+//        return (ref?.reps ?: entry.reps).toString() to (ref?.weight ?: entry.weight).toString()
+        return entry.reps.toString() to entry.weight.toString()
     }
 
     /** Baseline for every HIIT session transition: session tracking and phase progress cleared. */

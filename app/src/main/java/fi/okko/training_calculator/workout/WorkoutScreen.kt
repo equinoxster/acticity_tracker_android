@@ -38,6 +38,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -841,6 +842,10 @@ private fun RunContent(
             val runState = uiState.activeRunState
             val completed = uiState.lastCompletedRun
             when {
+                uiState.isLoadingRunSummary -> LoadingRunSummaryCard(
+                    step = uiState.runLoadingStep,
+                    error = uiState.runLoadingError
+                )
                 runState != null -> ActiveRunCard(runState, onPauseRun, onResumeRun, onFinishRun, onDiscardRun)
                 completed != null -> RunSummaryCard(
                     completed, onDismissRunSummary, onUpdateRunTag, onSaveTreadmillDistance
@@ -850,6 +855,62 @@ private fun RunContent(
         }
         uiState.runSessionMessage?.let { message ->
             item { Text(message, color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+@Composable
+private fun LoadingRunSummaryCard(
+    step: String,
+    error: String?
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (error != null) {
+                Icon(
+                    imageVector = Icons.Filled.Flag,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(48.dp)
+                )
+                Text(
+                    "Error loading run",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+                Button(onClick = { /* will be dismissed on state reset */ }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Dismiss")
+                }
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Processing run…",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (step.isNotBlank()) {
+                    Text(
+                        step,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }
