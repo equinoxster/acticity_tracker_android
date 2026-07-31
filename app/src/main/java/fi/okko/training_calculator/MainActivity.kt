@@ -346,6 +346,7 @@ private fun TrainingTrackerApp() {
                     onFinishRun = workoutViewModel::finishRun,
                     onDiscardRun = workoutViewModel::discardRun,
                     onDismissRunSummary = workoutViewModel::dismissRunSummary,
+                    onDismissRunLoadingError = workoutViewModel::dismissRunLoadingError,
                     onUpdateRunTag = workoutViewModel::updateCompletedRunTag,
                     onSaveTreadmillDistance = workoutViewModel::saveTreadmillDistance,
                     modifier = Modifier.fillMaxSize()

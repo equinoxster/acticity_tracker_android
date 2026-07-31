@@ -96,6 +96,7 @@ fun WorkoutScreen(
     onFinishRun: () -> Unit = {},
     onDiscardRun: () -> Unit = {},
     onDismissRunSummary: () -> Unit = {},
+    onDismissRunLoadingError: () -> Unit = {},
     onUpdateRunTag: (String) -> Unit = {},
     onSaveTreadmillDistance: (String) -> Unit = {}
 ) {
@@ -143,6 +144,7 @@ fun WorkoutScreen(
                 onFinishRun = onFinishRun,
                 onDiscardRun = onDiscardRun,
                 onDismissRunSummary = onDismissRunSummary,
+                onDismissRunLoadingError = onDismissRunLoadingError,
                 onUpdateRunTag = onUpdateRunTag,
                 onSaveTreadmillDistance = onSaveTreadmillDistance
             )
@@ -834,6 +836,7 @@ private fun RunContent(
     onFinishRun: () -> Unit,
     onDiscardRun: () -> Unit,
     onDismissRunSummary: () -> Unit,
+    onDismissRunLoadingError: () -> Unit,
     onUpdateRunTag: (String) -> Unit,
     onSaveTreadmillDistance: (String) -> Unit
 ) {
@@ -844,7 +847,8 @@ private fun RunContent(
             when {
                 uiState.isLoadingRunSummary -> LoadingRunSummaryCard(
                     step = uiState.runLoadingStep,
-                    error = uiState.runLoadingError
+                    error = uiState.runLoadingError,
+                    onDismissError = onDismissRunLoadingError
                 )
                 runState != null -> ActiveRunCard(runState, onPauseRun, onResumeRun, onFinishRun, onDiscardRun)
                 completed != null -> RunSummaryCard(
@@ -862,8 +866,18 @@ private fun RunContent(
 @Composable
 private fun LoadingRunSummaryCard(
     step: String,
-    error: String?
+    error: String?,
+    onDismissError: () -> Unit
 ) {
+    val allSteps = listOf(
+        "Saving run data…",
+        "Loading run summary…",
+        "Loading GPS points…",
+        "Processing records…",
+        "Preparing map…",
+        "Finalizing run summary…"
+    )
+    val currentStepIndex = allSteps.indexOf(step)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -890,7 +904,7 @@ private fun LoadingRunSummaryCard(
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center
                 )
-                Button(onClick = { /* will be dismissed on state reset */ }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onDismissError, modifier = Modifier.fillMaxWidth()) {
                     Text("Dismiss")
                 }
             } else {
@@ -909,6 +923,27 @@ private fun LoadingRunSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        allSteps.forEachIndexed { index, label ->
+                            val prefix = when {
+                                currentStepIndex > index -> "✓"
+                                currentStepIndex == index -> "•"
+                                else -> "○"
+                            }
+                            Text(
+                                "$prefix $label",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when {
+                                    currentStepIndex == index -> MaterialTheme.colorScheme.primary
+                                    currentStepIndex > index -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -397,7 +397,10 @@ class WorkoutViewModel(
         uiState = uiState.copy(
             selectedWorkoutMode = WorkoutMode.RUN,
             runSessionMessage = null,
-            lastCompletedRun = null
+            lastCompletedRun = null,
+            isLoadingRunSummary = false,
+            runLoadingStep = "",
+            runLoadingError = null
         )
         // The service owns the session from here (DB row, GPS, recovery, notification).
         RunSessionService.start(context, uiState.runSetupType, uiState.runSetupTag)
@@ -412,7 +415,16 @@ class WorkoutViewModel(
     }
 
     fun finishRun() {
-        appContext?.let { RunSessionService.finish(it) }
+        val context = appContext ?: return
+        uiState = uiState.copy(
+            selectedWorkoutMode = WorkoutMode.RUN,
+            runSessionMessage = null,
+            lastCompletedRun = null,
+            isLoadingRunSummary = true,
+            runLoadingStep = "Saving run data…",
+            runLoadingError = null
+        )
+        RunSessionService.finish(context)
     }
 
     fun discardRun() {
@@ -420,7 +432,21 @@ class WorkoutViewModel(
     }
 
     fun dismissRunSummary() {
-        uiState = uiState.copy(lastCompletedRun = null)
+        uiState = uiState.copy(
+            lastCompletedRun = null,
+            isLoadingRunSummary = false,
+            runLoadingStep = "",
+            runLoadingError = null
+        )
+    }
+
+    fun dismissRunLoadingError() {
+        uiState = uiState.copy(
+            isLoadingRunSummary = false,
+            runLoadingStep = "",
+            runLoadingError = null,
+            runSessionMessage = "Run was saved, but the summary could not be loaded. Check History to review it."
+        )
     }
 
     fun updateCompletedRunTag(tagInput: String) {
@@ -473,7 +499,10 @@ class WorkoutViewModel(
                 uiState = uiState.copy(
                     selectedWorkoutMode = WorkoutMode.RUN,
                     activeRunState = state,
-                    runSessionMessage = null
+                    runSessionMessage = null,
+                    isLoadingRunSummary = false,
+                    runLoadingStep = "",
+                    runLoadingError = null
                 )
             }
             RunSessionStatus.FINISHED -> {
@@ -485,49 +514,52 @@ class WorkoutViewModel(
                     completedRunWorkoutVersion = uiState.completedRunWorkoutVersion + 1,
                     runSessionMessage = null,
                     isLoadingRunSummary = true,
-                    runLoadingStep = "Saving run data…",
+                    runLoadingStep = "Loading run summary…",
                     runLoadingError = null
                 )
-                val repo = runRepository ?: return
+                val repo = runRepository
+                if (repo == null) {
+                    uiState = uiState.copy(
+                        isLoadingRunSummary = false,
+                        runLoadingStep = "",
+                        runLoadingError = "Run summary is unavailable right now."
+                    )
+                    return
+                }
                 viewModelScope.launch {
                     try {
-                        val loaded = withContext(Dispatchers.IO) {
-                            try {
-                                uiState = uiState.copy(runLoadingStep = "Saving run data…")
-                                val summary = repo.getRunSummary(runId)
-                                if (summary != null) {
-                                    uiState = uiState.copy(runLoadingStep = "Loading GPS points…")
-                                    val points = repo.loadPoints(runId)
-                                    
-                                    uiState = uiState.copy(runLoadingStep = "Processing records…")
-                                    val owned = repo.getRunRecords()
-                                        .filter { it.runStartedAtMillis == summary.startedAtMillis }
-                                    
-                                    uiState = uiState.copy(runLoadingStep = "Preparing map…")
-                                    CompletedRunUi(summary, points, owned)
-                                } else {
-                                    null
-                                }
-                            } catch (e: Exception) {
-                                uiState = uiState.copy(
-                                    runLoadingError = "Error: ${e.message ?: "Unknown error"}"
-                                )
-                                null
-                            }
+                        uiState = uiState.copy(runLoadingStep = "Loading run summary…")
+                        val summary = withContext(Dispatchers.IO) { repo.getRunSummary(runId) }
+                        if (summary == null) {
+                            uiState = uiState.copy(
+                                isLoadingRunSummary = false,
+                                runLoadingStep = "",
+                                runLoadingError = "The run was saved, but its summary could not be loaded."
+                            )
+                            return@launch
                         }
+                        uiState = uiState.copy(runLoadingStep = "Loading GPS points…")
+                        val points = withContext(Dispatchers.IO) { repo.loadPoints(runId) }
+                        uiState = uiState.copy(runLoadingStep = "Processing records…")
+                        val owned = withContext(Dispatchers.IO) {
+                            repo.getRunRecords().filter { it.runStartedAtMillis == summary.startedAtMillis }
+                        }
+                        uiState = uiState.copy(
+                            runLoadingStep = if (points.size >= 2) "Preparing map…" else "Finalizing run summary…"
+                        )
+                        val loaded = CompletedRunUi(summary, points, owned)
                         uiState = uiState.copy(
                             lastCompletedRun = loaded,
                             isLoadingRunSummary = false,
                             runLoadingStep = "",
-                            runLoadingError = if (loaded == null && uiState.runLoadingError == null) 
-                                "Failed to load run data" else uiState.runLoadingError
+                            runLoadingError = null
                         )
                         refreshRunTags()
                     } catch (e: Exception) {
                         uiState = uiState.copy(
                             isLoadingRunSummary = false,
                             runLoadingStep = "",
-                            runLoadingError = "Error: ${e.message ?: "Unknown error"}"
+                            runLoadingError = e.message ?: "Unknown error while loading the run summary."
                         )
                     }
                 }
