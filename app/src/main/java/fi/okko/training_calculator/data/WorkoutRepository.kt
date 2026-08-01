@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
+import fi.okko.training_calculator.heartrate.HeartRateSample
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
@@ -222,17 +223,32 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
-    fun endWorkout(workoutId: Long) {
+    fun endWorkout(
+        workoutId: Long,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
+        heartRateSamples: List<HeartRateSample>
+    ) {
         val db = dbHelper.writableDatabase
         val startedAt = getWorkoutStart(db, workoutId) ?: return
         val endedAt = System.currentTimeMillis()
         val durationSeconds = ((endedAt - startedAt) / 1000L).coerceAtLeast(0)
-        val values = ContentValues().apply {
-            put("ended_at", endedAt)
-            put("duration_seconds", durationSeconds)
-            put("updated_at", endedAt)
+        db.transaction {
+            val values = ContentValues().apply {
+                put("ended_at", endedAt)
+                put("duration_seconds", durationSeconds)
+                if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
+                put("updated_at", endedAt)
+            }
+            update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
+            replaceHeartRateSamples(
+                ownerColumn = "workout_id",
+                ownerId = workoutId,
+                table = "workout_heart_rate_samples",
+                samples = heartRateSamples
+            )
         }
-        db.update("workouts", values, "id = ?", arrayOf(workoutId.toString()))
     }
 
     fun addWorkoutEntry(
@@ -471,7 +487,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                      INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                      WHERE ws.workout_id = w.id
                    ), 0),
-                   COALESCE(w.updated_at, 0)
+                   COALESCE(w.updated_at, 0),
+                   w.avg_heart_rate_bpm,
+                   w.max_heart_rate_bpm
             FROM workouts w
                           WHERE w.ended_at IS NOT NULL$startedAtRangeClause
             ORDER BY w.started_at DESC
@@ -489,7 +507,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     moveCount = cursor.getInt(4),
                     setCount = cursor.getInt(5),
                     composition = compositions[workoutId],
-                    updatedAtMillis = cursor.getLong(6)
+                    updatedAtMillis = cursor.getLong(6),
+                    avgHeartRateBpm = if (cursor.isNull(7)) null else cursor.getInt(7),
+                    maxHeartRateBpm = if (cursor.isNull(8)) null else cursor.getInt(8)
                 )
             }
             return items
@@ -515,7 +535,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE(h.total_activity_seconds, 0),
                    COALESCE(h.total_rest_seconds, 0),
                    t.name,
-                   COALESCE(h.updated_at, 0)
+                   COALESCE(h.updated_at, 0),
+                   h.avg_heart_rate_bpm,
+                   h.max_heart_rate_bpm
             FROM hiit_workouts h
             INNER JOIN hiit_templates t ON t.id = h.template_id
             WHERE h.ended_at IS NOT NULL$startedAtRangeClause
@@ -536,7 +558,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     totalActivitySeconds = cursor.getInt(7),
                     totalRestSeconds = cursor.getInt(8),
                     templateName = cursor.getString(9),
-                    updatedAtMillis = cursor.getLong(10)
+                    updatedAtMillis = cursor.getLong(10),
+                    avgHeartRateBpm = if (cursor.isNull(11)) null else cursor.getInt(11),
+                    maxHeartRateBpm = if (cursor.isNull(12)) null else cursor.getInt(12)
                 )
             }
             return items
@@ -1049,7 +1073,10 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         templateId: Long,
         startedAtMillis: Long,
         endedAtMillis: Long,
-        phases: List<HiitWorkoutPhaseRecord>
+        phases: List<HiitWorkoutPhaseRecord>,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
+        heartRateSamples: List<HeartRateSample>
     ) {
         val db = dbHelper.writableDatabase
         getHiitTemplate(db, templateId) ?: return
@@ -1074,6 +1101,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     put("total_rest_seconds", totalRestSeconds)
                     put("warmup_seconds", warmupSeconds)
                     put("cooldown_seconds", cooldownSeconds)
+                    if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                    if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
                     put("updated_at", endedAtMillis)
                 },
                 "id = ?",
@@ -1095,6 +1124,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     }
                 )
             }
+            replaceHeartRateSamples(
+                ownerColumn = "workout_id",
+                ownerId = workoutId,
+                table = "hiit_workout_heart_rate_samples",
+                samples = heartRateSamples
+            )
         }
     }
 
@@ -1729,7 +1764,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                     WHERE ws.workout_id = w.id
                 ), 0),
-                COALESCE(w.updated_at, 0)
+                COALESCE(w.updated_at, 0),
+                w.avg_heart_rate_bpm,
+                w.max_heart_rate_bpm
             FROM workouts w WHERE w.id = ?
             """.trimIndent(),
             arrayOf(workoutId.toString())
@@ -1742,7 +1779,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 durationSeconds = cursor.getLong(3),
                 moveCount = cursor.getInt(4),
                 setCount = cursor.getInt(5),
-                updatedAtMillis = cursor.getLong(6)
+                updatedAtMillis = cursor.getLong(6),
+                avgHeartRateBpm = if (cursor.isNull(7)) null else cursor.getInt(7),
+                maxHeartRateBpm = if (cursor.isNull(8)) null else cursor.getInt(8)
             )
         }
     }
@@ -1754,7 +1793,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             SELECT h.id, h.started_at, COALESCE(h.ended_at, 0), COALESCE(h.duration_seconds, 0),
                    COALESCE(h.warmup_seconds, 0), COALESCE(h.cooldown_seconds, 0),
                    COALESCE(h.round_count, 0), COALESCE(h.total_activity_seconds, 0),
-                   COALESCE(h.total_rest_seconds, 0), t.name, COALESCE(h.updated_at, 0)
+                   COALESCE(h.total_rest_seconds, 0), t.name, COALESCE(h.updated_at, 0),
+                   h.avg_heart_rate_bpm, h.max_heart_rate_bpm
             FROM hiit_workouts h
             INNER JOIN hiit_templates t ON t.id = h.template_id
             WHERE h.id = ?
@@ -1773,7 +1813,59 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 totalActivitySeconds = cursor.getInt(7),
                 totalRestSeconds = cursor.getInt(8),
                 templateName = cursor.getString(9),
-                updatedAtMillis = cursor.getLong(10)
+                updatedAtMillis = cursor.getLong(10),
+                avgHeartRateBpm = if (cursor.isNull(11)) null else cursor.getInt(11),
+                maxHeartRateBpm = if (cursor.isNull(12)) null else cursor.getInt(12)
+            )
+        }
+    }
+
+    fun getWorkoutHeartRateSamples(workoutId: Long): List<HeartRateSample> =
+        loadHeartRateSamples(
+            ownerColumn = "workout_id",
+            ownerId = workoutId,
+            table = "workout_heart_rate_samples"
+        )
+
+    fun getHiitWorkoutHeartRateSamples(workoutId: Long): List<HeartRateSample> =
+        loadHeartRateSamples(
+            ownerColumn = "workout_id",
+            ownerId = workoutId,
+            table = "hiit_workout_heart_rate_samples"
+        )
+
+    private fun loadHeartRateSamples(
+        ownerColumn: String,
+        ownerId: Long,
+        table: String
+    ): List<HeartRateSample> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<HeartRateSample>()
+        db.rawQuery(
+            "SELECT recorded_at, bpm FROM $table WHERE $ownerColumn = ? ORDER BY seq",
+            arrayOf(ownerId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += HeartRateSample(
+                    recordedAtMillis = cursor.getLong(0),
+                    bpm = cursor.getInt(1)
+                )
+            }
+        }
+        return result
+    }
+
+    private fun SQLiteDatabase.replaceHeartRateSamples(
+        ownerColumn: String,
+        ownerId: Long,
+        table: String,
+        samples: List<HeartRateSample>
+    ) {
+        delete(table, "$ownerColumn = ?", arrayOf(ownerId.toString()))
+        samples.forEachIndexed { index, sample ->
+            execSQL(
+                "INSERT INTO $table ($ownerColumn, seq, recorded_at, bpm) VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(ownerId, index, sample.recordedAtMillis, sample.bpm)
             )
         }
     }
@@ -1861,6 +1953,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         startedAt: Long,
         endedAt: Long,
         durationSeconds: Long,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         entries: List<RemoteWorkoutEntry>,
         moveIdByName: Map<String, Long>,
         updatedAtMillis: Long = 0
@@ -1872,6 +1966,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 put("started_at", startedAt)
                 put("ended_at", endedAt)
                 put("duration_seconds", durationSeconds)
+                if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
                 put("updated_at", updatedAtMillis)
             })
             val setIdByMoveIdx = mutableMapOf<Int, Long>()
@@ -1913,6 +2009,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         roundCount: Int,
         totalActivitySeconds: Int,
         totalRestSeconds: Int,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         templateId: Long,
         phases: List<RemoteHiitPhase>,
         moveIdByName: Map<String, Long>,
@@ -1931,6 +2029,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 put("round_count", roundCount)
                 put("total_activity_seconds", totalActivitySeconds)
                 put("total_rest_seconds", totalRestSeconds)
+                if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
                 put("updated_at", updatedAtMillis)
             })
             phases.forEach { phase ->
@@ -2086,6 +2186,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         startedAt: Long,
         endedAt: Long,
         durationSeconds: Long,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         entries: List<RemoteWorkoutEntry>,
         moveIdByName: Map<String, Long>,
         updatedAtMillis: Long
@@ -2096,7 +2198,16 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         if (updatedAtMillis <= localUpdatedAt) return false
         if (!isWorkoutClosed(db, localId)) return false
         db.delete("workouts", "id = ?", arrayOf(localId.toString()))
-        return insertWorkoutFromRemote(startedAt, endedAt, durationSeconds, entries, moveIdByName, updatedAtMillis)
+        return insertWorkoutFromRemote(
+            startedAt = startedAt,
+            endedAt = endedAt,
+            durationSeconds = durationSeconds,
+            avgHeartRateBpm = avgHeartRateBpm,
+            maxHeartRateBpm = maxHeartRateBpm,
+            entries = entries,
+            moveIdByName = moveIdByName,
+            updatedAtMillis = updatedAtMillis
+        )
     }
 
     private fun isWorkoutClosed(db: SQLiteDatabase, workoutId: Long): Boolean {
@@ -2115,6 +2226,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         roundCount: Int,
         totalActivitySeconds: Int,
         totalRestSeconds: Int,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         templateId: Long,
         phases: List<RemoteHiitPhase>,
         moveIdByName: Map<String, Long>,
@@ -2128,7 +2241,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         db.delete("hiit_workouts", "id = ?", arrayOf(localId.toString()))
         return insertHiitWorkoutFromRemote(
             startedAt, endedAt, durationSeconds, warmupSeconds, cooldownSeconds,
-            roundCount, totalActivitySeconds, totalRestSeconds, templateId, phases,
+            roundCount, totalActivitySeconds, totalRestSeconds, avgHeartRateBpm, maxHeartRateBpm, templateId, phases,
             moveIdByName, updatedAtMillis
         )
     }

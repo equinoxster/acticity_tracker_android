@@ -24,6 +24,8 @@ import com.google.android.gms.location.Priority
 import fi.okko.training_calculator.MainActivity
 import fi.okko.training_calculator.R
 import fi.okko.training_calculator.TrainingApp
+import fi.okko.training_calculator.heartrate.HeartRateSample
+import fi.okko.training_calculator.heartrate.computeHeartRateStatsFromSamples
 import fi.okko.training_calculator.workout.HiitTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,9 +99,11 @@ class RunSessionService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var locationUpdatesActive = false
     private var countdownSecondsRemaining: Int? = null
+    private val heartRateSamples = mutableListOf<HeartRateSample>()
 
     private val runRepository get() = (application as TrainingApp).runRepository
     private val restApiSyncService get() = (application as TrainingApp).restApiSyncService
+    private val heartRateMonitor get() = (application as TrainingApp).heartRateMonitor
 
     private lateinit var fusedClient: FusedLocationProviderClient
 
@@ -196,6 +200,7 @@ class RunSessionService : Service() {
                 tracker = RunTracker()
                 lastPersistedSeq = 0
             }
+            heartRateSamples.clear()
             paused = false
             acquireWakeLock()
             if (adopted == null) {
@@ -257,6 +262,7 @@ class RunSessionService : Service() {
                 if (elapsed <= 0) continue
                 anchor += elapsed * 1000L
                 if (paused) continue
+                sampleHeartRate()
                 activeSeconds += elapsed
                 secondsSinceFlush += elapsed
                 secondsSinceNotify += elapsed
@@ -288,6 +294,7 @@ class RunSessionService : Service() {
         stopLocationUpdates()
         val endedAt = System.currentTimeMillis()
         val distance = t.distanceM
+        val heartRateStats = computeHeartRateStatsFromSamples(heartRateSamples)
         val avgPace = if (distance > 0) activeSeconds / (distance / 1000.0) else null
         val splitsJson = JSONArray().also { arr ->
             t.splits().forEach { split ->
@@ -306,8 +313,11 @@ class RunSessionService : Service() {
                 durationS = activeSeconds,
                 avgPaceSPerKm = avgPace,
                 maxSpeedMps = t.maxObservedSpeedMps,
+                avgHeartRateBpm = heartRateStats.avgBpm,
+                maxHeartRateBpm = heartRateStats.maxBpm,
                 splitsJson = splitsJson,
-                simplifiedPoints = t.simplified(5.0)
+                simplifiedPoints = t.simplified(5.0),
+                heartRateSamples = heartRateSamples
             )
             // Best-time check happens at finish (running only; no-op for walks/treadmill).
             runRepository.updateRecordsAfterRun(runId)
@@ -334,8 +344,20 @@ class RunSessionService : Service() {
             activeSeconds = activeSeconds,
             distanceM = distance,
             currentPaceSecPerKm = t.currentPaceSecPerKm(System.currentTimeMillis()),
-            avgPaceSecPerKm = if (distance > 0) activeSeconds / (distance / 1000.0) else null
+            avgPaceSecPerKm = if (distance > 0) activeSeconds / (distance / 1000.0) else null,
+            currentHeartRateBpm = heartRateMonitor.state.value.currentHeartRateBpm
         )
+    }
+
+    private fun sampleHeartRate() {
+        val heartState = heartRateMonitor.state.value
+        val bpm = heartState.currentHeartRateBpm
+        if (heartState.isConnected && bpm != null && bpm > 0) {
+            heartRateSamples += HeartRateSample(
+                recordedAtMillis = System.currentTimeMillis(),
+                bpm = bpm
+            )
+        }
     }
 
     private fun stopSession() {

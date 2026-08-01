@@ -11,6 +11,7 @@ import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.TrainingDbHelper
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.heartrate.HeartRateMonitor
 import fi.okko.training_calculator.photos.PhotoStorage
 import fi.okko.training_calculator.settings.DisplayPrefs
 import fi.okko.training_calculator.settings.SettingsDataService
@@ -36,6 +37,7 @@ class TrainingApp : Application() {
     val bodyGirthRepository: BodyGirthRepository by lazy { BodyGirthRepository(dbHelper) }
     val runRepository: RunRepository by lazy { RunRepository(dbHelper) }
     val photoRepository: PhotoRepository by lazy { PhotoRepository(dbHelper) }
+    val heartRateMonitor: HeartRateMonitor by lazy { HeartRateMonitor(this) }
     val photoStorage: PhotoStorage by lazy { PhotoStorage(this) }
     val photosApiClient: PhotosApiClient by lazy { PhotosApiClient(syncSettingsStore) }
     val backupService: XmlBackupService by lazy { XmlBackupService(this, dbHelper) }

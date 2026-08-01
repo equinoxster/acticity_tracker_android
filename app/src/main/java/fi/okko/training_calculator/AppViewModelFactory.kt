@@ -28,6 +28,7 @@ import fi.okko.training_calculator.sync.RestApiSyncService
 import fi.okko.training_calculator.sync.SmbSyncService
 import fi.okko.training_calculator.sync.XmlBackupService
 import fi.okko.training_calculator.workout.WorkoutViewModel
+import fi.okko.training_calculator.heartrate.HeartRateMonitor
 
 class AppViewModelFactory(
     private val appContext: Context,
@@ -47,14 +48,22 @@ class AppViewModelFactory(
     private val runRepository: RunRepository,
     private val photoRepository: PhotoRepository,
     private val photosApiClient: PhotosApiClient,
-    private val photoStorage: PhotoStorage
+    private val photoStorage: PhotoStorage,
+    private val heartRateMonitor: HeartRateMonitor
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(MovesViewModel::class.java) -> MovesViewModel(moveRepository) as T
             modelClass.isAssignableFrom(WorkoutViewModel::class.java) ->
-                WorkoutViewModel(moveRepository, workoutRepository, restApiSyncService, appContext, runRepository) as T
+                WorkoutViewModel(
+                    moveRepository = moveRepository,
+                    workoutRepository = workoutRepository,
+                    restApiSyncService = restApiSyncService,
+                    appContext = appContext,
+                    runRepository = runRepository,
+                    heartRateMonitor = heartRateMonitor
+                ) as T
             modelClass.isAssignableFrom(HistoryViewModel::class.java) ->
                 HistoryViewModel(workoutRepository, runRepository) as T
             modelClass.isAssignableFrom(StatsViewModel::class.java) ->

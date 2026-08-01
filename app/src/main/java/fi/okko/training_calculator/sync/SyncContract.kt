@@ -72,6 +72,8 @@ data class SyncWorkoutDto(
     val startedAt: Long,
     val endedAt: Long,
     val durationSeconds: Long,
+    val avgHeartRateBpm: Int? = null,
+    val maxHeartRateBpm: Int? = null,
     val updatedAt: Long,
     val entries: List<SyncWorkoutEntryDto>
 )
@@ -94,6 +96,8 @@ data class SyncHiitWorkoutDto(
     val roundCount: Int,
     val totalActivitySeconds: Int,
     val totalRestSeconds: Int,
+    val avgHeartRateBpm: Int? = null,
+    val maxHeartRateBpm: Int? = null,
     val templateName: String,
     val updatedAt: Long,
     val phases: List<SyncHiitPhaseDto>
@@ -159,6 +163,8 @@ data class SyncRunWorkoutDto(
     val durationS: Long,
     val avgPaceSPerKm: Double?,
     val maxSpeedMps: Double,
+    val avgHeartRateBpm: Int? = null,
+    val maxHeartRateBpm: Int? = null,
     val splits: List<SyncRunSplitDto>,
     val points: List<SyncRunPointDto>,
     val updatedAt: Long
@@ -290,6 +296,8 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                 put("started_at", w.startedAt)
                 put("ended_at", w.endedAt)
                 put("duration_seconds", w.durationSeconds)
+                if (w.avgHeartRateBpm != null) put("avg_heart_rate_bpm", w.avgHeartRateBpm)
+                if (w.maxHeartRateBpm != null) put("max_heart_rate_bpm", w.maxHeartRateBpm)
                 put("updated_at", w.updatedAt)
                 put("entries", JSONArray().also { entriesArr ->
                     w.entries.forEach { e ->
@@ -320,6 +328,8 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                 put("round_count", w.roundCount)
                 put("total_activity_seconds", w.totalActivitySeconds)
                 put("total_rest_seconds", w.totalRestSeconds)
+                if (w.avgHeartRateBpm != null) put("avg_heart_rate_bpm", w.avgHeartRateBpm)
+                if (w.maxHeartRateBpm != null) put("max_heart_rate_bpm", w.maxHeartRateBpm)
                 put("template_name", w.templateName)
                 put("updated_at", w.updatedAt)
                 put("phases", JSONArray().also { phasesArr ->
@@ -388,6 +398,8 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                 put("duration_s", r.durationS)
                 if (r.avgPaceSPerKm != null) put("avg_pace_s_per_km", r.avgPaceSPerKm)
                 put("max_speed_mps", r.maxSpeedMps)
+                if (r.avgHeartRateBpm != null) put("avg_heart_rate_bpm", r.avgHeartRateBpm)
+                if (r.maxHeartRateBpm != null) put("max_heart_rate_bpm", r.maxHeartRateBpm)
                 put("splits", JSONArray().also { sArr ->
                     r.splits.forEach { split ->
                         sArr.put(JSONObject().apply {
@@ -531,6 +543,8 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             startedAt = w.optLong("started_at", 0),
             endedAt = w.optLong("ended_at", 0),
             durationSeconds = w.optLong("duration_seconds", 0),
+            avgHeartRateBpm = if (w.has("avg_heart_rate_bpm") && !w.isNull("avg_heart_rate_bpm")) w.optInt("avg_heart_rate_bpm") else null,
+            maxHeartRateBpm = if (w.has("max_heart_rate_bpm") && !w.isNull("max_heart_rate_bpm")) w.optInt("max_heart_rate_bpm") else null,
             updatedAt = w.optLong("updated_at", 0),
             entries = w.optJSONArray("entries").mapObjects { e ->
                 SyncWorkoutEntryDto(
@@ -557,6 +571,8 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             roundCount = w.optInt("round_count", 0),
             totalActivitySeconds = w.optInt("total_activity_seconds", 0),
             totalRestSeconds = w.optInt("total_rest_seconds", 0),
+            avgHeartRateBpm = if (w.has("avg_heart_rate_bpm") && !w.isNull("avg_heart_rate_bpm")) w.optInt("avg_heart_rate_bpm") else null,
+            maxHeartRateBpm = if (w.has("max_heart_rate_bpm") && !w.isNull("max_heart_rate_bpm")) w.optInt("max_heart_rate_bpm") else null,
             templateName = w.optString("template_name", ""),
             updatedAt = w.optLong("updated_at", 0),
             phases = w.optJSONArray("phases").mapObjects { p ->
@@ -628,6 +644,8 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
                 null
             },
             maxSpeedMps = r.optDouble("max_speed_mps", 0.0),
+            avgHeartRateBpm = if (r.has("avg_heart_rate_bpm") && !r.isNull("avg_heart_rate_bpm")) r.optInt("avg_heart_rate_bpm") else null,
+            maxHeartRateBpm = if (r.has("max_heart_rate_bpm") && !r.isNull("max_heart_rate_bpm")) r.optInt("max_heart_rate_bpm") else null,
             splits = r.optJSONArray("splits").mapObjects { split ->
                 SyncRunSplitDto(km = split.optInt("km"), seconds = split.optInt("seconds"))
             },

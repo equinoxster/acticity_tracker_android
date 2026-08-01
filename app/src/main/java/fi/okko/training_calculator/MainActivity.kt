@@ -107,7 +107,8 @@ private fun TrainingTrackerApp() {
             runRepository = app.runRepository,
             photoRepository = app.photoRepository,
             photosApiClient = app.photosApiClient,
-            photoStorage = app.photoStorage
+            photoStorage = app.photoStorage,
+            heartRateMonitor = app.heartRateMonitor
         )
     }
 
@@ -448,6 +449,7 @@ private fun TrainingTrackerApp() {
                         navController.navigate(Route.WORKOUT)
                     },
                     onRequestSaveTemplate = historyViewModel::requestSaveWorkoutAsTemplate,
+                    onToggleHiitExpand = historyViewModel::toggleHiitExpand,
                     onTemplateNameChanged = historyViewModel::onSaveTemplateNameChanged,
                     onCancelSaveTemplate = historyViewModel::cancelSaveWorkoutAsTemplate,
                     onConfirmSaveTemplate = historyViewModel::confirmSaveWorkoutAsTemplate,
@@ -534,6 +536,7 @@ private fun TrainingTrackerApp() {
             composable(Route.SETTINGS) {
                 SettingsScreen(
                     uiState = settingsViewModel.uiState,
+                    heartRateState = workoutViewModel.uiState.heartRateState,
                     onExportBackup = settingsViewModel::exportBackup,
                     onImportBackup = settingsViewModel::importBackup,
                     onSmbUsernameChanged = settingsViewModel::onSmbUsernameChanged,
@@ -561,6 +564,12 @@ private fun TrainingTrackerApp() {
                     onSyncNow = settingsViewModel::syncNow,
                     onWeightUnitChanged = settingsViewModel::onWeightUnitChanged,
                     onHeightUnitChanged = settingsViewModel::onHeightUnitChanged,
+                    // Heart-rate monitor
+                    onScanHeartRateDevices = workoutViewModel::scanHeartRateDevices,
+                    onConnectHeartRateDevice = workoutViewModel::connectHeartRateDevice,
+                    onPairHeartRateDevice = workoutViewModel::pairHeartRateDevice,
+                    onConnectHeartRate = workoutViewModel::connectHeartRateMonitor,
+                    onDisconnectHeartRate = workoutViewModel::disconnectHeartRateMonitor,
                     modifier = Modifier.fillMaxSize()
                 )
             }

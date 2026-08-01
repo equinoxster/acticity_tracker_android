@@ -2,6 +2,7 @@ package fi.okko.training_calculator.data
 
 import android.content.ContentValues
 import androidx.core.database.sqlite.transaction
+import fi.okko.training_calculator.heartrate.HeartRateSample
 import fi.okko.training_calculator.run.TrackPoint
 import java.util.Calendar
 
@@ -15,6 +16,8 @@ data class RunSummary(
     val durationS: Long,
     val avgPaceSPerKm: Double?,
     val maxSpeedMps: Double,
+    val avgHeartRateBpm: Int?,
+    val maxHeartRateBpm: Int?,
     val splitsJson: String,
     val updatedAtMillis: Long
 )
@@ -91,8 +94,11 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         durationS: Long,
         avgPaceSPerKm: Double?,
         maxSpeedMps: Double,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         splitsJson: String,
-        simplifiedPoints: List<TrackPoint>
+        simplifiedPoints: List<TrackPoint>,
+        heartRateSamples: List<HeartRateSample>
     ): Boolean {
         val db = dbHelper.writableDatabase
         db.transaction {
@@ -103,6 +109,8 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                 put("duration_s", durationS)
                 if (avgPaceSPerKm != null) put("avg_pace_s_per_km", avgPaceSPerKm) else putNull("avg_pace_s_per_km")
                 put("max_speed_mps", maxSpeedMps)
+                if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
                 put("splits_json", splitsJson)
                 put("updated_at", System.currentTimeMillis())
             }
@@ -112,6 +120,13 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                 execSQL(
                     "INSERT INTO run_points (run_id, seq, lat, lon, t) VALUES (?, ?, ?, ?, ?)",
                     arrayOf<Any>(runId, seq, p.latDeg, p.lonDeg, p.epochMs)
+                )
+            }
+            delete("run_heart_rate_samples", "run_id = ?", arrayOf(runId.toString()))
+            heartRateSamples.forEachIndexed { seq, sample ->
+                execSQL(
+                    "INSERT INTO run_heart_rate_samples (run_id, seq, recorded_at, bpm) VALUES (?, ?, ?, ?)",
+                    arrayOf<Any>(runId, seq, sample.recordedAtMillis, sample.bpm)
                 )
             }
         }
@@ -155,6 +170,23 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result += TrackPoint(cursor.getDouble(0), cursor.getDouble(1), cursor.getLong(2))
+            }
+        }
+        return result
+    }
+
+    fun loadHeartRateSamples(runId: Long): List<HeartRateSample> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<HeartRateSample>()
+        db.rawQuery(
+            "SELECT recorded_at, bpm FROM run_heart_rate_samples WHERE run_id = ? ORDER BY seq",
+            arrayOf(runId.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result += HeartRateSample(
+                    recordedAtMillis = cursor.getLong(0),
+                    bpm = cursor.getInt(1)
+                )
             }
         }
         return result
@@ -441,6 +473,8 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         durationS: Long,
         avgPaceSPerKm: Double?,
         maxSpeedMps: Double,
+        avgHeartRateBpm: Int?,
+        maxHeartRateBpm: Int?,
         splitsJson: String,
         points: List<TrackPoint>,
         updatedAtMillis: Long
@@ -467,6 +501,8 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                 put("duration_s", durationS)
                 if (avgPaceSPerKm != null) put("avg_pace_s_per_km", avgPaceSPerKm) else putNull("avg_pace_s_per_km")
                 put("max_speed_mps", maxSpeedMps)
+                if (avgHeartRateBpm != null) put("avg_heart_rate_bpm", avgHeartRateBpm) else putNull("avg_heart_rate_bpm")
+                if (maxHeartRateBpm != null) put("max_heart_rate_bpm", maxHeartRateBpm) else putNull("max_heart_rate_bpm")
                 put("splits_json", splitsJson)
                 put("updated_at", updatedAtMillis)
             }
@@ -488,7 +524,7 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
         db.rawQuery(
             """
             SELECT id, started_at, ended_at, activity_type, route_tag, distance_m, duration_s,
-                   avg_pace_s_per_km, max_speed_mps, splits_json, updated_at
+                   avg_pace_s_per_km, max_speed_mps, avg_heart_rate_bpm, max_heart_rate_bpm, splits_json, updated_at
             FROM run_workouts WHERE $where
             """.trimIndent(),
             args
@@ -504,8 +540,10 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                     durationS = cursor.getLong(6),
                     avgPaceSPerKm = if (cursor.isNull(7)) null else cursor.getDouble(7),
                     maxSpeedMps = cursor.getDouble(8),
-                    splitsJson = cursor.getString(9),
-                    updatedAtMillis = cursor.getLong(10)
+                    avgHeartRateBpm = if (cursor.isNull(9)) null else cursor.getInt(9),
+                    maxHeartRateBpm = if (cursor.isNull(10)) null else cursor.getInt(10),
+                    splitsJson = cursor.getString(11),
+                    updatedAtMillis = cursor.getLong(12)
                 )
             }
         }

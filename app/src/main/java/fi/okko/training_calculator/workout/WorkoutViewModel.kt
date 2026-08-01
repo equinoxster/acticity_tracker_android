@@ -30,6 +30,10 @@ import fi.okko.training_calculator.hiit.HiitSessionHolder
 import fi.okko.training_calculator.hiit.HiitSessionService
 import fi.okko.training_calculator.hiit.HiitSessionState
 import fi.okko.training_calculator.hiit.HiitSessionStatus
+import fi.okko.training_calculator.heartrate.HeartRateMonitor
+import fi.okko.training_calculator.heartrate.HeartRateMonitorState
+import fi.okko.training_calculator.heartrate.HeartRateSample
+import fi.okko.training_calculator.heartrate.computeHeartRateStatsFromSamples
 import fi.okko.training_calculator.run.RunSessionHolder
 import fi.okko.training_calculator.run.RunSessionService
 import fi.okko.training_calculator.run.RunSessionState
@@ -40,6 +44,7 @@ import fi.okko.training_calculator.ui.common.parseDecimalInput
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +97,7 @@ data class WorkoutUiState(
     val hiitCurrentRoundIndex: Int? = null,
     val hiitPhaseRemainingSeconds: Int = 0,
     val hiitTotalRemainingSeconds: Int = 0,
+    val hiitCurrentHeartRateBpm: Int? = null,
     val hiitSessionMessage: String? = null,
     val completedHiitWorkoutVersion: Int = 0,
     val lastCompletedHiitWorkoutId: Long? = null,
@@ -106,7 +112,8 @@ data class WorkoutUiState(
     val runLoadingStep: String = "",
     val runLoadingError: String? = null,
     val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null,
-    val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
+    val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null,
+    val heartRateState: HeartRateMonitorState = HeartRateMonitorState()
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
@@ -143,6 +150,7 @@ data class WorkoutUiState(
 data class CompletedRunUi(
     val summary: RunSummary,
     val points: List<TrackPoint>,
+    val heartRateSamples: List<HeartRateSample>,
     val newRecords: List<fi.okko.training_calculator.data.RunRecordEntry> = emptyList()
 )
 
@@ -176,7 +184,8 @@ class WorkoutViewModel(
     private val workoutRepository: WorkoutRepository,
     private val restApiSyncService: RestApiSyncService? = null,
     private val appContext: Context? = null,
-    private val runRepository: RunRepository? = null
+    private val runRepository: RunRepository? = null,
+    private val heartRateMonitor: HeartRateMonitor? = null
 ) : ViewModel() {
 
     var uiState by mutableStateOf(WorkoutUiState())
@@ -184,12 +193,23 @@ class WorkoutViewModel(
 
     private var timerJob: Job? = null
     private var draftRowCounter: Long = 0L
+    private val standardWorkoutHeartRateSamples = mutableListOf<HeartRateSample>()
 
     init {
         recoverOpenWorkout()
         refreshMoves()
         refreshTemplates()
         refreshHiitTemplates()
+        observeHeartRateMonitor()
+    }
+
+    private fun observeHeartRateMonitor() {
+        val monitor = heartRateMonitor ?: return
+        viewModelScope.launch {
+            monitor.state.collectLatest { state ->
+                uiState = uiState.copy(heartRateState = state)
+            }
+        }
     }
 
     /**
@@ -292,7 +312,8 @@ class WorkoutViewModel(
                     hiitNextMoveName = state.nextMoveName,
                     hiitCurrentRoundIndex = state.roundIndex,
                     hiitPhaseRemainingSeconds = state.phaseRemainingSeconds,
-                    hiitTotalRemainingSeconds = state.totalRemainingSeconds
+                    hiitTotalRemainingSeconds = state.totalRemainingSeconds,
+                    hiitCurrentHeartRateBpm = state.currentHeartRateBpm
                 )
             }
             HiitSessionStatus.FINISHED -> {
@@ -394,6 +415,7 @@ class WorkoutViewModel(
             return
         }
         val context = appContext ?: return
+        tryConnectPairedHeartRate()
         uiState = uiState.copy(
             selectedWorkoutMode = WorkoutMode.RUN,
             runSessionMessage = null,
@@ -540,6 +562,8 @@ class WorkoutViewModel(
                         }
                         uiState = uiState.copy(runLoadingStep = "Loading GPS points…")
                         val points = withContext(Dispatchers.IO) { repo.loadPoints(runId) }
+                        uiState = uiState.copy(runLoadingStep = "Loading heart rate…")
+                        val heartRateSamples = withContext(Dispatchers.IO) { repo.loadHeartRateSamples(runId) }
                         uiState = uiState.copy(runLoadingStep = "Processing records…")
                         val owned = withContext(Dispatchers.IO) {
                             repo.getRunRecords().filter { it.runStartedAtMillis == summary.startedAtMillis }
@@ -547,7 +571,7 @@ class WorkoutViewModel(
                         uiState = uiState.copy(
                             runLoadingStep = if (points.size >= 2) "Preparing map…" else "Finalizing run summary…"
                         )
-                        val loaded = CompletedRunUi(summary, points, owned)
+                        val loaded = CompletedRunUi(summary, points, heartRateSamples, owned)
                         uiState = uiState.copy(
                             lastCompletedRun = loaded,
                             isLoadingRunSummary = false,
@@ -1177,7 +1201,8 @@ class WorkoutViewModel(
         hiitNextMoveName = null,
         hiitCurrentRoundIndex = null,
         hiitPhaseRemainingSeconds = 0,
-        hiitTotalRemainingSeconds = 0
+        hiitTotalRemainingSeconds = 0,
+        hiitCurrentHeartRateBpm = null
     )
 
     fun startWorkout() {
@@ -1185,7 +1210,9 @@ class WorkoutViewModel(
             uiState = uiState.copy(inlineError = "Finish the active workout before starting a new one.")
             return
         }
+        tryConnectPairedHeartRate()
         viewModelScope.launch {
+            standardWorkoutHeartRateSamples.clear()
             val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout() }
             val startMillis = withContext(Dispatchers.IO) {
                 workoutRepository.getWorkoutStartMillis(workoutId)
@@ -1204,6 +1231,7 @@ class WorkoutViewModel(
             uiState = uiState.copy(inlineError = "Finish the current workout before starting a copied workout.")
             return
         }
+        tryConnectPairedHeartRate()
         viewModelScope.launch {
             val templateEntries = withContext(Dispatchers.IO) {
                 workoutRepository.getWorkoutTemplateEntries(workoutIdToCopy)
@@ -1221,7 +1249,7 @@ class WorkoutViewModel(
             uiState = uiState.copy(inlineError = "Finish the current workout before starting from template.")
             return
         }
-
+        tryConnectPairedHeartRate()
         viewModelScope.launch {
             val templateEntries = withContext(Dispatchers.IO) {
                 workoutRepository.getTemplateEntries(templateId)
@@ -1245,6 +1273,7 @@ class WorkoutViewModel(
         lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null
     ) {
         val startMillis = System.currentTimeMillis()
+        standardWorkoutHeartRateSamples.clear()
         val workoutId = withContext(Dispatchers.IO) { workoutRepository.startWorkout(startMillis) }
         val first = entries.first()
         val (firstReps, firstWeight) = seededPrefill(first, MoveSide.LEFT, lastLoopReference)
@@ -1270,7 +1299,7 @@ class WorkoutViewModel(
             return
         }
         val context = appContext ?: return
-
+        tryConnectPairedHeartRate()
         viewModelScope.launch {
             val rounds = withContext(Dispatchers.IO) {
                 workoutRepository.getHiitTemplateRounds(templateId)
@@ -1444,15 +1473,22 @@ class WorkoutViewModel(
             return
         }
         val workoutId = uiState.activeWorkoutId ?: return
+        val heartRateStats = computeHeartRateStatsFromSamples(standardWorkoutHeartRateSamples)
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                workoutRepository.endWorkout(workoutId)
+                workoutRepository.endWorkout(
+                    workoutId = workoutId,
+                    avgHeartRateBpm = heartRateStats.avgBpm,
+                    maxHeartRateBpm = heartRateStats.maxBpm,
+                    heartRateSamples = standardWorkoutHeartRateSamples
+                )
             }
             // Upload to REST API in the background (fire-and-forget)
             launch(Dispatchers.IO) {
                 restApiSyncService?.uploadWorkout(workoutId)
             }
             stopTimer()
+            standardWorkoutHeartRateSamples.clear()
             uiState = uiState.clearedStandardSession().copy(
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1,
                 lastCompletedWorkoutId = workoutId
@@ -1470,6 +1506,7 @@ class WorkoutViewModel(
         val workoutId = uiState.activeWorkoutId ?: return
         viewModelScope.launch {
             stopTimer()
+            standardWorkoutHeartRateSamples.clear()
             withContext(Dispatchers.IO) {
                 workoutRepository.deleteWorkout(workoutId)
             }
@@ -1568,6 +1605,13 @@ class WorkoutViewModel(
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (uiState.activeWorkoutId != null) {
+                val bpm = uiState.heartRateState.currentHeartRateBpm
+                if (uiState.heartRateState.isConnected && bpm != null && bpm > 0) {
+                    standardWorkoutHeartRateSamples += HeartRateSample(
+                        recordedAtMillis = System.currentTimeMillis(),
+                        bpm = bpm
+                    )
+                }
                 uiState = uiState.copy(nowMillis = System.currentTimeMillis())
                 delay(1000)
             }
@@ -1582,6 +1626,30 @@ class WorkoutViewModel(
     override fun onCleared() {
         stopTimer()
         super.onCleared()
+    }
+
+    fun connectHeartRateMonitor() {
+        heartRateMonitor?.connect()
+    }
+
+    fun scanHeartRateDevices() {
+        heartRateMonitor?.startDeviceDiscovery()
+    }
+
+    fun connectHeartRateDevice(address: String) {
+        heartRateMonitor?.connectToDevice(address)
+    }
+
+    fun pairHeartRateDevice(address: String) {
+        heartRateMonitor?.pairDevice(address)
+    }
+
+    fun disconnectHeartRateMonitor() {
+        heartRateMonitor?.disconnect()
+    }
+
+    private fun tryConnectPairedHeartRate() {
+        heartRateMonitor?.connectPairedIfAvailable()
     }
 
     private fun newDraftEntry(defaultMoveId: Long?): TemplateDraftEntry {

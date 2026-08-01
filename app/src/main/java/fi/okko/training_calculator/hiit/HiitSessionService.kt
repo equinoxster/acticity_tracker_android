@@ -18,6 +18,8 @@ import fi.okko.training_calculator.R
 import fi.okko.training_calculator.TrainingApp
 import fi.okko.training_calculator.data.HiitPhaseType
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.heartrate.HeartRateSample
+import fi.okko.training_calculator.heartrate.computeHeartRateStatsFromSamples
 import fi.okko.training_calculator.workout.HiitTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,10 +70,12 @@ class HiitSessionService : Service() {
     private var tickJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var cuePlayer: HiitCuePlayer? = null
+    private val heartRateSamples = mutableListOf<HeartRateSample>()
 
     private val workoutRepository get() = (application as TrainingApp).workoutRepository
     private val regimeRepository get() = (application as TrainingApp).regimeRepository
     private val restApiSyncService get() = (application as TrainingApp).restApiSyncService
+    private val heartRateMonitor get() = (application as TrainingApp).heartRateMonitor
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -139,6 +143,7 @@ class HiitSessionService : Service() {
                 stopSession()
                 return@launch
             }
+            heartRateSamples.clear()
             val newEngine = HiitSessionEngine(
                 workoutId = loaded.workoutId,
                 templateId = templateId,
@@ -158,8 +163,9 @@ class HiitSessionService : Service() {
                 return@launch
             }
             acquireWakeLock(newEngine.totalPlannedSeconds)
-            HiitSessionHolder.state = newEngine.state()
-            updateNotification(newEngine.state())
+            val sessionState = newEngine.state().copy(currentHeartRateBpm = heartRateMonitor.state.value.currentHeartRateBpm)
+            HiitSessionHolder.state = sessionState
+            updateNotification(sessionState)
             startTicking(newEngine)
         }
     }
@@ -187,6 +193,7 @@ class HiitSessionService : Service() {
                 var phaseChanged = false
                 repeat(ticks) {
                     if (!e.isFinished) {
+                        sampleHeartRate()
                         val cues = e.tick()
                         if (cues.isNotEmpty()) lastCues = cues
                         if (cues.any { it != HiitCueEvent.CountdownTick }) phaseChanged = true
@@ -199,8 +206,9 @@ class HiitSessionService : Service() {
                     finishSession(e, e.fullPhasePlans())
                     return@launch
                 }
-                HiitSessionHolder.state = e.state()
-                if (phaseChanged) updateNotification(e.state())
+                val sessionState = e.state().copy(currentHeartRateBpm = heartRateMonitor.state.value.currentHeartRateBpm)
+                HiitSessionHolder.state = sessionState
+                if (phaseChanged) updateNotification(sessionState)
             }
         }
     }
@@ -220,13 +228,17 @@ class HiitSessionService : Service() {
         // forgotten finish): the recorded end never exceeds warmup + rounds + cooldown.
         val plannedEndMillis = e.startedAtMillis + e.totalPlannedSeconds * 1000L
         val endedAt = minOf(System.currentTimeMillis(), plannedEndMillis)
+        val heartRateStats = computeHeartRateStatsFromSamples(heartRateSamples)
         withContext(Dispatchers.IO) {
             workoutRepository.completeHiitWorkout(
                 workoutId = e.workoutId,
                 templateId = e.templateId,
                 startedAtMillis = e.startedAtMillis,
                 endedAtMillis = endedAt,
-                phases = records
+                phases = records,
+                avgHeartRateBpm = heartRateStats.avgBpm,
+                maxHeartRateBpm = heartRateStats.maxBpm,
+                heartRateSamples = heartRateSamples
             )
             // Advance the regime here, not only via the UI's version-counter path: with
             // the app swiped away there is no Activity to relay completion, and startup
@@ -235,7 +247,9 @@ class HiitSessionService : Service() {
             regimeRepository.onHiitWorkoutCompleted(e.workoutId, endedAt)
             restApiSyncService.uploadHiitWorkout(e.workoutId)
         }
-        HiitSessionHolder.state = e.state(HiitSessionStatus.FINISHED)
+        HiitSessionHolder.state = e.state(HiitSessionStatus.FINISHED).copy(
+            currentHeartRateBpm = heartRateMonitor.state.value.currentHeartRateBpm
+        )
         stopSession()
     }
 
@@ -253,6 +267,17 @@ class HiitSessionService : Service() {
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun sampleHeartRate() {
+        val state = heartRateMonitor.state.value
+        val bpm = state.currentHeartRateBpm
+        if (state.isConnected && bpm != null && bpm > 0) {
+            heartRateSamples += HeartRateSample(
+                recordedAtMillis = System.currentTimeMillis(),
+                bpm = bpm
+            )
+        }
     }
 
     override fun onDestroy() {

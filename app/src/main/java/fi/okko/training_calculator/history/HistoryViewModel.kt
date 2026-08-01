@@ -14,6 +14,7 @@ import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutSummary
+import fi.okko.training_calculator.heartrate.HeartRateSample
 import fi.okko.training_calculator.ui.common.parseDecimalInput
 import fi.okko.training_calculator.ui.common.suggestedWorkoutTemplateName
 import java.text.SimpleDateFormat
@@ -87,8 +88,12 @@ data class HistoryUiState(
     val editWorkoutId: Long? = null,
     val editEntries: List<EditableWorkoutEntry> = emptyList(),
     val editStatus: String? = null,
+    val expandedHiitIds: Set<Long> = emptySet(),
     val expandedRunIds: Set<Long> = emptySet(),
     val runPoints: Map<Long, List<TrackPoint>> = emptyMap(),
+    val workoutHeartRateSamples: Map<Long, List<HeartRateSample>> = emptyMap(),
+    val hiitHeartRateSamples: Map<Long, List<HeartRateSample>> = emptyMap(),
+    val runHeartRateSamples: Map<Long, List<HeartRateSample>> = emptyMap(),
     val runTagEditTarget: RunSummary? = null,
     val runTagInput: String = ""
 )
@@ -205,16 +210,41 @@ class HistoryViewModel(
         )
 
         if (uiState.details.containsKey(workoutId)) {
-            return
+            if (uiState.workoutHeartRateSamples.containsKey(workoutId)) return
         }
 
         viewModelScope.launch {
-            val details = withContext(Dispatchers.IO) {
-                repository.getWorkoutEntries(workoutId)
+            val loaded = withContext(Dispatchers.IO) {
+                Pair(
+                    repository.getWorkoutEntries(workoutId),
+                    repository.getWorkoutHeartRateSamples(workoutId)
+                )
             }
+            val details = loaded.first
+            val heartRateSamples = loaded.second
             uiState = uiState.copy(
-                details = uiState.details + (workoutId to details)
+                details = uiState.details + (workoutId to details),
+                workoutHeartRateSamples = uiState.workoutHeartRateSamples + (workoutId to heartRateSamples)
             )
+        }
+    }
+
+    fun toggleHiitExpand(workoutId: Long) {
+        val expanded = uiState.expandedHiitIds
+        if (expanded.contains(workoutId)) {
+            uiState = uiState.copy(expandedHiitIds = expanded - workoutId)
+            return
+        }
+        uiState = uiState.copy(expandedHiitIds = expanded + workoutId)
+        if (!uiState.hiitHeartRateSamples.containsKey(workoutId)) {
+            viewModelScope.launch {
+                val heartRateSamples = withContext(Dispatchers.IO) {
+                    repository.getHiitWorkoutHeartRateSamples(workoutId)
+                }
+                uiState = uiState.copy(
+                    hiitHeartRateSamples = uiState.hiitHeartRateSamples + (workoutId to heartRateSamples)
+                )
+            }
         }
     }
 
@@ -365,11 +395,16 @@ class HistoryViewModel(
             return
         }
         uiState = uiState.copy(expandedRunIds = expanded + runId)
-        if (!uiState.runPoints.containsKey(runId)) {
+        if (!uiState.runPoints.containsKey(runId) || !uiState.runHeartRateSamples.containsKey(runId)) {
             val repo = runRepository ?: return
             viewModelScope.launch {
-                val points = withContext(Dispatchers.IO) { repo.loadPoints(runId) }
-                uiState = uiState.copy(runPoints = uiState.runPoints + (runId to points))
+                val loaded = withContext(Dispatchers.IO) {
+                    Pair(repo.loadPoints(runId), repo.loadHeartRateSamples(runId))
+                }
+                uiState = uiState.copy(
+                    runPoints = uiState.runPoints + (runId to loaded.first),
+                    runHeartRateSamples = uiState.runHeartRateSamples + (runId to loaded.second)
+                )
             }
         }
     }

@@ -46,6 +46,7 @@ import fi.okko.training_calculator.data.MoveComposition
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutEntryItem
+import fi.okko.training_calculator.ui.common.HeartRateSummaryCard
 import fi.okko.training_calculator.ui.common.formatDateTime
 import fi.okko.training_calculator.data.RunSummary
 import fi.okko.training_calculator.run.RunMapView
@@ -85,6 +86,7 @@ fun HistoryScreen(
     onRequestDelete: (HistoryItem) -> Unit,
     onCopyWorkout: (Long) -> Unit,
     onRequestSaveTemplate: (Long) -> Unit,
+    onToggleHiitExpand: (Long) -> Unit,
     onTemplateNameChanged: (String) -> Unit,
     onCancelSaveTemplate: () -> Unit,
     onConfirmSaveTemplate: () -> Unit,
@@ -193,6 +195,15 @@ fun HistoryScreen(
                                     }
 
                                     if (expanded) {
+                                        val heartRateSamples = uiState.workoutHeartRateSamples[workout.id].orEmpty()
+                                        if (workout.avgHeartRateBpm != null || workout.maxHeartRateBpm != null || heartRateSamples.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            HeartRateSummaryCard(
+                                                avgHeartRateBpm = workout.avgHeartRateBpm,
+                                                maxHeartRateBpm = workout.maxHeartRateBpm,
+                                                samples = heartRateSamples
+                                            )
+                                        }
                                         WorkoutDetailsSection(entries = uiState.details[workout.id])
                                     }
                                 }
@@ -201,6 +212,7 @@ fun HistoryScreen(
 
                         is HistoryItem.Hiit -> {
                             val workout = item.workout
+                            val expanded = uiState.expandedHiitIds.contains(workout.id)
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("HIIT workout", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -219,8 +231,22 @@ fun HistoryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        TextButton(onClick = { onToggleHiitExpand(workout.id) }) {
+                                            Text(if (expanded) "Hide details" else "Show details")
+                                        }
                                         TextButton(onClick = { onRequestDelete(item) }) {
                                             Text("Delete", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    if (expanded) {
+                                        val heartRateSamples = uiState.hiitHeartRateSamples[workout.id].orEmpty()
+                                        if (workout.avgHeartRateBpm != null || workout.maxHeartRateBpm != null || heartRateSamples.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            HeartRateSummaryCard(
+                                                avgHeartRateBpm = workout.avgHeartRateBpm,
+                                                maxHeartRateBpm = workout.maxHeartRateBpm,
+                                                samples = heartRateSamples
+                                            )
                                         }
                                     }
                                 }
@@ -277,6 +303,16 @@ fun HistoryScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(220.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                            )
+                                        }
+                                        val heartRateSamples = uiState.runHeartRateSamples[run.id].orEmpty()
+                                        if (!isTreadmill && (run.avgHeartRateBpm != null || run.maxHeartRateBpm != null || heartRateSamples.isNotEmpty())) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            HeartRateSummaryCard(
+                                                avgHeartRateBpm = run.avgHeartRateBpm,
+                                                maxHeartRateBpm = run.maxHeartRateBpm,
+                                                samples = heartRateSamples
                                             )
                                         }
                                         val splits = parseHistorySplits(run.splitsJson)

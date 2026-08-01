@@ -146,6 +146,8 @@ class RestApiSyncService(
             put("started_at", summary.startedAtMillis)
             put("ended_at", summary.endedAtMillis)
             put("duration_seconds", summary.durationSeconds)
+            if (summary.avgHeartRateBpm != null) put("avg_heart_rate_bpm", summary.avgHeartRateBpm)
+            if (summary.maxHeartRateBpm != null) put("max_heart_rate_bpm", summary.maxHeartRateBpm)
             put("updated_at", summary.updatedAtMillis)
             put("entries", JSONArray().also { arr ->
                 entries.forEach { e -> arr.put(workoutEntryJson(e)) }
@@ -175,6 +177,8 @@ class RestApiSyncService(
             put("round_count", summary.roundCount)
             put("total_activity_seconds", summary.totalActivitySeconds)
             put("total_rest_seconds", summary.totalRestSeconds)
+            if (summary.avgHeartRateBpm != null) put("avg_heart_rate_bpm", summary.avgHeartRateBpm)
+            if (summary.maxHeartRateBpm != null) put("max_heart_rate_bpm", summary.maxHeartRateBpm)
             put("template_name", summary.templateName)
             put("phases", JSONArray().also { arr ->
                 phases.forEach { p ->
@@ -347,6 +351,8 @@ class RestApiSyncService(
                 startedAt = w.startedAtMillis,
                 endedAt = w.endedAtMillis,
                 durationSeconds = w.durationSeconds,
+                avgHeartRateBpm = w.avgHeartRateBpm,
+                maxHeartRateBpm = w.maxHeartRateBpm,
                 updatedAt = w.updatedAtMillis,
                 entries = workoutRepository.getWorkoutEntries(w.id).map { e ->
                     SyncWorkoutEntryDto(
@@ -373,6 +379,8 @@ class RestApiSyncService(
                 roundCount = w.roundCount,
                 totalActivitySeconds = w.totalActivitySeconds,
                 totalRestSeconds = w.totalRestSeconds,
+                avgHeartRateBpm = w.avgHeartRateBpm,
+                maxHeartRateBpm = w.maxHeartRateBpm,
                 templateName = w.templateName,
                 updatedAt = w.updatedAtMillis,
                 phases = workoutRepository.getHiitWorkoutPhasesDetailed(w.id).map { p ->
@@ -416,6 +424,8 @@ class RestApiSyncService(
                 durationS = summary.durationS,
                 avgPaceSPerKm = summary.avgPaceSPerKm,
                 maxSpeedMps = summary.maxSpeedMps,
+                avgHeartRateBpm = summary.avgHeartRateBpm,
+                maxHeartRateBpm = summary.maxHeartRateBpm,
                 splits = splits,
                 points = points.map { SyncRunPointDto(lat = it.latDeg, lon = it.lonDeg, t = it.epochMs) },
                 updatedAt = summary.updatedAtMillis
@@ -509,6 +519,8 @@ class RestApiSyncService(
                 durationS = r.durationS,
                 avgPaceSPerKm = r.avgPaceSPerKm,
                 maxSpeedMps = r.maxSpeedMps,
+                avgHeartRateBpm = r.avgHeartRateBpm,
+                maxHeartRateBpm = r.maxHeartRateBpm,
                 splitsJson = splitsJson,
                 points = r.points.map { TrackPoint(it.lat, it.lon, it.t) },
                 updatedAtMillis = r.updatedAt
@@ -688,11 +700,25 @@ class RestApiSyncService(
             }
             val applied = if (workoutRepository.workoutExistsByStartedAt(w.startedAt)) {
                 workoutRepository.replaceWorkoutFromRemote(
-                    w.startedAt, w.endedAt, w.durationSeconds, entries, moveIdByName, w.updatedAt
+                    startedAt = w.startedAt,
+                    endedAt = w.endedAt,
+                    durationSeconds = w.durationSeconds,
+                    avgHeartRateBpm = w.avgHeartRateBpm,
+                    maxHeartRateBpm = w.maxHeartRateBpm,
+                    entries = entries,
+                    moveIdByName = moveIdByName,
+                    updatedAtMillis = w.updatedAt
                 )
             } else {
                 workoutRepository.insertWorkoutFromRemote(
-                    w.startedAt, w.endedAt, w.durationSeconds, entries, moveIdByName, w.updatedAt
+                    startedAt = w.startedAt,
+                    endedAt = w.endedAt,
+                    durationSeconds = w.durationSeconds,
+                    avgHeartRateBpm = w.avgHeartRateBpm,
+                    maxHeartRateBpm = w.maxHeartRateBpm,
+                    entries = entries,
+                    moveIdByName = moveIdByName,
+                    updatedAtMillis = w.updatedAt
                 )
             }
             if (applied) importedWorkouts++
@@ -715,13 +741,13 @@ class RestApiSyncService(
             val applied = if (workoutRepository.hiitWorkoutExistsByStartedAt(w.startedAt)) {
                 workoutRepository.replaceHiitWorkoutFromRemote(
                     w.startedAt, w.endedAt, w.durationSeconds, w.warmupSeconds, w.cooldownSeconds,
-                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, templateId, phases,
+                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, w.avgHeartRateBpm, w.maxHeartRateBpm, templateId, phases,
                     moveIdByName, w.updatedAt
                 )
             } else {
                 workoutRepository.insertHiitWorkoutFromRemote(
                     w.startedAt, w.endedAt, w.durationSeconds, w.warmupSeconds, w.cooldownSeconds,
-                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, templateId, phases,
+                    w.roundCount, w.totalActivitySeconds, w.totalRestSeconds, w.avgHeartRateBpm, w.maxHeartRateBpm, templateId, phases,
                     moveIdByName, w.updatedAt
                 )
             }
@@ -929,6 +955,5 @@ class RestApiSyncService(
         }
     }
 }
-
 
 

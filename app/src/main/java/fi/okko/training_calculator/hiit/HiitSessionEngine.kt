@@ -82,7 +82,8 @@ data class HiitSessionState(
     val roundIndex: Int?,
     val roundCount: Int,
     val phaseRemainingSeconds: Int,
-    val totalRemainingSeconds: Int
+    val totalRemainingSeconds: Int,
+    val currentHeartRateBpm: Int? = null
 )
 
 /**

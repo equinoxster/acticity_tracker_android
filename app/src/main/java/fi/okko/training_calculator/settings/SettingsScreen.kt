@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +16,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -28,15 +31,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import fi.okko.training_calculator.heartrate.HeartRateMonitorState
 import java.text.DateFormat
 import java.util.Date
 
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
+    heartRateState: HeartRateMonitorState,
     onExportBackup: (android.net.Uri) -> Unit,
     onImportBackup: (android.net.Uri) -> Unit,
     onSmbUsernameChanged: (String) -> Unit,
@@ -64,6 +84,12 @@ fun SettingsScreen(
     onSyncNow: () -> Unit,
     onWeightUnitChanged: (Boolean) -> Unit,
     onHeightUnitChanged: (Boolean) -> Unit,
+    // Heart-rate monitor
+    onScanHeartRateDevices: () -> Unit,
+    onConnectHeartRateDevice: (String) -> Unit,
+    onPairHeartRateDevice: (String) -> Unit,
+    onConnectHeartRate: () -> Unit,
+    onDisconnectHeartRate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -340,6 +366,15 @@ fun SettingsScreen(
             }
         }
 
+        HeartRateMonitorCard(
+            state = heartRateState,
+            onConnect = onConnectHeartRate,
+            onScan = onScanHeartRateDevices,
+            onPairDevice = onPairHeartRateDevice,
+            onConnectDevice = onConnectHeartRateDevice,
+            onDisconnect = onDisconnectHeartRate
+        )
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Default Moves", style = MaterialTheme.typography.titleSmall)
@@ -497,3 +532,162 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun HeartRateMonitorCard(
+    state: HeartRateMonitorState,
+    onConnect: () -> Unit,
+    onScan: () -> Unit,
+    onPairDevice: (String) -> Unit,
+    onConnectDevice: (String) -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) onConnect()
+    }
+    var expanded by remember { mutableStateOf(state.isConnected || state.isConnecting || state.isScanning) }
+
+    val statusSummary = when {
+        !state.isBluetoothAvailable -> "Bluetooth not available"
+        state.isConnected -> "Connected · ${state.deviceName ?: "monitor"}${state.currentHeartRateBpm?.let { " · $it bpm" } ?: ""}"
+        state.isConnecting -> "Connecting…"
+        state.isScanning -> "Scanning…"
+        else -> "Disconnected"
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Heart-rate Monitor", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        statusSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Collapse" else "Expand"
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.statusMessage != null && !state.isConnected) {
+                        Text(state.statusMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    Text(
+                        "Scan to discover nearby HR sensors. Pair a device first if it does not appear, then connect.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.isConnected || state.isConnecting || state.isScanning) {
+                            OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (hasHeartRatePermissions(context)) onConnect()
+                                    else permissionLauncher.launch(heartRatePermissions())
+                                }
+                            ) {
+                                Text("Quick connect")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (hasHeartRatePermissions(context)) onScan()
+                                else permissionLauncher.launch(heartRatePermissions())
+                            }
+                        ) {
+                            Text(if (state.isScanning) "Scanning…" else "Scan sensors")
+                        }
+                        OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
+                            Text("System BT")
+                        }
+                    }
+
+                    if (state.discoveredDevices.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        state.discoveredDevices.forEach { device ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            device.name ?: "Unknown device",
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            device.address,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            if (device.isPaired) "Paired" else "Not paired",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!device.isPaired) {
+                                            OutlinedButton(onClick = { onPairDevice(device.address) }) {
+                                                Text("Pair")
+                                            }
+                                        }
+                                        val isConnectedDevice =
+                                            state.isConnected && state.deviceAddress == device.address
+                                        if (isConnectedDevice) {
+                                            OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
+                                        } else {
+                                            Button(onClick = { onConnectDevice(device.address) }) {
+                                                Text("Connect")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun heartRatePermissions(): Array<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+private fun hasHeartRatePermissions(context: android.content.Context): Boolean =
+    heartRatePermissions().all { permission ->
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }

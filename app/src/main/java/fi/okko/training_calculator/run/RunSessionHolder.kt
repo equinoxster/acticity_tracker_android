@@ -16,7 +16,8 @@ data class RunSessionState(
     val activeSeconds: Long,
     val distanceM: Double,
     val currentPaceSecPerKm: Double?,
-    val avgPaceSecPerKm: Double?
+    val avgPaceSecPerKm: Double?,
+    val currentHeartRateBpm: Int? = null
 )
 
 /**

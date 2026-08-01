@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.run.RunSessionState
 import fi.okko.training_calculator.run.RunSessionStatus
 import fi.okko.training_calculator.run.RunMapView
+import fi.okko.training_calculator.ui.common.HeartRateSummaryCard
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
 import android.Manifest
 import android.content.pm.PackageManager
@@ -304,11 +308,30 @@ private fun StandardWorkoutContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-                Icon(
-                    imageVector = Icons.Filled.Timer,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val bpm = uiState.heartRateState.currentHeartRateBpm
+                    if (uiState.heartRateState.isConnected && bpm != null) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = "Heart rate",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            "$bpm bpm",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.Timer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         } else {
             Row(
@@ -331,11 +354,34 @@ private fun StandardWorkoutContent(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
-                Icon(
-                    imageVector = Icons.Filled.Timer,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val bpm = uiState.heartRateState.currentHeartRateBpm
+                    if (uiState.heartRateState.isConnected && bpm != null) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = "Heart rate",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            "$bpm",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            "bpm",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
             }
         }
     }
@@ -731,6 +777,26 @@ private fun HiitSessionCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = phaseContent.copy(alpha = 0.8f)
             )
+            uiState.hiitCurrentHeartRateBpm?.let { bpm ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = "Heart rate",
+                        tint = phaseContent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        "$bpm bpm",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = phaseContent
+                    )
+                }
+            }
         }
     }
 
@@ -873,6 +939,7 @@ private fun LoadingRunSummaryCard(
         "Saving run data…",
         "Loading run summary…",
         "Loading GPS points…",
+        "Loading heart rate…",
         "Processing records…",
         "Preparing map…",
         "Finalizing run summary…"
@@ -1095,6 +1162,27 @@ private fun ActiveRunCard(
                     }
                 }
             }
+            state.currentHeartRateBpm?.let { bpm ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = "Heart rate",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text("$bpm", fontWeight = FontWeight.SemiBold)
+                        }
+                        Text("Heart rate (bpm)", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             if (state.status == RunSessionStatus.PAUSED) {
                 Text("Paused", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
             } else if (isCountdown) {
@@ -1161,6 +1249,7 @@ private fun RunSummaryCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(250.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
             completed.newRecords.forEach { record ->
@@ -1187,6 +1276,21 @@ private fun RunSummaryCard(
                 Text("Time: ${formatRunElapsed(summary.durationS)}")
                 Text("Avg pace: ${formatRunPace(summary.avgPaceSPerKm)}")
                 Text("Max speed: " + String.format(Locale.US, "%.1f km/h", summary.maxSpeedMps * 3.6))
+            }
+            val hasHeartRate =
+                summary.avgHeartRateBpm != null || summary.maxHeartRateBpm != null || completed.heartRateSamples.isNotEmpty()
+            var showHeartRate by remember(summary.id, summary.avgHeartRateBpm, summary.maxHeartRateBpm) { mutableStateOf(false) }
+            if (hasHeartRate) {
+                TextButton(onClick = { showHeartRate = !showHeartRate }) {
+                    Text(if (showHeartRate) "Hide heart rate" else "Show heart rate")
+                }
+                if (showHeartRate) {
+                    HeartRateSummaryCard(
+                        avgHeartRateBpm = summary.avgHeartRateBpm,
+                        maxHeartRateBpm = summary.maxHeartRateBpm,
+                        samples = completed.heartRateSamples,
+                    )
+                }
             }
             val splits = remember(summary.splitsJson) { parseRunSplits(summary.splitsJson) }
             if (splits.isNotEmpty()) {

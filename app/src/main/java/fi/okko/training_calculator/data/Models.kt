@@ -68,7 +68,9 @@ data class WorkoutSummary(
     val moveCount: Int,
     val setCount: Int,
     val composition: MoveComposition? = null,
-    val updatedAtMillis: Long = 0
+    val updatedAtMillis: Long = 0,
+    val avgHeartRateBpm: Int? = null,
+    val maxHeartRateBpm: Int? = null
 )
 
 data class WorkoutEntryItem(
@@ -150,7 +152,9 @@ data class HiitWorkoutSummary(
     val totalActivitySeconds: Int,
     val totalRestSeconds: Int,
     val templateName: String,
-    val updatedAtMillis: Long = 0
+    val updatedAtMillis: Long = 0,
+    val avgHeartRateBpm: Int? = null,
+    val maxHeartRateBpm: Int? = null
 )
 
 data class HiitMoveStats(

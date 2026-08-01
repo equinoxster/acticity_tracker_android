@@ -21,6 +21,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createProgressPhotoTable(db)
         createBodyMeasurementTables(db)
         createBodyGirthTable(db)
+        createHeartRateSampleTables(db)
         db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
         createRunRecordTable(db)
     }
@@ -80,6 +81,53 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 18) {
             createRunRecordTable(db)
         }
+        if (oldVersion < 19) {
+            db.execSQL("ALTER TABLE workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
+            db.execSQL("ALTER TABLE workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+            db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
+            db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+            db.execSQL("ALTER TABLE run_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
+            db.execSQL("ALTER TABLE run_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+        }
+        if (oldVersion < 20) {
+            createHeartRateSampleTables(db)
+        }
+    }
+
+    private fun createHeartRateSampleTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE workout_heart_rate_samples (
+                workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                recorded_at INTEGER NOT NULL,
+                bpm INTEGER NOT NULL,
+                PRIMARY KEY (workout_id, seq)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE hiit_workout_heart_rate_samples (
+                workout_id INTEGER NOT NULL REFERENCES hiit_workouts(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                recorded_at INTEGER NOT NULL,
+                bpm INTEGER NOT NULL,
+                PRIMARY KEY (workout_id, seq)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE run_heart_rate_samples (
+                run_id INTEGER NOT NULL REFERENCES run_workouts(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                recorded_at INTEGER NOT NULL,
+                bpm INTEGER NOT NULL,
+                PRIMARY KEY (run_id, seq)
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createRunRecordTable(db: SQLiteDatabase) {
@@ -138,6 +186,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 duration_s INTEGER NOT NULL DEFAULT 0,
                 avg_pace_s_per_km REAL,
                 max_speed_mps REAL NOT NULL DEFAULT 0,
+                avg_heart_rate_bpm INTEGER,
+                max_heart_rate_bpm INTEGER,
                 splits_json TEXT NOT NULL DEFAULT '[]',
                 updated_at INTEGER NOT NULL DEFAULT 0
             )
@@ -246,6 +296,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 started_at INTEGER NOT NULL,
                 ended_at INTEGER,
                 duration_seconds INTEGER,
+                avg_heart_rate_bpm INTEGER,
+                max_heart_rate_bpm INTEGER,
                 updated_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
@@ -356,6 +408,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 round_count INTEGER NOT NULL DEFAULT 0,
                 total_activity_seconds INTEGER NOT NULL DEFAULT 0,
                 total_rest_seconds INTEGER NOT NULL DEFAULT 0,
+                avg_heart_rate_bpm INTEGER,
+                max_heart_rate_bpm INTEGER,
                 updated_at INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(template_id) REFERENCES hiit_templates(id) ON DELETE RESTRICT
             )
@@ -475,7 +529,6 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        private const val DB_VERSION = 18
+        private const val DB_VERSION = 20
     }
 }
-
