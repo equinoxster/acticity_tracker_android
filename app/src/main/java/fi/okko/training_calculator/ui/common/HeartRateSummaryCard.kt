@@ -56,15 +56,18 @@ fun HeartRateSummaryCard(
 
 @Composable
 private fun HeartRateTimelineChart(samples: List<HeartRateSample>) {
-    val entries = remember(samples) {
-        samples.mapIndexed { index, sample -> FloatEntry(index.toFloat(), sample.bpm.toFloat()) }
+    val chartSamples = remember(samples) {
+        downsampleHeartRateSamples(samples, maxPoints = 180)
     }
-    val labels = remember(samples) {
-        if (samples.isEmpty()) {
+    val entries = remember(chartSamples) {
+        chartSamples.mapIndexed { index, sample -> FloatEntry(index.toFloat(), sample.bpm.toFloat()) }
+    }
+    val labels = remember(chartSamples) {
+        if (chartSamples.isEmpty()) {
             emptyList()
         } else {
-            val startedAt = samples.first().recordedAtMillis
-            samples.map { sample -> formatHeartRateElapsedLabel((sample.recordedAtMillis - startedAt).coerceAtLeast(0L)) }
+            val startedAt = chartSamples.first().recordedAtMillis
+            chartSamples.map { sample -> formatHeartRateElapsedLabel((sample.recordedAtMillis - startedAt).coerceAtLeast(0L)) }
         }
     }
     val model = remember(entries) { entryModelOf(entries) }
@@ -83,6 +86,61 @@ private fun HeartRateTimelineChart(samples: List<HeartRateSample>) {
             .fillMaxWidth()
             .height(180.dp)
     )
+}
+
+private fun downsampleHeartRateSamples(
+    samples: List<HeartRateSample>,
+    maxPoints: Int
+): List<HeartRateSample> {
+    if (samples.size <= maxPoints || maxPoints < 3) return samples
+
+    val firstInteriorIndex = 1
+    val lastInteriorIndex = samples.lastIndex - 1
+    if (firstInteriorIndex > lastInteriorIndex) return samples
+
+    val interiorBudget = (maxPoints - 2).coerceAtLeast(1)
+    val bucketCount = (interiorBudget / 2).coerceAtLeast(1)
+    val interiorSize = (lastInteriorIndex - firstInteriorIndex + 1)
+    val bucketSize = interiorSize.toDouble() / bucketCount
+    val selectedIndices = linkedSetOf(0, samples.lastIndex)
+
+    for (bucket in 0 until bucketCount) {
+        val start = firstInteriorIndex + (bucket * bucketSize).toInt()
+        if (start > lastInteriorIndex) break
+        val endExclusive = firstInteriorIndex + ((bucket + 1) * bucketSize).toInt()
+        val end = (endExclusive - 1).coerceIn(start, lastInteriorIndex)
+
+        var minIndex = start
+        var maxIndex = start
+        for (index in start..end) {
+            if (samples[index].bpm < samples[minIndex].bpm) minIndex = index
+            if (samples[index].bpm > samples[maxIndex].bpm) maxIndex = index
+        }
+        selectedIndices += minIndex
+        selectedIndices += maxIndex
+    }
+
+    val orderedIndices = selectedIndices.toList().sorted()
+    if (orderedIndices.size <= maxPoints) {
+        return orderedIndices.map { index -> samples[index] }
+    }
+
+    // Evenly trim the fallback set while preserving first/last points.
+    val trimmed = ArrayList<HeartRateSample>(maxPoints)
+    val step = (orderedIndices.lastIndex).toDouble() / (maxPoints - 1)
+    var previousIndex = -1
+    for (position in 0 until maxPoints) {
+        val pickedIndex = orderedIndices[(position * step).toInt().coerceAtMost(orderedIndices.lastIndex)]
+        if (pickedIndex != previousIndex) {
+            trimmed += samples[pickedIndex]
+            previousIndex = pickedIndex
+        }
+    }
+
+    if (trimmed.lastOrNull() != samples.last()) {
+        trimmed += samples.last()
+    }
+    return trimmed
 }
 
 private fun formatHeartRateElapsedLabel(elapsedMillis: Long): String {
