@@ -1619,6 +1619,63 @@ class WorkoutViewModel(
         }
     }
 
+    fun skipCurrentMoveInCopyMode() {
+        val workoutId = uiState.activeWorkoutId
+        val planned = uiState.remainingTemplateEntries.firstOrNull()
+        if (!uiState.isCopyModeActive || workoutId == null || planned == null) {
+            return
+        }
+
+        val currentMoveId = planned.moveId
+        val currentMoveName = planned.moveName
+        val toSkip = uiState.remainingTemplateEntries.takeWhile { it.moveId == currentMoveId }
+        val remaining = uiState.remainingTemplateEntries.drop(toSkip.size)
+
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                toSkip.forEach { entry ->
+                    workoutRepository.addWorkoutEntry(
+                        workoutId = workoutId,
+                        moveId = entry.moveId,
+                        reps = 0,
+                        weight = 0.0,
+                        side = MoveSide.BOTH,
+                        durationSeconds = 0,
+                        isSkipped = true
+                    )
+                }
+            }
+
+            if (remaining.isEmpty()) {
+                uiState = uiState.copy(
+                    copiedFromWorkoutId = null,
+                    copiedFromTemplateId = null,
+                    remainingTemplateEntries = emptyList(),
+                    selectedMoveId = null,
+                    repsInput = "",
+                    weightInput = "",
+                    durationInput = "",
+                    selectedSide = MoveSide.LEFT,
+                    inlineError = "Move skipped. Copy mode is complete; you can now add more moves normally."
+                )
+            } else {
+                val next = remaining.first()
+                val (reps, weight) = seededPrefill(next, MoveSide.LEFT, uiState.lastLoopReference)
+                uiState = uiState.copy(
+                    remainingTemplateEntries = remaining,
+                    selectedMoveId = next.moveId,
+                    repsInput = reps,
+                    weightInput = weight,
+                    durationInput = if (next.durationSeconds > 0) next.durationSeconds.toString() else "",
+                    selectedSide = MoveSide.LEFT,
+                    inlineError = "Skipped all sets for $currentMoveName."
+                )
+                maybeOpenPendingRegimeWeightPrompt()
+            }
+            refreshEntries()
+        }
+    }
+
     fun endWorkout() {
         if (uiState.activeHiitWorkoutId != null) {
             appContext?.let { HiitSessionService.finishEarly(it) }

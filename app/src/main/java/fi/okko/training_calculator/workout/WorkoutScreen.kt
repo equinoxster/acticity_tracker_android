@@ -92,6 +92,7 @@ fun WorkoutScreen(
     onStartHiitWorkoutFromTemplate: (Long) -> Unit = {},
     onAddSet: () -> Unit = {},
     onSkipSet: () -> Unit = {},
+    onSkipMove: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
     onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {},
@@ -141,6 +142,7 @@ fun WorkoutScreen(
                 onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
                 onAddSet = onAddSet,
                 onSkipSet = onSkipSet,
+                onSkipMove = onSkipMove,
                 onEndWorkout = onEndWorkout,
                 onDiscardWorkout = onDiscardWorkout,
                 onAddExtraSet = onAddExtraSet,
@@ -240,6 +242,7 @@ private fun StandardWorkoutContent(
     onStartWorkoutFromTemplate: (Long) -> Unit,
     onAddSet: () -> Unit,
     onSkipSet: () -> Unit,
+    onSkipMove: () -> Unit,
     onEndWorkout: () -> Unit,
     onDiscardWorkout: () -> Unit,
     onAddExtraSet: () -> Unit,
@@ -250,6 +253,7 @@ private fun StandardWorkoutContent(
 ) {
     var showSaveWorkoutDialog by remember { mutableStateOf(false) }
     var showSkipSetDialog by remember { mutableStateOf(false) }
+    var showSkipMoveDialog by remember { mutableStateOf(false) }
 
     if (uiState.activeWorkoutId == null) {
         EmptyStateHeader(
@@ -618,6 +622,10 @@ private fun StandardWorkoutContent(
                 Text("Skip set")
             }
             Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = { showSkipMoveDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Skip move")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = onAddExtraSet, modifier = Modifier.fillMaxWidth()) {
                 Text("Add extra set for current move")
             }
@@ -651,6 +659,27 @@ private fun StandardWorkoutContent(
             },
             dismissButton = {
                 TextButton(onClick = { showSkipSetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSkipMoveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSkipMoveDialog = false },
+            title = { Text("Skip move?") },
+            text = { Text("This will mark all remaining planned sets for this move as skipped and move to the next move.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSkipMoveDialog = false
+                    onSkipMove()
+                }) {
+                    Text("Skip move")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSkipMoveDialog = false }) {
                     Text("Cancel")
                 }
             }

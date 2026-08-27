@@ -336,6 +336,7 @@ private fun TrainingTrackerApp() {
                     onStartHiitWorkoutFromTemplate = workoutViewModel::startHiitWorkoutFromTemplate,
                     onAddSet = workoutViewModel::addSetEntry,
                     onSkipSet = workoutViewModel::skipCurrentSetInCopyMode,
+                    onSkipMove = workoutViewModel::skipCurrentMoveInCopyMode,
                     onEndWorkout = workoutViewModel::endWorkout,
                     onDiscardWorkout = workoutViewModel::discardWorkout,
                     onAddExtraSet = workoutViewModel::addExtraSetInCopyMode,
