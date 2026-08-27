@@ -19,7 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
@@ -387,6 +390,7 @@ private fun StandardWorkoutContent(
     }
 
     if (uiState.isCopyModeActive) {
+        var copyModeExpanded by remember { mutableStateOf(false) }
         Spacer(modifier = Modifier.height(8.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -394,28 +398,63 @@ private fun StandardWorkoutContent(
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer
             )
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(
-                    "Copy mode",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                val planned = uiState.remainingTemplateEntries.firstOrNull()
-                if (planned != null) {
+            Column(
+                modifier = Modifier
+                    .clickable { copyModeExpanded = !copyModeExpanded }
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        "Move #${planned.moveIdx} / Set #${planned.setNo} — ${planned.moveName}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        "Copy mode",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (copyModeExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (copyModeExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
-                val next = uiState.remainingTemplateEntries.getOrNull(1)
-                if (next != null) {
-                    Text(
-                        "Next: Move #${next.moveIdx} / Set #${next.setNo} — ${next.moveName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
+                if (!copyModeExpanded) {
+                    val planned = uiState.remainingTemplateEntries.firstOrNull()
+                    if (planned != null) {
+                        Text(
+                            "Move #${planned.moveIdx} / Set #${planned.setNo} — ${planned.moveName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                    val next = uiState.remainingTemplateEntries.getOrNull(1)
+                    if (next != null) {
+                        Text(
+                            "Next: Move #${next.moveIdx} / Set #${next.setNo} — ${next.moveName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                } else {
+                    uiState.remainingTemplateEntries.forEachIndexed { index, entry ->
+                        Text(
+                            text = "Move #${entry.moveIdx} / Set #${entry.setNo} — ${entry.moveName}",
+                            style = if (index == 0) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                            fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(
+                                alpha = if (index == 0) 1f else maxOf(0.5f, 1f - index * 0.08f)
+                            )
+                        )
+                    }
+                    if (uiState.remainingTemplateEntries.isEmpty()) {
+                        Text(
+                            "No remaining moves",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
                 }
             }
         }
