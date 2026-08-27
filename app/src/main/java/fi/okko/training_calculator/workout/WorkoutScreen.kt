@@ -91,6 +91,7 @@ fun WorkoutScreen(
     onSelectHiitTemplate: (Long) -> Unit = {},
     onStartHiitWorkoutFromTemplate: (Long) -> Unit = {},
     onAddSet: () -> Unit = {},
+    onSkipSet: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
     onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {},
@@ -135,6 +136,7 @@ fun WorkoutScreen(
                 onStartWorkout = onStartWorkout,
                 onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
                 onAddSet = onAddSet,
+                onSkipSet = onSkipSet,
                 onEndWorkout = onEndWorkout,
                 onDiscardWorkout = onDiscardWorkout,
                 onAddExtraSet = onAddExtraSet
@@ -229,11 +231,13 @@ private fun StandardWorkoutContent(
     onStartWorkout: () -> Unit,
     onStartWorkoutFromTemplate: (Long) -> Unit,
     onAddSet: () -> Unit,
+    onSkipSet: () -> Unit,
     onEndWorkout: () -> Unit,
     onDiscardWorkout: () -> Unit,
     onAddExtraSet: () -> Unit
 ) {
     var showSaveWorkoutDialog by remember { mutableStateOf(false) }
+    var showSkipSetDialog by remember { mutableStateOf(false) }
 
     if (uiState.activeWorkoutId == null) {
         EmptyStateHeader(
@@ -585,11 +589,40 @@ private fun StandardWorkoutContent(
                 }
             )
         }
-        OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.weight(1f)) {
+        if (uiState.isCopyModeActive) {
+            OutlinedButton(onClick = { showSkipSetDialog = true }, modifier = Modifier.weight(1f)) {
+                Text("Skip set")
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Flag, contentDescription = null)
             Spacer(modifier = Modifier.size(4.dp))
             Text("Finish")
-        }
+    }
+
+    if (showSkipSetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSkipSetDialog = false },
+            title = { Text("Skip planned set?") },
+            text = { Text("This will mark the current planned set as skipped and move to the next one.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSkipSetDialog = false
+                    onSkipSet()
+                }) {
+                    Text("Skip set")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSkipSetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showSaveWorkoutDialog) {
@@ -645,7 +678,8 @@ private fun StandardWorkoutContent(
                 weight = entry.weight,
                 side = entry.side,
                 isTimeTracked = entry.trackingMode == TrackingMode.TIME,
-                durationSeconds = entry.durationSeconds
+                durationSeconds = entry.durationSeconds,
+                isSkipped = entry.isSkipped
             )
         }
     }
@@ -661,7 +695,8 @@ private fun LoggedSetCard(
     weight: Double,
     side: MoveSide,
     isTimeTracked: Boolean,
-    durationSeconds: Int
+    durationSeconds: Int,
+    isSkipped: Boolean
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -702,7 +737,13 @@ private fun LoggedSetCard(
             Text(
                 buildString {
                     if (side != MoveSide.BOTH) append("${side.name.first()} ")
-                    append(if (isTimeTracked) formatSetDuration(durationSeconds) else "$reps × ${formatWeightKg(weight)}")
+                    append(
+                        when {
+                            isSkipped -> "Skipped"
+                            isTimeTracked -> formatSetDuration(durationSeconds)
+                            else -> "$reps × ${formatWeightKg(weight)}"
+                        }
+                    )
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,

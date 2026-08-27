@@ -85,7 +85,8 @@ data class WorkoutEntryItem(
     val performedAtMillis: Long,
     val side: MoveSide = MoveSide.BOTH,
     val durationSeconds: Int = 0,
-    val trackingMode: TrackingMode = TrackingMode.WEIGHT
+    val trackingMode: TrackingMode = TrackingMode.WEIGHT,
+    val isSkipped: Boolean = false
 )
 
 data class WorkoutTemplateEntry(

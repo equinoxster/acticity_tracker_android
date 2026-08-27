@@ -26,6 +26,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             JOIN moves m ON m.id = ws.move_id
             WHERE w.ended_at IS NOT NULL AND w.started_at >= ?
               AND COALESCE(m.tracking_mode,'WEIGHT') = 'WEIGHT'
+              AND COALESCE(e.is_skipped, 0) = 0
             ORDER BY e.performed_at
             """.trimIndent(),
             arrayOf(start.toString())
@@ -257,7 +258,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         reps: Int,
         weight: Double,
         side: MoveSide = MoveSide.BOTH,
-        durationSeconds: Int = 0
+        durationSeconds: Int = 0,
+        isSkipped: Boolean = false
     ) {
         val db = dbHelper.writableDatabase
         val performedAt = System.currentTimeMillis()
@@ -277,6 +279,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             put("performed_at", performedAt)
             put("side", side.name)
             put("duration_seconds", durationSeconds)
+            put("is_skipped", if (isSkipped) 1 else 0)
         }
         db.insertOrThrow("workout_entries", null, values)
     }
@@ -340,6 +343,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 INNER JOIN workouts    w  ON w.id  = ws.workout_id
                 WHERE ws.move_id = ?
                   AND w.ended_at IS NOT NULL
+                  AND COALESCE(we.is_skipped, 0) = 0
                 GROUP BY ws.workout_id
                 ORDER BY w.started_at DESC
                 LIMIT 10
@@ -361,7 +365,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id, COALESCE(we.side, 'BOTH'), we.duration_seconds, COALESCE(m.tracking_mode, 'WEIGHT')
+            SELECT ws.move_index, we.set_no, ws.move_id, m.name, COALESCE(m.weight_note, ''), we.reps, we.weight, we.performed_at, we.id, COALESCE(we.side, 'BOTH'), we.duration_seconds, COALESCE(m.tracking_mode, 'WEIGHT'), COALESCE(we.is_skipped, 0)
             FROM workout_entries we
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN moves m ON m.id = ws.move_id
@@ -384,7 +388,8 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                     performedAtMillis = cursor.getLong(7),
                     side = try { MoveSide.valueOf(cursor.getString(9)) } catch (_: Exception) { MoveSide.BOTH },
                     durationSeconds = cursor.getInt(10),
-                    trackingMode = try { TrackingMode.valueOf(cursor.getString(11)) } catch (_: Exception) { TrackingMode.WEIGHT }
+                    trackingMode = try { TrackingMode.valueOf(cursor.getString(11)) } catch (_: Exception) { TrackingMode.WEIGHT },
+                    isSkipped = cursor.getInt(12) != 0
                 )
             }
             return entries
@@ -485,7 +490,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                      SELECT COUNT(DISTINCT we.workout_set_id || '-' || we.set_no)
                      FROM workout_entries we
                      INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                     WHERE ws.workout_id = w.id
+                     WHERE ws.workout_id = w.id AND COALESCE(we.is_skipped, 0) = 0
                    ), 0),
                    COALESCE(w.updated_at, 0),
                    w.avg_heart_rate_bpm,
@@ -585,14 +590,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                        SELECT COUNT(DISTINCT ws.workout_id)
                        FROM workout_sets ws
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id
+                        WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                    ), 0) AS workout_use_count,
                    COALESCE((
                        SELECT COUNT(DISTINCT ws.id || '-' || we.set_no)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                        INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                       WHERE ws.move_id = m.id
+                       WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                    ), 0) AS total_sets,
                    COALESCE((
                        SELECT SUM(we.reps)
@@ -606,35 +611,35 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id AND we.weight > 0
+                        WHERE ws.move_id = m.id AND we.weight > 0 AND COALESCE(we.is_skipped, 0) = 0
                    ) AS heaviest_weight,
                    (
                        SELECT MAX(we.reps * we.weight)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id AND we.weight > 0
+                        WHERE ws.move_id = m.id AND we.weight > 0 AND COALESCE(we.is_skipped, 0) = 0
                    ) AS max_load,
                    COALESCE((
                        SELECT COUNT(*)
                        FROM workout_entries we
                        INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id AND we.weight = 0
+                        WHERE ws.move_id = m.id AND we.weight = 0 AND COALESCE(we.is_skipped, 0) = 0
                    ), 0) AS bodyweight_entry_count
                    ,COALESCE((
                         SELECT SUM(CASE WHEN we.weight > 0 THEN we.reps * we.weight ELSE 0 END)
                         FROM workout_entries we
                         INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id
+                        WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                     ), 0) AS total_volume
                    ,(
                         SELECT MAX(we.weight * (1.0 + we.reps / 30.0))
                         FROM workout_entries we
                         INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id AND we.weight > 0
+                        WHERE ws.move_id = m.id AND we.weight > 0 AND COALESCE(we.is_skipped, 0) = 0
                     ) AS best_e1rm
                    ,COALESCE(m.tracking_mode, 'WEIGHT') AS tracking_mode
                    ,COALESCE((
@@ -642,14 +647,14 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                         FROM workout_entries we
                         INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id
+                        WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                     ), 0) AS total_duration
                    ,COALESCE((
                         SELECT MAX(we.duration_seconds)
                         FROM workout_entries we
                         INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
-                        WHERE ws.move_id = m.id
+                        WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                     ), 0) AS longest_hold
             FROM moves m
             WHERE EXISTS(
@@ -713,6 +718,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             INNER JOIN workouts w ON w.id = ws.workout_id
             WHERE m.laterality = 'UNILATERAL' AND we.side IN ('LEFT','RIGHT')
               AND w.ended_at IS NOT NULL$rangeClause
+              AND COALESCE(we.is_skipped, 0) = 0
             GROUP BY m.id, we.side
             ORDER BY m.name COLLATE NOCASE ASC
             """.trimIndent(),
@@ -770,6 +776,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
             INNER JOIN workouts w ON w.id = ws.workout_id
             WHERE w.ended_at IS NOT NULL$rangeClause
+              AND COALESCE(we.is_skipped, 0) = 0
             ORDER BY ws.move_id ASC, we.performed_at ASC, we.id ASC
             """.trimIndent(),
             rangeArgs
@@ -1495,6 +1502,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                            SUM(we.reps) AS total_reps
                     FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    WHERE COALESCE(we.is_skipped, 0) = 0
                     GROUP BY ws.workout_id
                 ) entry_counts ON entry_counts.workout_id = w.id
                 LEFT JOIN (
@@ -1503,7 +1511,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                            MAX(we.weight) AS max_weight_per_workout
                     FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                    WHERE we.weight > 0
+                    WHERE we.weight > 0 AND COALESCE(we.is_skipped, 0) = 0
                     GROUP BY ws.workout_id
                 ) weight_stats ON weight_stats.workout_id = w.id
                 LEFT JOIN (
@@ -1511,6 +1519,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                            SUM(CASE WHEN we.weight > 0 THEN we.reps * we.weight ELSE 0 END) AS total_volume
                     FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
+                    WHERE COALESCE(we.is_skipped, 0) = 0
                     GROUP BY ws.workout_id
                 ) volume_stats ON volume_stats.workout_id = w.id
                 WHERE w.ended_at IS NOT NULL$rangeClause
@@ -1762,7 +1771,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 COALESCE((
                     SELECT COUNT(*) FROM workout_entries we
                     INNER JOIN workout_sets ws ON ws.id = we.workout_set_id
-                    WHERE ws.workout_id = w.id
+                    WHERE ws.workout_id = w.id AND COALESCE(we.is_skipped, 0) = 0
                 ), 0),
                 COALESCE(w.updated_at, 0),
                 w.avg_heart_rate_bpm,

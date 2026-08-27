@@ -92,6 +92,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 20) {
             createHeartRateSampleTables(db)
         }
+        if (oldVersion < 21) {
+            db.execSQL("ALTER TABLE workout_entries ADD COLUMN is_skipped INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private fun createHeartRateSampleTables(db: SQLiteDatabase) {
@@ -327,6 +330,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 performed_at INTEGER NOT NULL,
                 side TEXT NOT NULL DEFAULT 'BOTH',
                 duration_seconds INTEGER NOT NULL DEFAULT 0,
+                is_skipped INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY(workout_set_id) REFERENCES workout_sets(id) ON DELETE CASCADE
             )
             """.trimIndent()
@@ -529,6 +533,6 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        const val SCHEMA_VERSION = 20
+        const val SCHEMA_VERSION = 21
     }
 }

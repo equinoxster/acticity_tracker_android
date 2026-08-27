@@ -269,6 +269,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 converted.put("performed_at", values.getAsString("performed_at")?.toLongOrNull() ?: 0L)
                 converted.put("side", values.getAsString("side") ?: "BOTH")
                 converted.put("duration_seconds", values.getAsString("duration_seconds")?.toIntOrNull() ?: 0)
+                converted.put("is_skipped", values.getAsString("is_skipped")?.toIntOrNull() ?: 0)
             }
 
             "workout_templates" -> {

@@ -501,7 +501,9 @@ private fun WorkoutDetailsSection(entries: List<WorkoutEntryItem>?) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                if (set.trackingMode == TrackingMode.TIME) {
+                                if (set.isSkipped) {
+                                    "Skipped"
+                                } else if (set.trackingMode == TrackingMode.TIME) {
                                     formatSetDuration(set.durationSeconds)
                                 } else {
                                     "${set.reps} × ${formatSetWeight(set.weight)}"

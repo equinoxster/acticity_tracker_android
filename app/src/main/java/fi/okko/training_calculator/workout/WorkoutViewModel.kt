@@ -1467,6 +1467,56 @@ class WorkoutViewModel(
         }
     }
 
+    fun skipCurrentSetInCopyMode() {
+        val workoutId = uiState.activeWorkoutId
+        val planned = uiState.remainingTemplateEntries.firstOrNull()
+        if (!uiState.isCopyModeActive || workoutId == null || planned == null) {
+            return
+        }
+
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                workoutRepository.addWorkoutEntry(
+                    workoutId = workoutId,
+                    moveId = planned.moveId,
+                    reps = 0,
+                    weight = 0.0,
+                    side = MoveSide.BOTH,
+                    durationSeconds = 0,
+                    isSkipped = true
+                )
+            }
+
+            val remaining = uiState.remainingTemplateEntries.drop(1)
+            if (remaining.isEmpty()) {
+                uiState = uiState.copy(
+                    copiedFromWorkoutId = null,
+                    copiedFromTemplateId = null,
+                    remainingTemplateEntries = emptyList(),
+                    selectedMoveId = null,
+                    repsInput = "",
+                    weightInput = "",
+                    durationInput = "",
+                    selectedSide = MoveSide.LEFT,
+                    inlineError = "Planned set skipped. Copy mode is complete; you can now add more moves normally."
+                )
+            } else {
+                val next = remaining.first()
+                val (reps, weight) = seededPrefill(next, MoveSide.LEFT, uiState.lastLoopReference)
+                uiState = uiState.copy(
+                    remainingTemplateEntries = remaining,
+                    selectedMoveId = next.moveId,
+                    repsInput = reps,
+                    weightInput = weight,
+                    durationInput = if (next.durationSeconds > 0) next.durationSeconds.toString() else "",
+                    selectedSide = MoveSide.LEFT,
+                    inlineError = "Skipped ${planned.moveName} set ${planned.setNo}."
+                )
+            }
+            refreshEntries()
+        }
+    }
+
     fun endWorkout() {
         if (uiState.activeHiitWorkoutId != null) {
             appContext?.let { HiitSessionService.finishEarly(it) }

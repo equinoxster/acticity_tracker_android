@@ -65,7 +65,8 @@ data class SyncWorkoutEntryDto(
     val weight: Double,
     val performedAt: Long,
     val side: String,
-    val durationSeconds: Int
+    val durationSeconds: Int,
+    val isSkipped: Boolean = false
 )
 
 data class SyncWorkoutDto(
@@ -311,6 +312,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                             put("performed_at", e.performedAt)
                             put("side", e.side)
                             put("duration_seconds", e.durationSeconds)
+                            put("is_skipped", e.isSkipped)
                         })
                     }
                 })
@@ -556,7 +558,8 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
                     weight = e.optDouble("weight", 0.0),
                     performedAt = e.optLong("performed_at", 0),
                     side = e.optString("side", "BOTH"),
-                    durationSeconds = e.optInt("duration_seconds", 0)
+                    durationSeconds = e.optInt("duration_seconds", 0),
+                    isSkipped = e.optBoolean("is_skipped", false)
                 )
             }
         )

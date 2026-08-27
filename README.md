@@ -13,6 +13,8 @@ It stores data locally on your device (SQLite) and can optionally sync backups.
 - View stats for training progress and move-level trends.
 - Export/import data and use optional SMB or REST sync from Settings.
 
+Skipped planned sets in template copy mode are saved in workout history, but excluded from workout and move statistics.
+
 ## Install and run with Android Studio
 
 ### Requirements
@@ -44,5 +46,4 @@ This builds a debug APK and confirms the project compiles.
 
 - This repo contains only the Android app (no backend server).
 - If README details ever conflict with the app behavior, code is the source of truth.
-
 

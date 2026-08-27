@@ -109,6 +109,7 @@ class RestApiSyncService(
             put("performed_at", e.performedAtMillis)
             put("side", e.side.name)
             put("duration_seconds", e.durationSeconds)
+            put("is_skipped", e.isSkipped)
         }
 
         // Single serializer for moves so pushMoves and the bulk /sync upload
@@ -364,7 +365,8 @@ class RestApiSyncService(
                         weight = e.weight,
                         performedAt = e.performedAtMillis,
                         side = e.side.name,
-                        durationSeconds = e.durationSeconds
+                        durationSeconds = e.durationSeconds,
+                        isSkipped = e.isSkipped
                     )
                 }
             )
@@ -955,5 +957,4 @@ class RestApiSyncService(
         }
     }
 }
-
 
