@@ -38,7 +38,7 @@ class TrainingApp : Application() {
     val dbHelper: TrainingDbHelper by lazy { TrainingDbHelper(this) }
     val moveRepository: MoveRepository by lazy { MoveRepository(dbHelper) }
     val workoutRepository: WorkoutRepository by lazy { WorkoutRepository(dbHelper) }
-    val regimeRepository: RegimeRepository by lazy { RegimeRepository(dbHelper) }
+    val regimeRepository: RegimeRepository by lazy { RegimeRepository(dbHelper, workoutRepository) }
     val bodyWeightRepository: BodyWeightRepository by lazy { BodyWeightRepository(dbHelper) }
     val profileRepository: ProfileRepository by lazy { ProfileRepository(dbHelper) }
     val bloodPressureRepository: BloodPressureRepository by lazy { BloodPressureRepository(dbHelper) }

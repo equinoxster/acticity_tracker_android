@@ -102,6 +102,10 @@ data class WorkoutTemplateEntry(
 data class WorkoutTemplate(
     val id: Long,
     val name: String,
+    val isHidden: Boolean = false,
+    val cloneOwnerActiveRegimeId: Long? = null,
+    val sourceTemplateId: Long? = null,
+    val isRegimeClone: Boolean = false,
     val createdAtMillis: Long,
     val updatedAtMillis: Long = 0
 )
@@ -109,6 +113,13 @@ data class WorkoutTemplate(
 data class WorkoutTemplateItem(
     val template: WorkoutTemplate,
     val entries: List<WorkoutTemplateEntry>
+)
+
+data class RegimeTemplateWeightUpdatePrompt(
+    val templateId: Long,
+    val moveId: Long,
+    val moveName: String,
+    val suggestedWeight: Double
 )
 
 data class HiitTemplateRound(
@@ -348,11 +359,15 @@ data class RegimeSlotView(
     val kind: RegimeSlotKind,
     val templateId: Long?,
     val templateName: String,
-    val gapDays: Int
+    val gapDays: Int,
+    val sourceTemplateId: Long? = null,
+    val sourceTemplateName: String? = null,
+    val isRegimeClone: Boolean = false
 )
 
 data class ActiveRegime(
     val id: Long,
+    val regimeTemplateId: Long?,
     val name: String,
     val totalLoops: Int,
     val loopGapDays: Int,
@@ -387,6 +402,7 @@ data class ProjectedSlot(
     val kind: RegimeSlotKind,
     val templateName: String,
     val templateId: Long?,
+    val launchLabel: String? = null,
     val projectedDueAtMillis: Long
 )
 

@@ -10,6 +10,12 @@ import fi.okko.training_calculator.heartrate.HeartRateSample
 
 class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
+    private fun hasRegimeTemplateFlagsTable(db: SQLiteDatabase): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workout_template_move_flags' LIMIT 1",
+            null
+        ).use { it.moveToFirst() }
+
     /** Flattened WEIGHT-tracked sets for statistics (see StatsAggregator). */
     fun getSetRows(range: DateRange): List<SetRow> {
         val db = dbHelper.readableDatabase
@@ -115,6 +121,42 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
             put("started_at", startedAtMillis)
         }
         return db.insertOrThrow("workouts", null, values)
+    }
+
+    fun createRegimeTemplateClone(activeRegimeId: Long, sourceTemplateId: Long, cloneName: String): Long {
+        val source = getTemplate(sourceTemplateId) ?: throw IllegalArgumentException("Template $sourceTemplateId not found")
+        val entries = getTemplateEntries(sourceTemplateId)
+        val db = dbHelper.writableDatabase
+        return db.transaction {
+            db.insertOrThrow(
+                "workout_templates",
+                null,
+                ContentValues().apply {
+                    put("name", cloneName)
+                    put("is_hidden", 1)
+                    put("clone_owner_active_regime_id", activeRegimeId)
+                    put("source_template_id", sourceTemplateId)
+                    put("created_at", source.createdAtMillis)
+                    put("updated_at", System.currentTimeMillis())
+                }
+            ).also { cloneId ->
+                normalizeTemplateEntries(entries).forEach { entry ->
+                    db.insertOrThrow(
+                        "workout_template_entries",
+                        null,
+                        ContentValues().apply {
+                            put("template_id", cloneId)
+                            put("move_index", entry.moveIdx)
+                            put("set_no", entry.setNo)
+                            put("move_id", entry.moveId)
+                            put("reps", entry.reps)
+                            put("weight", entry.weight)
+                            put("duration_seconds", entry.durationSeconds)
+                        }
+                    )
+                }
+            }
+        }
     }
 
     data class OpenWorkout(val workoutId: Long, val startedAtMillis: Long)
@@ -226,9 +268,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
 
     fun endWorkout(
         workoutId: Long,
-        avgHeartRateBpm: Int?,
-        maxHeartRateBpm: Int?,
-        heartRateSamples: List<HeartRateSample>
+        avgHeartRateBpm: Int? = null,
+        maxHeartRateBpm: Int? = null,
+        heartRateSamples: List<HeartRateSample> = emptyList()
     ) {
         val db = dbHelper.writableDatabase
         val startedAt = getWorkoutStart(db, workoutId) ?: return
@@ -833,11 +875,16 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     fun getTemplates(): List<WorkoutTemplate> {
+        return getTemplates(includeHidden = false)
+    }
+
+    fun getTemplates(includeHidden: Boolean): List<WorkoutTemplate> {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
-            SELECT id, name, created_at, updated_at
+            SELECT id, name, is_hidden, clone_owner_active_regime_id, source_template_id, created_at, updated_at
             FROM workout_templates
+            ${if (includeHidden) "" else "WHERE is_hidden = 0"}
             ORDER BY name COLLATE NOCASE ASC
             """.trimIndent(),
             null
@@ -847,11 +894,43 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 templates += WorkoutTemplate(
                     id = cursor.getLong(0),
                     name = cursor.getString(1),
-                    createdAtMillis = cursor.getLong(2),
-                    updatedAtMillis = cursor.getLong(3)
+                    isHidden = cursor.getInt(2) == 1,
+                    cloneOwnerActiveRegimeId = if (cursor.isNull(3)) null else cursor.getLong(3),
+                    sourceTemplateId = if (cursor.isNull(4)) null else cursor.getLong(4),
+                    isRegimeClone = !cursor.isNull(3),
+                    createdAtMillis = cursor.getLong(5),
+                    updatedAtMillis = cursor.getLong(6)
                 )
             }
             return templates
+        }
+    }
+
+    fun getTemplate(templateId: Long): WorkoutTemplate? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT id, name, is_hidden, clone_owner_active_regime_id, source_template_id, created_at, updated_at
+            FROM workout_templates
+            WHERE id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(templateId.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) {
+                WorkoutTemplate(
+                    id = cursor.getLong(0),
+                    name = cursor.getString(1),
+                    isHidden = cursor.getInt(2) == 1,
+                    cloneOwnerActiveRegimeId = if (cursor.isNull(3)) null else cursor.getLong(3),
+                    sourceTemplateId = if (cursor.isNull(4)) null else cursor.getLong(4),
+                    isRegimeClone = !cursor.isNull(3),
+                    createdAtMillis = cursor.getLong(5),
+                    updatedAtMillis = cursor.getLong(6)
+                )
+            } else {
+                null
+            }
         }
     }
 
@@ -883,12 +962,103 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    fun flagRegimeTemplateMoveForWeightUpdate(templateId: Long, moveId: Long): Boolean {
+        val db = dbHelper.writableDatabase
+        val template = getTemplate(templateId) ?: return false
+        if (!template.isRegimeClone) return false
+        if (!hasRegimeTemplateFlagsTable(db)) return true
+        db.insertWithOnConflict(
+            "workout_template_move_flags",
+            null,
+            ContentValues().apply {
+                put("template_id", templateId)
+                put("move_id", moveId)
+                put("needs_weight_update", 1)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return true
+    }
+
+    fun getPendingRegimeTemplateWeightPrompt(templateId: Long, moveId: Long): RegimeTemplateWeightUpdatePrompt? {
+        val db = dbHelper.readableDatabase
+        if (!hasRegimeTemplateFlagsTable(db)) return null
+        val template = getTemplate(templateId) ?: return null
+        if (!template.isRegimeClone) return null
+        db.rawQuery(
+            """
+            SELECT f.needs_weight_update, m.name,
+                   COALESCE((
+                       SELECT weight
+                       FROM workout_template_entries
+                       WHERE template_id = ? AND move_id = ?
+                       ORDER BY move_index ASC, set_no ASC, id ASC
+                       LIMIT 1
+                   ), 0)
+            FROM workout_template_move_flags f
+            INNER JOIN moves m ON m.id = f.move_id
+            WHERE f.template_id = ? AND f.move_id = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(templateId.toString(), moveId.toString(), templateId.toString(), moveId.toString())
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.getInt(0) != 1) return null
+            return RegimeTemplateWeightUpdatePrompt(
+                templateId = templateId,
+                moveId = moveId,
+                moveName = cursor.getString(1),
+                suggestedWeight = cursor.getDouble(2)
+            )
+        }
+    }
+
+    fun applyRegimeTemplateWeightUpdate(templateId: Long, moveId: Long, newWeight: Double): Boolean {
+        val db = dbHelper.writableDatabase
+        val template = getTemplate(templateId) ?: return false
+        if (!template.isRegimeClone) return false
+        if (!hasRegimeTemplateFlagsTable(db)) return false
+        return db.transaction {
+            val updatedRows = db.update(
+                "workout_template_entries",
+                ContentValues().apply { put("weight", newWeight) },
+                "template_id = ? AND move_id = ?",
+                arrayOf(templateId.toString(), moveId.toString())
+            )
+            if (updatedRows <= 0) return@transaction false
+            db.delete(
+                "workout_template_move_flags",
+                "template_id = ? AND move_id = ?",
+                arrayOf(templateId.toString(), moveId.toString())
+            )
+            db.update(
+                "workout_templates",
+                ContentValues().apply { put("updated_at", System.currentTimeMillis()) },
+                "id = ?",
+                arrayOf(templateId.toString())
+            )
+            true
+        }
+    }
+
+    fun deleteRegimeTemplateClones(activeRegimeId: Long) {
+        val db = dbHelper.writableDatabase
+        db.transaction {
+            db.delete("hiit_templates", "clone_owner_active_regime_id = ?", arrayOf(activeRegimeId.toString()))
+            db.delete("workout_templates", "clone_owner_active_regime_id = ?", arrayOf(activeRegimeId.toString()))
+        }
+    }
+
     fun getHiitTemplates(): List<HiitTemplate> {
+        return getHiitTemplates(includeHidden = false)
+    }
+
+    fun getHiitTemplates(includeHidden: Boolean): List<HiitTemplate> {
         val db = dbHelper.readableDatabase
         db.rawQuery(
             """
             SELECT id, name, warmup_seconds, cooldown_seconds, created_at, updated_at
             FROM hiit_templates
+            ${if (includeHidden) "" else "WHERE is_hidden = 0"}
             ORDER BY name COLLATE NOCASE ASC
             """.trimIndent(),
             null
@@ -905,6 +1075,43 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 )
             }
             return templates
+        }
+    }
+
+    fun createRegimeHiitTemplateClone(activeRegimeId: Long, sourceTemplateId: Long, cloneName: String): Long {
+        val db = dbHelper.writableDatabase
+        val source = getHiitTemplate(db, sourceTemplateId)
+            ?: throw IllegalArgumentException("HIIT template $sourceTemplateId not found")
+        val rounds = getHiitTemplateRounds(sourceTemplateId)
+        return db.transaction {
+            db.insertOrThrow(
+                "hiit_templates",
+                null,
+                ContentValues().apply {
+                    put("name", cloneName)
+                    put("is_hidden", 1)
+                    put("clone_owner_active_regime_id", activeRegimeId)
+                    put("source_template_id", sourceTemplateId)
+                    put("warmup_seconds", source.warmupSeconds)
+                    put("cooldown_seconds", source.cooldownSeconds)
+                    put("created_at", source.createdAtMillis)
+                    put("updated_at", System.currentTimeMillis())
+                }
+            ).also { cloneId ->
+                normalizeHiitRounds(rounds).forEach { round ->
+                    db.insertOrThrow(
+                        "hiit_template_rounds",
+                        null,
+                        ContentValues().apply {
+                            put("template_id", cloneId)
+                            put("round_index", round.roundIndex)
+                            put("move_id", round.moveId)
+                            put("activity_seconds", round.activitySeconds)
+                            put("rest_seconds", round.restSeconds)
+                        }
+                    )
+                }
+            }
         }
     }
 
@@ -1081,9 +1288,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         startedAtMillis: Long,
         endedAtMillis: Long,
         phases: List<HiitWorkoutPhaseRecord>,
-        avgHeartRateBpm: Int?,
-        maxHeartRateBpm: Int?,
-        heartRateSamples: List<HeartRateSample>
+        avgHeartRateBpm: Int? = null,
+        maxHeartRateBpm: Int? = null,
+        heartRateSamples: List<HeartRateSample> = emptyList()
     ) {
         val db = dbHelper.writableDatabase
         getHiitTemplate(db, templateId) ?: return

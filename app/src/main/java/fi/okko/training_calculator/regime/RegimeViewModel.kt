@@ -72,7 +72,10 @@ class RegimeViewModel(
         // Once per process, before any launch can arm this session: drop an armed
         // fulfillment orphaned by process death so it cannot capture the next workout.
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { regimeRepository.reconcileInProgressFulfillment() }
+            withContext(Dispatchers.IO) {
+                regimeRepository.migrateActiveRegimeTemplateCopiesIfNeeded()
+                regimeRepository.reconcileInProgressFulfillment()
+            }
         }
     }
 
@@ -81,8 +84,8 @@ class RegimeViewModel(
             val data = withContext(Dispatchers.IO) {
                 val timeline = regimeRepository.getTimeline()
                 val regimes = regimeRepository.getRegimeTemplates()
-                val strength = workoutRepository.getTemplates()
-                val hiit = workoutRepository.getHiitTemplates()
+                val strength = workoutRepository.getTemplates(includeHidden = false)
+                val hiit = workoutRepository.getHiitTemplates(includeHidden = false)
                 RegimeBundle(timeline, regimes, strength, hiit)
             }
             uiState = uiState.copy(
@@ -166,7 +169,7 @@ class RegimeViewModel(
     fun startScheduled() {
         val current = uiState.timeline?.current ?: return
         val templateId = current.templateId ?: return
-        launchFulfillment(current.kind, templateId, current.templateName)
+        launchFulfillment(current.kind, templateId, current.launchLabel ?: current.templateName)
     }
 
     fun openSubstitutePicker() {

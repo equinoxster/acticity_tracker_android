@@ -327,7 +327,7 @@ private fun UpcomingRow(slot: ProjectedSlot) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "${kindLabel(slot.kind)} · ${slot.templateName}",
+            slot.templateName,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )

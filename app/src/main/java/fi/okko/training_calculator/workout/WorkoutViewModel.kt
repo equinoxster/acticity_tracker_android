@@ -14,6 +14,7 @@ import fi.okko.training_calculator.data.Laterality
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.RegimeTemplateWeightUpdatePrompt
 import fi.okko.training_calculator.data.HiitTemplate
 import fi.okko.training_calculator.data.HiitTemplateRound
 import fi.okko.training_calculator.data.HiitTemplateUpsertResult
@@ -113,7 +114,9 @@ data class WorkoutUiState(
     val runLoadingError: String? = null,
     val moveOverloadHint: fi.okko.training_calculator.data.MoveOverloadHint? = null,
     val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null,
-    val heartRateState: HeartRateMonitorState = HeartRateMonitorState()
+    val heartRateState: HeartRateMonitorState = HeartRateMonitorState(),
+    val pendingRegimeWeightPrompt: RegimeTemplateWeightUpdatePrompt? = null,
+    val pendingRegimeWeightInput: String = ""
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
@@ -1288,8 +1291,11 @@ class WorkoutViewModel(
             copiedFromWorkoutId = copiedFromWorkoutId,
             copiedFromTemplateId = copiedFromTemplateId,
             remainingTemplateEntries = entries,
-            lastLoopReference = lastLoopReference
+            lastLoopReference = lastLoopReference,
+            pendingRegimeWeightPrompt = null,
+            pendingRegimeWeightInput = ""
         )
+        maybeOpenPendingRegimeWeightPrompt()
         startTimer()
     }
 
@@ -1460,6 +1466,7 @@ class WorkoutViewModel(
                             selectedSide = MoveSide.LEFT,
                             inlineError = null
                         )
+                        maybeOpenPendingRegimeWeightPrompt()
                     }
                 }
             }
@@ -1512,6 +1519,7 @@ class WorkoutViewModel(
                     selectedSide = MoveSide.LEFT,
                     inlineError = "Skipped ${planned.moveName} set ${planned.setNo}."
                 )
+                maybeOpenPendingRegimeWeightPrompt()
             }
             refreshEntries()
         }
@@ -1649,6 +1657,79 @@ class WorkoutViewModel(
             )
             refreshEntries()
         }
+    }
+
+    fun requestMoreWeightForCurrentMove() {
+        val templateId = uiState.copiedFromTemplateId ?: return
+        val moveId = uiState.remainingTemplateEntries.firstOrNull()?.moveId ?: return
+        viewModelScope.launch {
+            val flagged = withContext(Dispatchers.IO) {
+                workoutRepository.flagRegimeTemplateMoveForWeightUpdate(templateId, moveId)
+            }
+            uiState = uiState.copy(
+                inlineError = if (flagged) {
+                    "More weight will be requested next time this move starts."
+                } else {
+                    "More weight is only available for regime workouts."
+                }
+            )
+        }
+    }
+
+    fun onPendingRegimeWeightInputChanged(value: String) {
+        uiState = uiState.copy(pendingRegimeWeightInput = value)
+    }
+
+    fun dismissPendingRegimeWeightPrompt() {
+        uiState = uiState.copy(pendingRegimeWeightPrompt = null, pendingRegimeWeightInput = "")
+    }
+
+    fun confirmPendingRegimeWeightPrompt() {
+        val prompt = uiState.pendingRegimeWeightPrompt ?: return
+        val newWeight = parseDecimalInput(uiState.pendingRegimeWeightInput)
+        if (newWeight == null || newWeight < 0) {
+            uiState = uiState.copy(inlineError = "Weight must be zero or a positive number.")
+            return
+        }
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                workoutRepository.applyRegimeTemplateWeightUpdate(prompt.templateId, prompt.moveId, newWeight)
+            }
+            if (!updated) {
+                uiState = uiState.copy(
+                    inlineError = "Could not update regime template weight.",
+                    pendingRegimeWeightPrompt = null,
+                    pendingRegimeWeightInput = ""
+                )
+                return@launch
+            }
+            val refreshedEntries = withContext(Dispatchers.IO) {
+                workoutRepository.getTemplateEntries(prompt.templateId)
+            }
+            val current = refreshedEntries.firstOrNull()
+            uiState = uiState.copy(
+                remainingTemplateEntries = refreshedEntries,
+                weightInput = if (current?.moveId == prompt.moveId) newWeight.toString() else uiState.weightInput,
+                durationInput = if ((current?.durationSeconds ?: 0) > 0) current?.durationSeconds?.toString() ?: "" else uiState.durationInput,
+                pendingRegimeWeightPrompt = null,
+                pendingRegimeWeightInput = "",
+                inlineError = null
+            )
+        }
+    }
+
+    private suspend fun maybeOpenPendingRegimeWeightPrompt() {
+        val planned = uiState.remainingTemplateEntries.firstOrNull() ?: return
+        if (planned.setNo != 1) return
+        val templateId = uiState.copiedFromTemplateId ?: return
+        val prompt = withContext(Dispatchers.IO) {
+            workoutRepository.getPendingRegimeTemplateWeightPrompt(templateId, planned.moveId)
+        } ?: return
+        uiState = uiState.copy(
+            pendingRegimeWeightPrompt = prompt,
+            pendingRegimeWeightInput = prompt.suggestedWeight.toString(),
+            inlineError = null
+        )
     }
 
     private fun startTimer() {

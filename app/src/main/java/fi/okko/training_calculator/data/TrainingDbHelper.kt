@@ -95,6 +95,30 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 21) {
             db.execSQL("ALTER TABLE workout_entries ADD COLUMN is_skipped INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 22) {
+            db.execSQL("ALTER TABLE workout_templates ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE workout_templates ADD COLUMN clone_owner_active_regime_id INTEGER")
+            db.execSQL("ALTER TABLE workout_templates ADD COLUMN source_template_id INTEGER")
+            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN clone_owner_active_regime_id INTEGER")
+            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN source_template_id INTEGER")
+            db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_id INTEGER")
+            db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_name TEXT")
+            db.execSQL(
+                """
+                CREATE TABLE workout_template_move_flags (
+                    template_id INTEGER NOT NULL,
+                    move_id INTEGER NOT NULL,
+                    needs_weight_update INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (template_id, move_id),
+                    FOREIGN KEY(template_id) REFERENCES workout_templates(id) ON DELETE CASCADE,
+                    FOREIGN KEY(move_id) REFERENCES moves(id) ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX idx_workout_templates_clone_owner ON workout_templates(clone_owner_active_regime_id)")
+            db.execSQL("CREATE INDEX idx_hiit_templates_clone_owner ON hiit_templates(clone_owner_active_regime_id)")
+        }
     }
 
     private fun createHeartRateSampleTables(db: SQLiteDatabase) {
@@ -341,6 +365,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             CREATE TABLE workout_templates (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                is_hidden INTEGER NOT NULL DEFAULT 0,
+                clone_owner_active_regime_id INTEGER,
+                source_template_id INTEGER,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL DEFAULT 0
             )
@@ -376,6 +403,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             CREATE TABLE hiit_templates (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                is_hidden INTEGER NOT NULL DEFAULT 0,
+                clone_owner_active_regime_id INTEGER,
+                source_template_id INTEGER,
                 warmup_seconds INTEGER NOT NULL DEFAULT 0,
                 cooldown_seconds INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL,
@@ -502,6 +532,8 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 template_kind TEXT NOT NULL,
                 template_id INTEGER,
                 template_name TEXT NOT NULL,
+                source_template_id INTEGER,
+                source_template_name TEXT,
                 gap_days INTEGER NOT NULL,
                 FOREIGN KEY(active_regime_id) REFERENCES active_regime(id) ON DELETE CASCADE
             )
@@ -529,10 +561,12 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         db.execSQL("CREATE INDEX idx_regime_template_slots_template_id ON regime_template_slots(regime_template_id)")
         db.execSQL("CREATE INDEX idx_active_regime_slots_regime_id ON active_regime_slots(active_regime_id)")
         db.execSQL("CREATE INDEX idx_regime_log_regime_id ON regime_log(active_regime_id)")
+        db.execSQL("CREATE INDEX idx_workout_templates_clone_owner ON workout_templates(clone_owner_active_regime_id)")
+        db.execSQL("CREATE INDEX idx_hiit_templates_clone_owner ON hiit_templates(clone_owner_active_regime_id)")
     }
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        const val SCHEMA_VERSION = 21
+        const val SCHEMA_VERSION = 22
     }
 }

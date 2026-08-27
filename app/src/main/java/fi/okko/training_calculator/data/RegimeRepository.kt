@@ -19,7 +19,58 @@ import fi.okko.training_calculator.sync.tombstoneWins
  *
  * Pure due-date math lives in [RegimeSchedule]; this class only reads/writes SQLite.
  */
-class RegimeRepository(private val dbHelper: TrainingDbHelper) {
+class RegimeRepository(
+    private val dbHelper: TrainingDbHelper,
+    private val workoutRepository: WorkoutRepository
+) {
+
+    fun migrateActiveRegimeTemplateCopiesIfNeeded() {
+        val db = dbHelper.writableDatabase
+        val active = readActiveRegime(db) ?: return
+        if (active.status != RegimeStatus.ACTIVE) return
+        if (active.slots.isEmpty()) return
+        val regimeTemplateId = active.regimeTemplateId ?: return
+        val template = getRegimeTemplateItem(regimeTemplateId) ?: return
+        val templateSlotsByIndex = template.slots.associateBy { it.slotIndex }
+        val needsMigration = active.slots.any { slot ->
+            val sourceSlot = templateSlotsByIndex[slot.slotIndex] ?: return@any false
+            slot.sourceTemplateId == null || slot.templateId == sourceSlot.templateId || !slot.isRegimeClone
+        }
+        if (!needsMigration) return
+
+        db.transaction {
+            active.slots.sortedBy { it.slotIndex }.forEach { slot ->
+                val sourceSlot = templateSlotsByIndex[slot.slotIndex] ?: return@forEach
+                val sourceName = templateName(db, sourceSlot.kind, sourceSlot.templateId) ?: slot.sourceTemplateName ?: slot.templateName
+                val existingCloneId = slot.templateId?.takeIf {
+                    templateExists(db, sourceSlot.kind, it) && isRegimeClone(db, sourceSlot.kind, it, active.id)
+                }
+                val cloneId = existingCloneId ?: when (sourceSlot.kind) {
+                    RegimeSlotKind.STRENGTH -> workoutRepository.createRegimeTemplateClone(
+                        activeRegimeId = active.id,
+                        sourceTemplateId = sourceSlot.templateId,
+                        cloneName = buildCloneName(active.name, sourceName, slot.slotIndex)
+                    )
+                    RegimeSlotKind.HIIT -> workoutRepository.createRegimeHiitTemplateClone(
+                        activeRegimeId = active.id,
+                        sourceTemplateId = sourceSlot.templateId,
+                        cloneName = buildCloneName(active.name, sourceName, slot.slotIndex)
+                    )
+                }
+                db.update(
+                    "active_regime_slots",
+                    ContentValues().apply {
+                        put("template_id", cloneId)
+                        put("template_name", templateName(db, sourceSlot.kind, cloneId) ?: sourceName)
+                        put("source_template_id", sourceSlot.templateId)
+                        put("source_template_name", sourceName)
+                    },
+                    "active_regime_id = ? AND slot_index = ?",
+                    arrayOf(active.id.toString(), slot.slotIndex.toString())
+                )
+            }
+        }
+    }
 
     data class RegimeAdherence(
         val fulfilled: Int,
@@ -38,6 +89,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             if (!cursor.moveToFirst()) return null
             Triple(cursor.getLong(0), cursor.getInt(1), cursor.getInt(2))
         }
+
         val (regimeId, currentLoop, currentSlotIndex) = regime
         val slotGaps = mutableMapOf<Int, Int>()
         db.rawQuery(
@@ -225,6 +277,18 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
     fun deleteRegimeTemplate(id: Long): Boolean {
         val db = dbHelper.writableDatabase
         val name = getRegimeTemplateName(db, id)
+        val activeCloneOwnerIds = db.rawQuery(
+            """
+            SELECT id FROM active_regime
+            WHERE regime_template_id = ?
+            """.trimIndent(),
+            arrayOf(id.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getLong(0))
+            }
+        }
+        activeCloneOwnerIds.forEach { workoutRepository.deleteRegimeTemplateClones(it) }
         val deleted = db.delete("regime_templates", "id = ?", arrayOf(id.toString())) > 0
         if (deleted && name != null) {
             SyncMeta.recordTombstone(db, SyncMeta.REGIME_TEMPLATE, SyncMeta.nameKey(name))
@@ -264,7 +328,20 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                     }
                 )
                 item.slots.sortedBy { it.slotIndex }.forEachIndexed { index, slot ->
-                    val name = templateName(db, slot.kind, slot.templateId) ?: "(deleted template)"
+                    val sourceName = templateName(db, slot.kind, slot.templateId) ?: "(deleted template)"
+                    val clonedTemplateId = when (slot.kind) {
+                        RegimeSlotKind.STRENGTH -> workoutRepository.createRegimeTemplateClone(
+                            activeRegimeId = activeId,
+                            sourceTemplateId = slot.templateId,
+                            cloneName = buildCloneName(item.template.name, sourceName, index)
+                        )
+                        RegimeSlotKind.HIIT -> workoutRepository.createRegimeHiitTemplateClone(
+                            activeRegimeId = activeId,
+                            sourceTemplateId = slot.templateId,
+                            cloneName = buildCloneName(item.template.name, sourceName, index)
+                        )
+                    }
+                    val name = templateName(db, slot.kind, clonedTemplateId) ?: sourceName
                     db.insertOrThrow(
                         "active_regime_slots",
                         null,
@@ -272,8 +349,10 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                             put("active_regime_id", activeId)
                             put("slot_index", index)
                             put("template_kind", slot.kind.name)
-                            put("template_id", slot.templateId)
+                            put("template_id", clonedTemplateId)
                             put("template_name", name)
+                            put("source_template_id", slot.templateId)
+                            put("source_template_name", sourceName)
                             put("gap_days", slot.gapDays)
                         }
                     )
@@ -287,7 +366,9 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
 
     fun endRegime() {
         val db = dbHelper.writableDatabase
-        val hadActive = readActiveRegime(db) != null
+        val active = readActiveRegime(db)
+        val hadActive = active != null
+        active?.let { workoutRepository.deleteRegimeTemplateClones(it.id) }
         clearActiveRegime(db)
         if (hadActive) {
             SyncMeta.recordTombstone(db, SyncMeta.ACTIVE_REGIME, SyncMeta.ACTIVE_REGIME_KEY)
@@ -437,8 +518,9 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                 loopNo = pos.loop,
                 slotIndex = pos.slotIndex,
                 kind = slot?.kind ?: RegimeSlotKind.STRENGTH,
-                templateName = slot?.templateName ?: "(unknown)",
+                templateName = slot?.sourceTemplateName ?: slot?.templateName ?: "(unknown)",
                 templateId = slot?.templateId,
+                launchLabel = slot?.sourceTemplateName ?: slot?.templateName,
                 projectedDueAtMillis = pos.dueAtMillis
             )
         }
@@ -545,7 +627,7 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         }
         val slots = db.rawQuery(
             """
-            SELECT slot_index, template_kind, template_id, template_name, gap_days
+            SELECT slot_index, template_kind, template_id, template_name, gap_days, source_template_id, source_template_name
             FROM active_regime_slots WHERE active_regime_id = ?
             ORDER BY slot_index ASC, id ASC
             """.trimIndent(),
@@ -562,13 +644,17 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
                     kind = kind,
                     templateId = liveId,
                     templateName = cursor.getString(3),
-                    gapDays = cursor.getInt(4)
+                    gapDays = cursor.getInt(4),
+                    sourceTemplateId = if (cursor.isNull(5)) null else cursor.getLong(5),
+                    sourceTemplateName = cursor.getString(6),
+                    isRegimeClone = snapshotId != null
                 )
             }
             list
         }
         return ActiveRegime(
             id = base.id,
+            regimeTemplateId = activeRegimeTemplateId(db, base.id),
             name = base.name,
             totalLoops = base.totalLoops,
             loopGapDays = base.loopGapDays,
@@ -657,6 +743,16 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    private fun isRegimeClone(db: SQLiteDatabase, kind: RegimeSlotKind, templateId: Long, activeRegimeId: Long): Boolean {
+        val table = if (kind == RegimeSlotKind.HIIT) "hiit_templates" else "workout_templates"
+        db.rawQuery(
+            "SELECT 1 FROM $table WHERE id = ? AND clone_owner_active_regime_id = ? LIMIT 1",
+            arrayOf(templateId.toString(), activeRegimeId.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
     private data class ActiveRegimeRow(
         val id: Long,
         val name: String,
@@ -694,6 +790,15 @@ class RegimeRepository(private val dbHelper: TrainingDbHelper) {
             return if (cursor.moveToNext()) cursor.getString(0) else null
         }
     }
+
+    private fun activeRegimeTemplateId(db: SQLiteDatabase, activeRegimeId: Long): Long? {
+        db.rawQuery("SELECT regime_template_id FROM active_regime WHERE id = ?", arrayOf(activeRegimeId.toString())).use { cursor ->
+            return if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+    }
+
+    private fun buildCloneName(regimeName: String, sourceTemplateName: String, slotIndex: Int): String =
+        "__regime__${regimeName.trim()}__slot${slotIndex + 1}__${sourceTemplateName.trim()}__${System.currentTimeMillis()}"
 
     // ── REST sync v2: regime documents ───────────────────────────────────────────
 

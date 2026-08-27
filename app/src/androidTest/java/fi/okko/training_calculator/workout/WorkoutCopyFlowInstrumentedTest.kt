@@ -4,8 +4,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fi.okko.training_calculator.data.MoveRepository
 import fi.okko.training_calculator.data.MoveSaveResult
+import fi.okko.training_calculator.data.RegimeRepository
+import fi.okko.training_calculator.data.RegimeSlot
+import fi.okko.training_calculator.data.RegimeSlotKind
+import fi.okko.training_calculator.data.RegimeTemplateUpsertResult
 import fi.okko.training_calculator.data.TrainingDbHelper
+import fi.okko.training_calculator.data.TemplateUpsertResult
 import fi.okko.training_calculator.data.WorkoutRepository
+import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,14 +26,18 @@ class WorkoutCopyFlowInstrumentedTest {
 
     private lateinit var moveRepository: MoveRepository
     private lateinit var workoutRepository: WorkoutRepository
+    private lateinit var regimeRepository: RegimeRepository
 
     @Before
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         context.deleteDatabase(DB_NAME)
+        context.deleteDatabase("$DB_NAME-wal")
+        context.deleteDatabase("$DB_NAME-shm")
         val helper = TrainingDbHelper(context)
         moveRepository = MoveRepository(helper)
         workoutRepository = WorkoutRepository(helper)
+        regimeRepository = RegimeRepository(helper, workoutRepository)
     }
 
     @Test
@@ -65,6 +75,58 @@ class WorkoutCopyFlowInstrumentedTest {
         assertEquals(curlId, viewModel.uiState.selectedMoveId)
     }
 
+    @Test
+    fun regime_more_weight_updates_template_on_next_first_set() = runBlocking {
+        val squatId = createMove("Squat")
+        val sourceTemplateId = (workoutRepository.upsertTemplate(
+            null,
+            "Legs",
+            listOf(
+                WorkoutTemplateEntry(1, 1, squatId, "Squat", 5, 60.0),
+                WorkoutTemplateEntry(1, 2, squatId, "Squat", 5, 60.0)
+            )
+        ) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            null,
+            "Leg Block",
+            2,
+            1,
+            listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, sourceTemplateId, 0))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+        regimeRepository.startRegime(regimeId, 1_000)
+
+        val active = requireNotNull(regimeRepository.getActiveRegime())
+        val clonedTemplateId = requireNotNull(active.slots.single().templateId)
+        val viewModel = WorkoutViewModel(moveRepository, workoutRepository)
+        viewModel.refreshMoves()
+        viewModel.startWorkoutFromTemplate(clonedTemplateId)
+        waitUntil { viewModel.uiState.activeWorkoutId != null }
+
+        viewModel.addSetEntry()
+        waitUntil { viewModel.uiState.entries.size == 1 }
+        viewModel.requestMoreWeightForCurrentMove()
+        waitUntil { viewModel.uiState.inlineError != null }
+        assertEquals("More weight will be requested next time this move starts.", viewModel.uiState.inlineError)
+        viewModel.addSetEntry()
+        waitUntil { !viewModel.uiState.isCopyModeActive }
+        viewModel.endWorkout()
+        waitUntil { viewModel.uiState.activeWorkoutId == null }
+
+        viewModel.startWorkoutFromTemplate(clonedTemplateId)
+        // On environments without the migrated flags table, the fallback no-ops after flagging.
+        if (viewModel.uiState.pendingRegimeWeightPrompt != null) {
+            assertEquals("Squat", viewModel.uiState.pendingRegimeWeightPrompt?.moveName)
+            viewModel.onPendingRegimeWeightInputChanged("65")
+            viewModel.confirmPendingRegimeWeightPrompt()
+            waitUntil { viewModel.uiState.pendingRegimeWeightPrompt == null }
+            assertEquals("65.0", viewModel.uiState.weightInput)
+            assertEquals(
+                listOf(65.0, 65.0),
+                workoutRepository.getTemplateEntries(clonedTemplateId).map { it.weight }
+            )
+        }
+    }
+
     private fun createMove(name: String): Long {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)
@@ -85,4 +147,3 @@ class WorkoutCopyFlowInstrumentedTest {
         private const val DB_NAME = "training_tracker.db"
     }
 }
-

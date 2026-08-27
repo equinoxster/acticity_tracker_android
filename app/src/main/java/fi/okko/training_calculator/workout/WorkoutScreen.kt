@@ -95,6 +95,10 @@ fun WorkoutScreen(
     onEndWorkout: () -> Unit = {},
     onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {},
+    onRequestMoreWeight: () -> Unit = {},
+    onPendingRegimeWeightInputChanged: (String) -> Unit = {},
+    onConfirmPendingRegimeWeight: () -> Unit = {},
+    onDismissPendingRegimeWeight: () -> Unit = {},
     onRunTypeChanged: (String) -> Unit = {},
     onRunTagChanged: (String) -> Unit = {},
     onStartRun: () -> Unit = {},
@@ -139,7 +143,11 @@ fun WorkoutScreen(
                 onSkipSet = onSkipSet,
                 onEndWorkout = onEndWorkout,
                 onDiscardWorkout = onDiscardWorkout,
-                onAddExtraSet = onAddExtraSet
+                onAddExtraSet = onAddExtraSet,
+                onRequestMoreWeight = onRequestMoreWeight,
+                onPendingRegimeWeightInputChanged = onPendingRegimeWeightInputChanged,
+                onConfirmPendingRegimeWeight = onConfirmPendingRegimeWeight,
+                onDismissPendingRegimeWeight = onDismissPendingRegimeWeight
             )
         } else if (activeMode == WorkoutMode.RUN) {
             RunContent(
@@ -234,7 +242,11 @@ private fun StandardWorkoutContent(
     onSkipSet: () -> Unit,
     onEndWorkout: () -> Unit,
     onDiscardWorkout: () -> Unit,
-    onAddExtraSet: () -> Unit
+    onAddExtraSet: () -> Unit,
+    onRequestMoreWeight: () -> Unit,
+    onPendingRegimeWeightInputChanged: (String) -> Unit,
+    onConfirmPendingRegimeWeight: () -> Unit,
+    onDismissPendingRegimeWeight: () -> Unit
 ) {
     var showSaveWorkoutDialog by remember { mutableStateOf(false) }
     var showSkipSetDialog by remember { mutableStateOf(false) }
@@ -574,10 +586,7 @@ private fun StandardWorkoutContent(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onAddSet, modifier = Modifier.weight(1f)) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Spacer(modifier = Modifier.size(4.dp))
@@ -590,18 +599,41 @@ private fun StandardWorkoutContent(
             )
         }
         if (uiState.isCopyModeActive) {
-            OutlinedButton(onClick = { showSkipSetDialog = true }, modifier = Modifier.weight(1f)) {
-                Text("Skip set")
+            OutlinedButton(onClick = onRequestMoreWeight, modifier = Modifier.weight(1f)) {
+                Text("More weight")
             }
         }
     }
 
     Spacer(modifier = Modifier.height(8.dp))
 
-    OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
+    if (uiState.isCopyModeActive) {
+        var actionsExpanded by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { actionsExpanded = !actionsExpanded }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (actionsExpanded) "Hide actions" else "Show actions")
+        }
+        if (actionsExpanded) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = { showSkipSetDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Skip set")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = onAddExtraSet, modifier = Modifier.fillMaxWidth()) {
+                Text("Add extra set for current move")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Flag, contentDescription = null)
+                Spacer(modifier = Modifier.size(4.dp))
+                Text("Finish")
+            }
+        }
+    } else {
+        OutlinedButton(onClick = { showSaveWorkoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Flag, contentDescription = null)
             Spacer(modifier = Modifier.size(4.dp))
             Text("Finish")
+        }
     }
 
     if (showSkipSetDialog) {
@@ -643,11 +675,25 @@ private fun StandardWorkoutContent(
         )
     }
 
-    if (uiState.isCopyModeActive) {
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = onAddExtraSet, modifier = Modifier.fillMaxWidth()) {
-            Text("Add extra set for current move")
-        }
+    uiState.pendingRegimeWeightPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = onDismissPendingRegimeWeight,
+            title = { Text("Update base weight") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Set a new base weight for ${prompt.moveName}.")
+                    OutlinedTextField(
+                        value = uiState.pendingRegimeWeightInput,
+                        onValueChange = onPendingRegimeWeightInputChanged,
+                        label = { Text("Weight (kg)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = onConfirmPendingRegimeWeight) { Text("Save") } },
+            dismissButton = { TextButton(onClick = onDismissPendingRegimeWeight) { Text("Cancel") } }
+        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))

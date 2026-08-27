@@ -23,10 +23,12 @@ class RegimeReferenceInstrumentedTest {
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         context.deleteDatabase(DB_NAME)
+        context.deleteDatabase("$DB_NAME-wal")
+        context.deleteDatabase("$DB_NAME-shm")
         dbHelper = TrainingDbHelper(context)
         moveRepository = MoveRepository(dbHelper)
         workoutRepository = WorkoutRepository(dbHelper)
-        regimeRepository = RegimeRepository(dbHelper)
+        regimeRepository = RegimeRepository(dbHelper, workoutRepository)
         backupService = fi.okko.training_calculator.sync.XmlBackupService(context, dbHelper)
     }
 
@@ -81,6 +83,72 @@ class RegimeReferenceInstrumentedTest {
         // Now on loop 2, slot 0: same template t1 matches, other template t2 does not.
         assertEquals(loop1Workout, regimeRepository.findPreviousLoopStrengthWorkoutId(t1))
         assertNull(regimeRepository.findPreviousLoopStrengthWorkoutId(t2))
+    }
+
+    @Test
+    fun starting_and_ending_regime_creates_and_removes_hidden_clone_templates() {
+        val moveId = createMove("Bench Press")
+        val sourceTemplateId = (workoutRepository.upsertTemplate(
+            null,
+            "Push",
+            listOf(WorkoutTemplateEntry(1, 1, moveId, "Bench Press", 5, 70.0))
+        ) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            id = null,
+            name = "Push Loop",
+            totalLoops = 1,
+            loopGapDays = 1,
+            slots = listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, sourceTemplateId, 0))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+
+        regimeRepository.startRegime(regimeId, 1_000)
+
+        val active = regimeRepository.getActiveRegime()
+        val clonedTemplateId = active!!.slots.single().templateId
+        assertTrue(clonedTemplateId != null && clonedTemplateId != sourceTemplateId)
+        assertEquals(1, workoutRepository.getTemplates().size)
+        val hiddenTemplates = workoutRepository.getTemplates(includeHidden = true).filter { it.isHidden }
+        assertEquals(1, hiddenTemplates.size)
+        assertEquals(active.id, hiddenTemplates.single().cloneOwnerActiveRegimeId)
+
+        regimeRepository.endRegime()
+
+        assertTrue(workoutRepository.getTemplates(includeHidden = true).none { it.id == clonedTemplateId })
+        assertEquals(sourceTemplateId, workoutRepository.getTemplates().single().id)
+    }
+
+    @Test
+    fun active_regime_is_migrated_in_place_after_upgrade_to_hidden_clones() {
+        val moveId = createMove("Row")
+        val sourceTemplateId = (workoutRepository.upsertTemplate(
+            null,
+            "Pull",
+            listOf(WorkoutTemplateEntry(1, 1, moveId, "Row", 8, 50.0))
+        ) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            id = null,
+            name = "Pull Block",
+            totalLoops = 3,
+            loopGapDays = 2,
+            slots = listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, sourceTemplateId, 1))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+        regimeRepository.startRegime(regimeId, 1_000)
+
+        val db = dbHelper.writableDatabase
+        db.execSQL(
+            "UPDATE active_regime_slots SET template_id = source_template_id, template_name = source_template_name, source_template_id = NULL, source_template_name = NULL"
+        )
+
+        regimeRepository.migrateActiveRegimeTemplateCopiesIfNeeded()
+
+        val migrated = requireNotNull(regimeRepository.getActiveRegime())
+        val slot = migrated.slots.single()
+        assertTrue(requireNotNull(slot.templateId) != sourceTemplateId)
+        assertEquals(sourceTemplateId, slot.sourceTemplateId)
+        assertEquals("Pull", slot.sourceTemplateName)
+        assertTrue(slot.isRegimeClone)
+        assertEquals(1, migrated.currentLoop)
+        assertEquals(0, migrated.currentSlotIndex)
     }
 
     @Test
