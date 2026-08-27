@@ -5,15 +5,9 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="database" path="training_tracker.db"/>
+        <exclude domain="sharedpref" path="sync_settings_secure.xml"/>
+        <exclude domain="sharedpref" path="sync_settings_fallback.xml"/>
+        <exclude domain="sharedpref" path="display_prefs.xml"/>
     </cloud-backup>
-    <!--
-    <device-transfer>
-        <include .../>
-        <exclude .../>
-    </device-transfer>
-    -->
 </data-extraction-rules>

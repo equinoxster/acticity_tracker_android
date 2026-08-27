@@ -69,6 +69,31 @@ class WorkoutRepositoryInstrumentedTest {
     }
 
     @Test
+    fun run_history_and_route_tags_ignore_null_fields_from_older_rows() {
+        val runRepository = RunRepository(dbHelper)
+        val values = ContentValues().apply {
+            put("started_at", 1_000L)
+            put("ended_at", 2_000L)
+            put("activity_type", "running")
+            putNull("route_tag")
+            put("distance_m", 1_000.0)
+            put("duration_s", 60L)
+            put("avg_pace_s_per_km", 300.0)
+            put("max_speed_mps", 1.0)
+            put("avg_heart_rate_bpm", 150)
+            put("max_heart_rate_bpm", 170)
+            putNull("splits_json")
+            put("updated_at", 3_000L)
+        }
+        dbHelper.writableDatabase.insertOrThrow("run_workouts", null, values)
+
+        val history = runRepository.getRunHistory(0L, Long.MAX_VALUE)
+        assertEquals(1, history.size)
+        assertEquals("", history.first().routeTag)
+        assertTrue(runRepository.distinctRouteTags().isEmpty())
+    }
+
+    @Test
     fun move_weight_note_is_persisted_and_visible_in_workout_entries_and_stats() {
         val saveResult = moveRepository.addMove(
             name = "Dumbbell Press",

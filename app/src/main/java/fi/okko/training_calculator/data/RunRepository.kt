@@ -154,7 +154,7 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                 id = cursor.getLong(0),
                 startedAtMillis = cursor.getLong(1),
                 activityType = cursor.getString(2),
-                routeTag = cursor.getString(3),
+                routeTag = cursor.getString(3) ?: "",
                 durationS = cursor.getLong(4),
                 pointCount = cursor.getInt(5)
             )
@@ -364,7 +364,8 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                val tag = cursor.getString(0).trim()
+                val tag = cursor.getString(0)?.trim().orEmpty()
+                if (tag.isEmpty()) continue
                 seen.putIfAbsent(tag.lowercase(), tag)
             }
         }
@@ -534,15 +535,15 @@ class RunRepository(private val dbHelper: TrainingDbHelper) {
                     id = cursor.getLong(0),
                     startedAtMillis = cursor.getLong(1),
                     endedAtMillis = if (cursor.isNull(2)) null else cursor.getLong(2),
-                    activityType = cursor.getString(3),
-                    routeTag = cursor.getString(4),
+                    activityType = cursor.getString(3) ?: "",
+                    routeTag = cursor.getString(4) ?: "",
                     distanceM = cursor.getDouble(5),
                     durationS = cursor.getLong(6),
                     avgPaceSPerKm = if (cursor.isNull(7)) null else cursor.getDouble(7),
                     maxSpeedMps = cursor.getDouble(8),
                     avgHeartRateBpm = if (cursor.isNull(9)) null else cursor.getInt(9),
                     maxHeartRateBpm = if (cursor.isNull(10)) null else cursor.getInt(10),
-                    splitsJson = cursor.getString(11),
+                    splitsJson = cursor.getString(11) ?: "",
                     updatedAtMillis = cursor.getLong(12)
                 )
             }

@@ -634,6 +634,100 @@ class WorkoutViewModel(
         uiState = uiState.copy(hiitSessionMessage = "Rounds are complete. Set the cooldown seconds below.")
     }
 
+    private fun buildCopiedTemplateName(originalName: String): String {
+        val trimmed = originalName.trim()
+        return if (trimmed.isEmpty()) {
+            "Template (copy)"
+        } else {
+            "$trimmed (copy)"
+        }
+    }
+
+    fun copySelectedTemplate() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(inlineError = "Finish the active workout before copying templates.")
+            return
+        }
+        val templateId = uiState.selectedTemplateId ?: run {
+            uiState = uiState.copy(inlineError = "Select a template first.")
+            return
+        }
+        val template = uiState.templates.firstOrNull { it.id == templateId }
+        if (template == null) {
+            uiState = uiState.copy(inlineError = "Template not found.")
+            return
+        }
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                workoutRepository.getTemplateEntries(templateId)
+            }
+            val draftEntries = if (entries.isEmpty()) {
+                listOf(newDraftEntry(uiState.activeMoves.firstOrNull()?.id))
+            } else {
+                entries.map {
+                    TemplateDraftEntry(
+                        rowId = nextDraftRowId(),
+                        moveId = it.moveId,
+                        repsInput = it.reps.toString(),
+                        weightInput = it.weight.toString(),
+                        durationInput = if (it.durationSeconds > 0) it.durationSeconds.toString() else ""
+                    )
+                }
+            }
+            uiState = uiState.copy(
+                isTemplateEditorOpen = true,
+                editingTemplateId = null,
+                templateNameInput = buildCopiedTemplateName(template.name),
+                templateDraftEntries = draftEntries,
+                pendingTemplateOverwrite = null,
+                inlineError = null
+            )
+        }
+    }
+
+    fun copySelectedHiitTemplate() {
+        if (uiState.isAnyWorkoutActive) {
+            uiState = uiState.copy(hiitSessionMessage = "Finish the active workout before copying HIIT templates.")
+            return
+        }
+        val templateId = uiState.selectedHiitTemplateId ?: run {
+            uiState = uiState.copy(hiitSessionMessage = "Select a HIIT template first.")
+            return
+        }
+        val template = uiState.hiitTemplates.firstOrNull { it.id == templateId }
+        if (template == null) {
+            uiState = uiState.copy(hiitSessionMessage = "HIIT template not found.")
+            return
+        }
+        viewModelScope.launch {
+            val rounds = withContext(Dispatchers.IO) {
+                workoutRepository.getHiitTemplateRounds(templateId)
+            }
+            val draftRounds = if (rounds.isEmpty()) {
+                listOf(newHiitDraftRound(uiState.activeMoves.firstOrNull()?.id))
+            } else {
+                rounds.map {
+                    HiitTemplateDraftRound(
+                        rowId = nextDraftRowId(),
+                        moveId = it.moveId,
+                        activitySecondsInput = it.activitySeconds.toString(),
+                        restSecondsInput = it.restSeconds.toString()
+                    )
+                }
+            }
+            uiState = uiState.copy(
+                isHiitTemplateEditorOpen = true,
+                editingHiitTemplateId = null,
+                hiitTemplateNameInput = buildCopiedTemplateName(template.name),
+                hiitWarmupSecondsInput = template.warmupSeconds.toString(),
+                hiitCooldownSecondsInput = template.cooldownSeconds.toString(),
+                hiitTemplateDraftRounds = draftRounds,
+                pendingHiitTemplateOverwrite = null,
+                hiitSessionMessage = null
+            )
+        }
+    }
+
     fun openTemplateEditorForCreate() {
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the active workout before opening template editor.")

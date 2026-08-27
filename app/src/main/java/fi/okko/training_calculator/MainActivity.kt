@@ -369,6 +369,7 @@ private fun TrainingTrackerApp() {
                     onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
                     onTemplateNameChanged = workoutViewModel::onTemplateNameChanged,
                     onSelectTemplate = workoutViewModel::onSelectTemplate,
+                    onCopySelectedTemplate = workoutViewModel::copySelectedTemplate,
                     onDeleteSelectedTemplate = workoutViewModel::deleteSelectedTemplate,
                     onOpenTemplateEditorCreate = workoutViewModel::openTemplateEditorForCreate,
                     onOpenTemplateEditorEdit = {
@@ -389,6 +390,7 @@ private fun TrainingTrackerApp() {
                     onDismissTemplateOverwrite = workoutViewModel::dismissTemplateOverwritePrompt,
                     onHiitTemplateNameChanged = workoutViewModel::onHiitTemplateNameChanged,
                     onSelectHiitTemplate = workoutViewModel::onSelectHiitTemplate,
+                    onCopySelectedHiitTemplate = workoutViewModel::copySelectedHiitTemplate,
                     onDeleteSelectedHiitTemplate = workoutViewModel::deleteSelectedHiitTemplate,
                     onOpenHiitTemplateEditorCreate = workoutViewModel::openHiitTemplateEditorForCreate,
                     onOpenHiitTemplateEditorEdit = {
@@ -419,6 +421,7 @@ private fun TrainingTrackerApp() {
                     uiState = movesViewModel.uiState,
                     onInputNameChange = movesViewModel::onInputNameChange,
                     onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
+                    onFilterTextChange = movesViewModel::onFilterTextChange,
                     onHeightChange = movesViewModel::onHeightChange,
                     onGroupChange = movesViewModel::onGroupChange,
                     onLateralityChange = movesViewModel::onLateralityChange,

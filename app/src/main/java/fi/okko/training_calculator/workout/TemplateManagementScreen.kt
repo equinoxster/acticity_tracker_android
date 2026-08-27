@@ -50,6 +50,7 @@ fun TemplateManagementScreen(
     onWorkoutModeChanged: (WorkoutMode) -> Unit = {},
     onTemplateNameChanged: (String) -> Unit = {},
     onSelectTemplate: (Long) -> Unit = {},
+    onCopySelectedTemplate: () -> Unit = {},
     onDeleteSelectedTemplate: () -> Unit = {},
     onOpenTemplateEditorCreate: () -> Unit = {},
     onOpenTemplateEditorEdit: () -> Unit = {},
@@ -68,6 +69,7 @@ fun TemplateManagementScreen(
     onDismissTemplateOverwrite: () -> Unit = {},
     onHiitTemplateNameChanged: (String) -> Unit = {},
     onSelectHiitTemplate: (Long) -> Unit = {},
+    onCopySelectedHiitTemplate: () -> Unit = {},
     onDeleteSelectedHiitTemplate: () -> Unit = {},
     onOpenHiitTemplateEditorCreate: () -> Unit = {},
     onOpenHiitTemplateEditorEdit: () -> Unit = {},
@@ -154,8 +156,10 @@ fun TemplateManagementScreen(
                 createLabel = "Create template",
                 canEdit = uiState.selectedTemplateId != null && !editingBlocked,
                 canCreate = !editingBlocked,
+                canCopy = uiState.selectedTemplateId != null && !editingBlocked,
                 onCreate = onOpenTemplateEditorCreate,
                 onEdit = onOpenTemplateEditorEdit,
+                onCopy = onCopySelectedTemplate,
                 onDelete = onDeleteSelectedTemplate
             )
         } else {
@@ -173,8 +177,10 @@ fun TemplateManagementScreen(
                 createLabel = "Create HIIT template",
                 canEdit = uiState.selectedHiitTemplateId != null && !editingBlocked,
                 canCreate = !editingBlocked,
+                canCopy = uiState.selectedHiitTemplateId != null && !editingBlocked,
                 onCreate = onOpenHiitTemplateEditorCreate,
                 onEdit = onOpenHiitTemplateEditorEdit,
+                onCopy = onCopySelectedHiitTemplate,
                 onDelete = onDeleteSelectedHiitTemplate
             )
         }
@@ -227,8 +233,10 @@ private fun TemplateActions(
     createLabel: String,
     canCreate: Boolean,
     canEdit: Boolean,
+    canCopy: Boolean,
     onCreate: () -> Unit,
     onEdit: () -> Unit,
+    onCopy: () -> Unit,
     onDelete: () -> Unit
 ) {
     Button(
@@ -241,6 +249,16 @@ private fun TemplateActions(
         Text(createLabel)
     }
     Spacer(modifier = Modifier.height(8.dp))
+    Button(
+        onClick = onCopy,
+        enabled = canCopy,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Filled.ContentCopy, contentDescription = null)
+        Spacer(modifier = Modifier.padding(start = 4.dp))
+        Text("Copy template")
+    }
+    Spacer(modifier = Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -249,7 +267,10 @@ private fun TemplateActions(
             Text("Edit")
         }
         OutlinedButton(onClick = onDelete, enabled = canEdit, modifier = Modifier.weight(1f)) {
-            Text("Delete", color = if (canEdit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Delete",
+                color = if (canEdit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

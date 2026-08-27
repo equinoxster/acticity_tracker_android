@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.stats
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ data class StatsUiState(
     val selectedHiitMoveId: Long? = null,
     val hiitSelectionMessage: String? = null,
     val isLoading: Boolean = false,
+    val errorMessage: String? = null,
     val runStats: RunStats? = null,
     val activityBreakdown: List<ActivityStats> = emptyList(),
     val weeklyRunDistance: List<Pair<Long, Double>> = emptyList(),
@@ -96,145 +98,186 @@ class StatsViewModel(
         val selectedRange = uiState.selectedDateRange
         val selectedMoveId = uiState.selectedMoveId
         viewModelScope.launch {
-            uiState = uiState.copy(isLoading = true)
-            val data = withContext(Dispatchers.IO) {
-                val workoutStats = repository.getWorkoutStats(selectedRange)
-                val moveStats = repository.getMoveStats(selectedRange)
-                val asymmetries = repository.getMoveAsymmetry(selectedRange)
-                val trendPointsByMove = repository.getMoveTrendPoints(selectedRange).groupBy { it.moveId }
-                val hiitStats = repository.getHiitWorkoutStats(selectedRange)
-                val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
-                StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
-            }
-            val runBundle = withContext(Dispatchers.IO) {
-                Triple(
-                    runRepository.getRunStats(selectedRange),
-                    runRepository.getWeeklyDistance(selectedRange),
-                    runRepository.distinctRouteTags()
-                )
-            }
-            val activityBreakdown = withContext(Dispatchers.IO) {
-                runRepository.getActivityBreakdown(selectedRange)
-            }
-            val now = System.currentTimeMillis()
-            val insights = withContext(Dispatchers.IO) {
-                val rowsAll = repository.getSetRows(DateRange.ALL_TIME)
-                val rowsRange = if (selectedRange == DateRange.ALL_TIME) {
-                    rowsAll
-                } else {
-                    repository.getSetRows(selectedRange)
+            uiState = uiState.copy(isLoading = true, errorMessage = null)
+            try {
+                val data = withContext(Dispatchers.IO) {
+                    val workoutStats = repository.getWorkoutStats(selectedRange)
+                    val moveStats = repository.getMoveStats(selectedRange)
+                    val asymmetries = repository.getMoveAsymmetry(selectedRange)
+                    val trendPointsByMove = repository.getMoveTrendPoints(selectedRange).groupBy { it.moveId }
+                    val hiitStats = repository.getHiitWorkoutStats(selectedRange)
+                    val hiitMoveStats = repository.getHiitMoveStats(selectedRange)
+                    StatsBundle(workoutStats, moveStats, asymmetries, trendPointsByMove, hiitStats, hiitMoveStats)
                 }
-                val startDurations = repository.getWorkoutStartDurations(DateRange.ALL_TIME)
-                val hiitAll = repository.getHiitWorkoutHistory()
-                runRepository.ensureRecordsBackfilled()
-                val runsAll = runRepository.getRunHistory(0, Long.MAX_VALUE)
-                val prEventsAll = StatsAggregator.recentPRs(rowsAll, limit = 1000)
-                val yearStart = java.util.Calendar.getInstance().apply {
-                    timeInMillis = now
-                    set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
-                    set(java.util.Calendar.DAY_OF_MONTH, 1)
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val lastByGroup = rowsAll.groupBy { it.movementGroup }
-                    .mapValues { (_, r) -> r.maxOf { it.workoutStartedAtMillis } }
-                val dayMs = 86_400_000L
-                val lastByMove = rowsAll.groupBy { it.moveName }
-                    .mapValues { (_, r) -> r.maxOf { it.workoutStartedAtMillis } }
-                StatsInsightsBundle(
-                    weeklyTonnage = StatsAggregator.weeklyTonnage(rowsRange),
-                    tonnageByGroup = StatsAggregator.tonnageByGroup(rowsRange),
-                    tonnageByHeight = StatsAggregator.tonnageByHeight(rowsRange),
-                    pushPullRatio = StatsAggregator.pushPullRatio(rowsRange),
-                    repRanges = StatsAggregator.repRanges(rowsRange),
-                    restStats = StatsAggregator.restStats(rowsRange),
-                    recentPrEvents = prEventsAll.take(10),
-                    rowsAll = rowsAll,
-                    habits = StatsInsights.habits(startDurations.map { it.first }, hiitAll, runsAll, now),
-                    neglectedGroups = lastByGroup.map { (g, t) -> g to (now - t) / dayMs }
-                        .sortedByDescending { it.second },
-                    staleMoves = lastByMove.map { (m, t) -> m to (now - t) / dayMs }
-                        .filter { it.second >= 30 }
-                        .sortedByDescending { it.second }
-                        .take(10),
-                    adherence = regimeRepository?.getAdherence(),
-                    yearNumbers = StatsInsights.yearNumbers(
-                        rowsAll, startDurations, hiitAll, runsAll,
-                        prCountThisYear = prEventsAll.count { it.atMillis >= yearStart },
-                        nowMillis = now
-                    ),
-                    activityWeeks = StatsInsights.weeklyActivityMinutes(startDurations, hiitAll, runsAll),
-                    hiitWeeklyMinutes = hiitAll
-                        .groupBy { fi.okko.training_calculator.ui.common.StatsMath.isoWeekKey(it.startedAtMillis) }
-                        .map { (w, list) -> w to list.sumOf { it.durationSeconds } / 60 }
-                        .sortedBy { it.first },
-                    longestHiitSeconds = hiitAll.maxOfOrNull { it.durationSeconds },
-                    runInsights = StatsInsights.runInsights(runsAll, activity = null, nowMillis = now),
-                    runRecords = runRepository.getRunRecords()
+                val runBundle = withContext(Dispatchers.IO) {
+                    Triple(
+                        runRepository.getRunStats(selectedRange),
+                        runRepository.getWeeklyDistance(selectedRange),
+                        runRepository.distinctRouteTags()
+                    )
+                }
+                val activityBreakdown = withContext(Dispatchers.IO) {
+                    runRepository.getActivityBreakdown(selectedRange)
+                }
+                val now = System.currentTimeMillis()
+                val insights = withContext(Dispatchers.IO) {
+                    val rowsAll = repository.getSetRows(DateRange.ALL_TIME)
+                    val rowsRange = if (selectedRange == DateRange.ALL_TIME) {
+                        rowsAll
+                    } else {
+                        repository.getSetRows(selectedRange)
+                    }
+                    val startDurations = repository.getWorkoutStartDurations(DateRange.ALL_TIME)
+                    val hiitAll = repository.getHiitWorkoutHistory()
+                    runRepository.ensureRecordsBackfilled()
+                    val runsAll = runRepository.getRunHistory(0, Long.MAX_VALUE)
+                    val prEventsAll = StatsAggregator.recentPRs(rowsAll, limit = 1000)
+                    val yearStart = java.util.Calendar.getInstance().apply {
+                        timeInMillis = now
+                        set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
+                        set(java.util.Calendar.DAY_OF_MONTH, 1)
+                        set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        set(java.util.Calendar.MINUTE, 0)
+                        set(java.util.Calendar.SECOND, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                    val lastByGroup = rowsAll.groupBy { it.movementGroup }
+                        .mapValues { (_, r) -> r.maxOf { it.workoutStartedAtMillis } }
+                    val dayMs = 86_400_000L
+                    val lastByMove = rowsAll.groupBy { it.moveName }
+                        .mapValues { (_, r) -> r.maxOf { it.workoutStartedAtMillis } }
+                    StatsInsightsBundle(
+                        weeklyTonnage = StatsAggregator.weeklyTonnage(rowsRange),
+                        tonnageByGroup = StatsAggregator.tonnageByGroup(rowsRange),
+                        tonnageByHeight = StatsAggregator.tonnageByHeight(rowsRange),
+                        pushPullRatio = StatsAggregator.pushPullRatio(rowsRange),
+                        repRanges = StatsAggregator.repRanges(rowsRange),
+                        restStats = StatsAggregator.restStats(rowsRange),
+                        recentPrEvents = prEventsAll.take(10),
+                        rowsAll = rowsAll,
+                        habits = StatsInsights.habits(startDurations.map { it.first }, hiitAll, runsAll, now),
+                        neglectedGroups = lastByGroup.map { (g, t) -> g to (now - t) / dayMs }
+                            .sortedByDescending { it.second },
+                        staleMoves = lastByMove.map { (m, t) -> m to (now - t) / dayMs }
+                            .filter { it.second >= 30 }
+                            .sortedByDescending { it.second }
+                            .take(10),
+                        adherence = regimeRepository?.getAdherence(),
+                        yearNumbers = StatsInsights.yearNumbers(
+                            rowsAll, startDurations, hiitAll, runsAll,
+                            prCountThisYear = prEventsAll.count { it.atMillis >= yearStart },
+                            nowMillis = now
+                        ),
+                        activityWeeks = StatsInsights.weeklyActivityMinutes(startDurations, hiitAll, runsAll),
+                        hiitWeeklyMinutes = hiitAll
+                            .groupBy { fi.okko.training_calculator.ui.common.StatsMath.isoWeekKey(it.startedAtMillis) }
+                            .map { (w, list) -> w to list.sumOf { it.durationSeconds } / 60 }
+                            .sortedBy { it.first },
+                        longestHiitSeconds = hiitAll.maxOfOrNull { it.durationSeconds },
+                        runInsights = StatsInsights.runInsights(runsAll, activity = null, nowMillis = now),
+                        runRecords = runRepository.getRunRecords()
+                    )
+                }
+                val routeTag = uiState.selectedRouteTag
+                    ?.takeIf { sel -> runBundle.third.any { it.equals(sel, ignoreCase = true) } }
+                    ?: runBundle.third.firstOrNull()
+                val attempts = if (routeTag != null) {
+                    withContext(Dispatchers.IO) { runRepository.getRunsByTag(routeTag) }
+                } else {
+                    emptyList()
+                }
+
+                val resolvedMove = resolveSelectedMove(
+                    availableMoves = data.moveStats,
+                    selectedMoveId = selectedMoveId
+                )
+                val resolvedHiitMove = resolveSelectedHiitMove(
+                    availableMoves = data.hiitMoveStats,
+                    selectedMoveId = uiState.selectedHiitMoveId
+                )
+                uiState = uiState.copy(
+                    workoutStats = data.workoutStats,
+                    moveStats = data.moveStats,
+                    asymmetries = data.asymmetries,
+                    trendPointsByMove = data.trendPointsByMove,
+                    hiitStats = data.hiitStats,
+                    hiitMoveStats = data.hiitMoveStats,
+                    selectedMoveId = resolvedMove.id,
+                    moveSelectionMessage = resolvedMove.message,
+                    selectedHiitMoveId = resolvedHiitMove.id,
+                    hiitSelectionMessage = resolvedHiitMove.message,
+                    runStats = runBundle.first,
+                    activityBreakdown = activityBreakdown,
+                    weeklyRunDistance = runBundle.second,
+                    routeTags = runBundle.third,
+                    selectedRouteTag = routeTag,
+                    routeAttempts = attempts,
+                    weeklyTonnage = insights.weeklyTonnage,
+                    tonnageByGroup = insights.tonnageByGroup,
+                    tonnageByHeight = insights.tonnageByHeight,
+                    pushPullRatio = insights.pushPullRatio,
+                    repRanges = insights.repRanges,
+                    restStats = insights.restStats,
+                    recentPrEvents = insights.recentPrEvents,
+                    selMoveE1rmTrend = resolvedMove.id?.let {
+                        StatsAggregator.e1rmTrend(insights.rowsAll, it)
+                    } ?: emptyList(),
+                    selMovePRs = resolvedMove.id?.let { StatsAggregator.movePRs(insights.rowsAll, it) },
+                    selMoveAsymmetryTrend = resolvedMove.id?.let {
+                        StatsAggregator.asymmetryTrend(insights.rowsAll, it)
+                    } ?: emptyList(),
+                    habits = insights.habits,
+                    neglectedGroups = insights.neglectedGroups,
+                    staleMoves = insights.staleMoves,
+                    adherence = insights.adherence,
+                    yearNumbers = insights.yearNumbers,
+                    activityWeeks = insights.activityWeeks,
+                    hiitWeeklyMinutes = insights.hiitWeeklyMinutes,
+                    longestHiitSeconds = insights.longestHiitSeconds,
+                    runInsights = insights.runInsights,
+                    runRecords = insights.runRecords,
+                    errorMessage = null,
+                    isLoading = false
+                )
+            } catch (t: Throwable) {
+                Log.e("StatsViewModel", "Stats refresh failed", t)
+                uiState = uiState.copy(
+                    workoutStats = null,
+                    moveStats = emptyList(),
+                    asymmetries = emptyList(),
+                    trendPointsByMove = emptyMap(),
+                    hiitStats = null,
+                    hiitMoveStats = emptyList(),
+                    runStats = null,
+                    activityBreakdown = emptyList(),
+                    weeklyRunDistance = emptyList(),
+                    routeTags = emptyList(),
+                    selectedRouteTag = null,
+                    routeAttempts = emptyList(),
+                    weeklyTonnage = emptyList(),
+                    tonnageByGroup = emptyMap(),
+                    tonnageByHeight = emptyMap(),
+                    pushPullRatio = null,
+                    repRanges = null,
+                    restStats = null,
+                    recentPrEvents = emptyList(),
+                    selMoveE1rmTrend = emptyList(),
+                    selMovePRs = null,
+                    selMoveAsymmetryTrend = emptyList(),
+                    habits = null,
+                    neglectedGroups = emptyList(),
+                    staleMoves = emptyList(),
+                    adherence = null,
+                    yearNumbers = null,
+                    activityWeeks = emptyList(),
+                    hiitWeeklyMinutes = emptyList(),
+                    longestHiitSeconds = null,
+                    runInsights = null,
+                    runRecords = emptyList(),
+                    errorMessage = "Stats unavailable: ${t.message ?: "Database error"}",
+                    isLoading = false
                 )
             }
-            val routeTag = uiState.selectedRouteTag
-                ?.takeIf { sel -> runBundle.third.any { it.equals(sel, ignoreCase = true) } }
-                ?: runBundle.third.firstOrNull()
-            val attempts = if (routeTag != null) {
-                withContext(Dispatchers.IO) { runRepository.getRunsByTag(routeTag) }
-            } else {
-                emptyList()
-            }
-
-            val resolvedMove = resolveSelectedMove(
-                availableMoves = data.moveStats,
-                selectedMoveId = selectedMoveId
-            )
-            val resolvedHiitMove = resolveSelectedHiitMove(
-                availableMoves = data.hiitMoveStats,
-                selectedMoveId = uiState.selectedHiitMoveId
-            )
-            uiState = uiState.copy(
-                workoutStats = data.workoutStats,
-                moveStats = data.moveStats,
-                asymmetries = data.asymmetries,
-                trendPointsByMove = data.trendPointsByMove,
-                hiitStats = data.hiitStats,
-                hiitMoveStats = data.hiitMoveStats,
-                selectedMoveId = resolvedMove.id,
-                moveSelectionMessage = resolvedMove.message,
-                selectedHiitMoveId = resolvedHiitMove.id,
-                hiitSelectionMessage = resolvedHiitMove.message,
-                runStats = runBundle.first,
-                activityBreakdown = activityBreakdown,
-                weeklyRunDistance = runBundle.second,
-                routeTags = runBundle.third,
-                selectedRouteTag = routeTag,
-                routeAttempts = attempts,
-                weeklyTonnage = insights.weeklyTonnage,
-                tonnageByGroup = insights.tonnageByGroup,
-                tonnageByHeight = insights.tonnageByHeight,
-                pushPullRatio = insights.pushPullRatio,
-                repRanges = insights.repRanges,
-                restStats = insights.restStats,
-                recentPrEvents = insights.recentPrEvents,
-                selMoveE1rmTrend = resolvedMove.id?.let {
-                    StatsAggregator.e1rmTrend(insights.rowsAll, it)
-                } ?: emptyList(),
-                selMovePRs = resolvedMove.id?.let { StatsAggregator.movePRs(insights.rowsAll, it) },
-                selMoveAsymmetryTrend = resolvedMove.id?.let {
-                    StatsAggregator.asymmetryTrend(insights.rowsAll, it)
-                } ?: emptyList(),
-                habits = insights.habits,
-                neglectedGroups = insights.neglectedGroups,
-                staleMoves = insights.staleMoves,
-                adherence = insights.adherence,
-                yearNumbers = insights.yearNumbers,
-                activityWeeks = insights.activityWeeks,
-                hiitWeeklyMinutes = insights.hiitWeeklyMinutes,
-                longestHiitSeconds = insights.longestHiitSeconds,
-                runInsights = insights.runInsights,
-                runRecords = insights.runRecords,
-                isLoading = false
-            )
         }
     }
 

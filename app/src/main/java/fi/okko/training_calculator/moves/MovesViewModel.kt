@@ -22,6 +22,7 @@ data class MovesUiState(
     val inputWeightNote: String = "",
     val editingMoveId: Long? = null,
     val inlineError: String? = null,
+    val filterText: String = "",
     val showDisabled: Boolean = false,
     val usedMoveDialog: MoveItem? = null,
     val moves: List<MoveItem> = emptyList(),
@@ -38,7 +39,16 @@ data class MovesUiState(
     val isTrackingModeLocked: Boolean
         get() = moves.firstOrNull { it.id == editingMoveId }?.isUsed == true
     val visibleMoves: List<MoveItem>
-        get() = if (showDisabled) moves else moves.filter { it.isEnabled }
+        get() {
+            val query = filterText.trim()
+            val filteredByEnabled = if (showDisabled) moves else moves.filter { it.isEnabled }
+            if (query.isEmpty()) return filteredByEnabled
+            val lowerQuery = query.lowercase()
+            return filteredByEnabled.filter { move ->
+                val haystack = "${move.name} ${move.weightNote}".lowercase()
+                haystack.contains(lowerQuery)
+            }
+        }
 }
 
 class MovesViewModel(
@@ -71,6 +81,10 @@ class MovesViewModel(
 
     fun onInputWeightNoteChange(value: String) {
         uiState = uiState.copy(inputWeightNote = value, inlineError = null)
+    }
+
+    fun onFilterTextChange(value: String) {
+        uiState = uiState.copy(filterText = value)
     }
 
     fun onHeightChange(height: MovementHeight) {

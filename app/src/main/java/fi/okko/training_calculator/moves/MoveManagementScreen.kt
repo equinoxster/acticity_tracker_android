@@ -37,6 +37,7 @@ fun MoveManagementScreen(
     uiState: MovesUiState,
     onInputNameChange: (String) -> Unit,
     onInputWeightNoteChange: (String) -> Unit,
+    onFilterTextChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
     onLateralityChange: (Laterality) -> Unit,
@@ -60,6 +61,17 @@ fun MoveManagementScreen(
             .verticalScroll(rememberScrollState())
     ) {
         Text("Manage moves", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = uiState.filterText,
+            onValueChange = onFilterTextChange,
+            label = { Text("Filter moves") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search by name") }
+        )
+
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
