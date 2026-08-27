@@ -27,6 +27,14 @@ import fi.okko.training_calculator.sync.XmlBackupService
  * HiitSessionService, so they live here instead of inside the Activity's composition.
  */
 class TrainingApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val db = dbHelper.writableDatabase
+        check(db.version == TrainingDbHelper.SCHEMA_VERSION) {
+            "Database version mismatch: expected ${TrainingDbHelper.SCHEMA_VERSION}, got ${db.version}"
+        }
+    }
+
     val dbHelper: TrainingDbHelper by lazy { TrainingDbHelper(this) }
     val moveRepository: MoveRepository by lazy { MoveRepository(dbHelper) }
     val workoutRepository: WorkoutRepository by lazy { WorkoutRepository(dbHelper) }

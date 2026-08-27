@@ -547,7 +547,7 @@ class SettingsViewModel(
             }
             RestSyncAllResult.NotConfigured ->
                 if (!silent) {
-                    uiState = uiState.copy(statusMessage = "REST API URL and key must be configured before syncing.")
+                    uiState = uiState.copy(statusMessage = "REST API server URL and login must be configured before syncing.")
                 }
             RestSyncAllResult.SkippedActiveSession ->
                 uiState = uiState.copy(statusMessage = "Sync skipped: a workout is in progress.")
@@ -711,5 +711,4 @@ class SettingsViewModel(
         }
     }
 }
-
 

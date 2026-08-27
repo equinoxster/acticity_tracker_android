@@ -285,7 +285,8 @@ fun SettingsScreen(
                 Text("Account", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Workouts sync to your account on the server; the same login works " +
-                        "in the web app. Logging out removes local data from this device.",
+                        "in the web app. You can change the server URL without logging out " +
+                        "if the server IP changes. Logging out removes local data from this device.",
                     style = MaterialTheme.typography.bodySmall
                 )
 
@@ -294,7 +295,6 @@ fun SettingsScreen(
                     onValueChange = onRestApiUrlChanged,
                     label = { Text("Server URL (e.g. https://192.168.3.5:8443)") },
                     singleLine = true,
-                    enabled = uiState.loggedInUsername == null,
                     modifier = Modifier.fillMaxWidth()
                 )
 
