@@ -236,11 +236,18 @@ private fun MeasurementsTabContent(
                             }
                             entryModelOf(series(weightIdx), series(waistIdx))
                         }
+                        val allIndexValues = weightIdx.map { it.second } + waistIdx.map { it.second }
+                        val minIndexValue = allIndexValues.min().toFloat()
+                        val maxIndexValue = allIndexValues.max().toFloat()
                         Chart(
                             chart = lineChart(
                                 lines = listOf(
                                     lineSpec(lineColor = BODY_WEIGHT_SERIES_COLOR),
                                     lineSpec(lineColor = GIRTH_WAIST_COLOR)
+                                ),
+                                axisValuesOverrider = AxisValuesOverrider.fixed(
+                                    minY = minIndexValue,
+                                    maxY = maxIndexValue
                                 )
                             ),
                             model = model,
