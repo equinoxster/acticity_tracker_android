@@ -1,5 +1,6 @@
 package fi.okko.training_calculator.run
 
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -12,6 +13,21 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 
+/**
+ * Stops the enclosing Compose scrollable (e.g. LazyColumn) from stealing the drag while the
+ * user is panning/zooming the map. Without this, touches over the map scroll the screen instead.
+ */
+private fun MapView.disallowParentInterceptWhileTouched() {
+    setOnTouchListener { v, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        false
+    }
+}
+
 /** OSM route map: polyline + start/end markers, zoomed to the route's bounding box. */
 @Composable
 fun RunMapView(points: List<TrackPoint>, modifier: Modifier = Modifier) {
@@ -23,6 +39,7 @@ fun RunMapView(points: List<TrackPoint>, modifier: Modifier = Modifier) {
             MapView(it).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
+                disallowParentInterceptWhileTouched()
             }
         },
         update = { map ->
@@ -61,6 +78,7 @@ fun RunRoutesMapView(routes: List<List<TrackPoint>>, modifier: Modifier = Modifi
             MapView(it).apply {
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
+                disallowParentInterceptWhileTouched()
             }
         },
         update = { map ->
