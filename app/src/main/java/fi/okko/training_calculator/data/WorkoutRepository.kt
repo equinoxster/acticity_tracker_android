@@ -631,6 +631,7 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                    COALESCE((
                        SELECT COUNT(DISTINCT ws.workout_id)
                        FROM workout_sets ws
+                        INNER JOIN workout_entries we ON we.workout_set_id = ws.id
                         INNER JOIN filtered_workouts fw ON fw.id = ws.workout_id
                         WHERE ws.move_id = m.id AND COALESCE(we.is_skipped, 0) = 0
                    ), 0) AS workout_use_count,

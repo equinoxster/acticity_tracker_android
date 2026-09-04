@@ -55,7 +55,8 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(25.0, curls?.heaviestWeight ?: 0.0, 0.0001)
         assertEquals(200.0, curls?.maxLoadPerSet ?: 0.0, 0.0001)
         assertEquals(0, curls?.bodyweightEntryCount)
-        assertEquals(500.0, curls?.totalVolume ?: 0.0, 0.0001)
+        // 10*20.0 + 8*22.5 + 6*25.0
+        assertEquals(530.0, curls?.totalVolume ?: 0.0, 0.0001)
 
         val pushups = statsByName["Push-up"]
         assertNotNull(pushups)
@@ -66,6 +67,31 @@ class WorkoutRepositoryInstrumentedTest {
         assertNull(pushups?.maxLoadPerSet)
         assertEquals(2, pushups?.bodyweightEntryCount)
         assertEquals(0.0, pushups?.totalVolume ?: 0.0, 0.0001)
+    }
+
+    @Test
+    fun move_stats_exclude_skipped_sets_from_use_counts() {
+        val curlId = createMove("Bicep Curl")
+        val pressId = createMove("Bench Press")
+
+        val workout1 = workoutRepository.startWorkout(startedAtMillis = 1_000)
+        workoutRepository.addWorkoutEntry(workout1, curlId, reps = 10, weight = 20.0)
+        workoutRepository.addWorkoutEntry(workout1, pressId, reps = 5, weight = 60.0)
+        workoutRepository.endWorkout(workout1)
+
+        // Second workout: the press was logged but skipped, so it must not count as used.
+        val workout2 = workoutRepository.startWorkout(startedAtMillis = 2_000)
+        workoutRepository.addWorkoutEntry(workout2, curlId, reps = 8, weight = 22.5)
+        workoutRepository.addWorkoutEntry(workout2, pressId, reps = 0, weight = 0.0, isSkipped = true)
+        workoutRepository.endWorkout(workout2)
+
+        val statsByName = workoutRepository.getMoveStats().associateBy { it.moveName }
+
+        assertEquals(2, statsByName["Bicep Curl"]?.usedInWorkoutsCount)
+        assertEquals(2, statsByName["Bicep Curl"]?.totalSets)
+        // Only workout1 counts for the press; the skipped entry is ignored.
+        assertEquals(1, statsByName["Bench Press"]?.usedInWorkoutsCount)
+        assertEquals(1, statsByName["Bench Press"]?.totalSets)
     }
 
     @Test
