@@ -52,6 +52,7 @@ import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
 import com.patrykandpatrick.vico.compose.chart.Chart
 import com.patrykandpatrick.vico.compose.chart.line.lineChart
 import com.patrykandpatrick.vico.compose.chart.line.lineSpec
+import com.patrykandpatrick.vico.compose.chart.scroll.rememberChartScrollSpec
 import com.patrykandpatrick.vico.compose.component.shape.shader.fromBrush
 import com.patrykandpatrick.vico.core.axis.AxisPosition
 import com.patrykandpatrick.vico.core.axis.formatter.AxisValueFormatter
@@ -60,6 +61,7 @@ import com.patrykandpatrick.vico.core.chart.values.AxisValuesOverrider
 import com.patrykandpatrick.vico.core.component.shape.shader.DynamicShaders
 import com.patrykandpatrick.vico.core.entry.FloatEntry
 import com.patrykandpatrick.vico.core.entry.entryModelOf
+import com.patrykandpatrick.vico.core.scroll.InitialScroll
 import fi.okko.training_calculator.data.BloodPressureEntry
 import fi.okko.training_calculator.data.BloodPressureRepository
 import fi.okko.training_calculator.data.BodyGirthEntry
@@ -242,6 +244,7 @@ private fun MeasurementsTabContent(
                                 )
                             ),
                             model = model,
+                            chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
                             startAxis = rememberStartAxis(),
                             bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(dates)),
                             modifier = Modifier
@@ -397,6 +400,7 @@ private fun BmiCard(uiState: BodyUiState) {
                             minY = 10.0f
                         )),
                     model = model,
+                    chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
                     startAxis = rememberStartAxis(),
                     bottomAxis = rememberBottomAxis(
                         valueFormatter = dateAxisFormatter(uiState.bmiTrend.map { it.first })
@@ -612,6 +616,7 @@ private fun BloodPressureCard(
                 Chart(
                     chart = lineChart(lines = listOf(lineSpec(lineColor = ROLLING_SERIES_COLOR))),
                     model = model,
+                    chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
                     startAxis = rememberStartAxis(),
                     bottomAxis = rememberBottomAxis(
                         valueFormatter = dateAxisFormatter(pulses.map { it.dateKey })
@@ -699,6 +704,7 @@ private fun BloodPressureChart(entries: List<BloodPressureEntry>) {
             )
         ),
         model = model,
+        chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
         startAxis = rememberStartAxis(),
         bottomAxis = rememberBottomAxis(),
         modifier = Modifier
@@ -889,6 +895,7 @@ private fun BodyWeightChart(
             )
         ),
         model = model,
+        chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
         startAxis = rememberStartAxis(),
         bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(entries.map { it.dateKey })),
         modifier = Modifier
@@ -915,6 +922,7 @@ private fun BodyGirthChart(entries: List<BodyGirthEntry>, useCm: Boolean) {
             lines = listOf(gradientLineSpec(GIRTH_WAIST_COLOR), gradientLineSpec(GIRTH_CHEST_COLOR))
         ),
         model = model,
+        chartScrollSpec = rememberChartScrollSpec(initialScroll = InitialScroll.End),
         startAxis = rememberStartAxis(),
         bottomAxis = rememberBottomAxis(valueFormatter = dateAxisFormatter(dates)),
         modifier = Modifier
