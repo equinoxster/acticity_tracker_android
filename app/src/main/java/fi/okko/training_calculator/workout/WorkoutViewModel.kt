@@ -14,6 +14,7 @@ import fi.okko.training_calculator.data.Laterality
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.PendingMoveSubstitution
 import fi.okko.training_calculator.data.RegimeTemplateWeightUpdatePrompt
 import fi.okko.training_calculator.data.HiitTemplate
 import fi.okko.training_calculator.data.HiitTemplateRound
@@ -49,6 +50,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Shown after a regime workout is saved: the moves swapped out during it, offered for keeping
+ * in the regime's template so the substitute comes up automatically next cycle.
+ */
+data class RegimeSubstitutionPrompt(
+    val templateId: Long,
+    val substitutions: List<PendingMoveSubstitution>
+)
 
 data class WorkoutUiState(
     val selectedWorkoutMode: WorkoutMode = WorkoutMode.STANDARD,
@@ -116,7 +126,11 @@ data class WorkoutUiState(
     val lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null,
     val heartRateState: HeartRateMonitorState = HeartRateMonitorState(),
     val pendingRegimeWeightPrompt: RegimeTemplateWeightUpdatePrompt? = null,
-    val pendingRegimeWeightInput: String = ""
+    val pendingRegimeWeightInput: String = "",
+    val isSubstituteMovePickerOpen: Boolean = false,
+    // Substitutions made during the active copy-mode workout, asked about when it is saved.
+    val moveSubstitutions: List<PendingMoveSubstitution> = emptyList(),
+    val regimeSubstitutionPrompt: RegimeSubstitutionPrompt? = null
 ) {
     val activeMoves: List<MoveItem>
         get() = moves.filter { it.isEnabled }
@@ -1271,10 +1285,27 @@ class WorkoutViewModel(
         copiedFromWorkoutId = null,
         copiedFromTemplateId = null,
         remainingTemplateEntries = emptyList(),
+        isSubstituteMovePickerOpen = false,
+        moveSubstitutions = emptyList(),
         moveOverloadHint = null,
         lastLoopReference = null,
         nowMillis = System.currentTimeMillis()
     )
+
+    /**
+     * Fills the blank planned weight of the move being logged from the set just logged for it,
+     * so a substituted move does not fall back to 0.0 on each of its remaining sets. Only the
+     * planned sets still ahead for that same move are touched.
+     */
+    private fun List<WorkoutTemplateEntry>.carryLoggedWeightToPlannedSets(
+        moveId: Long,
+        weight: Double
+    ): List<WorkoutTemplateEntry> {
+        if (weight <= 0.0) return this
+        val leading = takeWhile { it.moveId == moveId }
+        if (leading.none { it.weight == 0.0 }) return this
+        return leading.map { if (it.weight == 0.0) it.copy(weight = weight) else it } + drop(leading.size)
+    }
 
     /** Reps/weight strings for [entry], seeded from [reference] when a like-for-like set exists. */
     private fun seededPrefill(
@@ -1387,7 +1418,8 @@ class WorkoutViewModel(
             remainingTemplateEntries = entries,
             lastLoopReference = lastLoopReference,
             pendingRegimeWeightPrompt = null,
-            pendingRegimeWeightInput = ""
+            pendingRegimeWeightInput = "",
+            regimeSubstitutionPrompt = null
         )
         maybeOpenPendingRegimeWeightPrompt()
         startTimer()
@@ -1520,7 +1552,9 @@ class WorkoutViewModel(
                 repsInput = "",
                 durationInput = "",
                 inlineError = null,
-                selectedSide = nextSide
+                selectedSide = nextSide,
+                remainingTemplateEntries = uiState.remainingTemplateEntries
+                    .carryLoggedWeightToPlannedSets(moveId, weight)
             )
             if (uiState.isCopyModeActive) {
                 // A unilateral planned set is consumed only after its RIGHT side is logged.
@@ -1683,6 +1717,10 @@ class WorkoutViewModel(
         }
         val workoutId = uiState.activeWorkoutId ?: return
         val heartRateStats = computeHeartRateStatsFromSamples(standardWorkoutHeartRateSamples)
+        // Captured before the session state is cleared below, so the regime question can be
+        // asked once the workout is safely saved.
+        val substitutedTemplateId = uiState.copiedFromTemplateId
+        val substitutions = uiState.moveSubstitutions
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 workoutRepository.endWorkout(
@@ -1698,9 +1736,11 @@ class WorkoutViewModel(
             }
             stopTimer()
             standardWorkoutHeartRateSamples.clear()
+            val regimePrompt = buildRegimeSubstitutionPrompt(substitutedTemplateId, substitutions)
             uiState = uiState.clearedStandardSession().copy(
                 completedWorkoutVersion = uiState.completedWorkoutVersion + 1,
-                lastCompletedWorkoutId = workoutId
+                lastCompletedWorkoutId = workoutId,
+                regimeSubstitutionPrompt = regimePrompt
             )
             refreshMoves()
             refreshTemplates()
@@ -1810,6 +1850,114 @@ class WorkoutViewModel(
         }
     }
 
+    fun openSubstituteMovePicker() {
+        if (!uiState.isCopyModeActive) return
+        uiState = uiState.copy(isSubstituteMovePickerOpen = true)
+    }
+
+    fun dismissSubstituteMovePicker() {
+        uiState = uiState.copy(isSubstituteMovePickerOpen = false)
+    }
+
+    /**
+     * Swaps the current move's remaining planned sets for [newMoveId], keeping the planned set
+     * count and reps but clearing the weight — a different move rarely takes the same load.
+     * Sets already logged stay under the original move.
+     */
+    fun substituteCurrentMove(newMoveId: Long) {
+        val planned = uiState.remainingTemplateEntries.firstOrNull()
+        if (!uiState.isCopyModeActive || planned == null) {
+            uiState = uiState.copy(isSubstituteMovePickerOpen = false)
+            return
+        }
+        val currentMoveId = planned.moveId
+        if (newMoveId == currentMoveId) {
+            uiState = uiState.copy(isSubstituteMovePickerOpen = false)
+            return
+        }
+        val newMove = uiState.moves.firstOrNull { it.id == newMoveId }
+        if (newMove == null) {
+            uiState = uiState.copy(isSubstituteMovePickerOpen = false, inlineError = "Unknown move selected.")
+            return
+        }
+
+        val toReplace = uiState.remainingTemplateEntries.takeWhile { it.moveId == currentMoveId }
+        val rest = uiState.remainingTemplateEntries.drop(toReplace.size)
+        val replaced = toReplace.map { it.copy(moveId = newMoveId, moveName = newMove.name, weight = 0.0) }
+        val remaining = replaced + rest
+        val next = remaining.first()
+
+        viewModelScope.launch {
+            uiState = uiState.copy(
+                remainingTemplateEntries = remaining,
+                moveSubstitutions = uiState.moveSubstitutions.recordSubstitution(
+                    fromMoveId = currentMoveId,
+                    fromMoveName = planned.moveName,
+                    toMoveId = newMoveId,
+                    toMoveName = newMove.name
+                ),
+                isSubstituteMovePickerOpen = false,
+                selectedMoveId = next.moveId,
+                repsInput = next.reps.toString(),
+                weightInput = "",
+                durationInput = if (next.durationSeconds > 0) next.durationSeconds.toString() else "",
+                selectedSide = MoveSide.LEFT,
+                pendingRegimeWeightPrompt = null,
+                pendingRegimeWeightInput = "",
+                inlineError = "Substituted ${planned.moveName} with ${newMove.name}."
+            )
+            maybeOpenPendingRegimeWeightPrompt()
+        }
+    }
+
+    /**
+     * Adds a swap to the list, collapsing chains so that substituting A→B and then B→C is
+     * remembered as the single swap A→C, and dropping a swap that lands back on the original.
+     */
+    private fun List<PendingMoveSubstitution>.recordSubstitution(
+        fromMoveId: Long,
+        fromMoveName: String,
+        toMoveId: Long,
+        toMoveName: String
+    ): List<PendingMoveSubstitution> {
+        val existing = firstOrNull { it.toMoveId == fromMoveId }
+        if (existing == null) {
+            return this + PendingMoveSubstitution(fromMoveId, fromMoveName, toMoveId, toMoveName)
+        }
+        val chained = existing.copy(toMoveId = toMoveId, toMoveName = toMoveName)
+        return if (chained.fromMoveId == chained.toMoveId) {
+            this - existing
+        } else {
+            map { if (it === existing) chained else it }
+        }
+    }
+
+    fun dismissRegimeSubstitutionPrompt() {
+        uiState = uiState.copy(regimeSubstitutionPrompt = null)
+    }
+
+    /** Writes the accepted swaps into the regime clone template so they recur next cycle. */
+    fun confirmRegimeSubstitutions(accepted: List<PendingMoveSubstitution>) {
+        val prompt = uiState.regimeSubstitutionPrompt
+        if (prompt == null || accepted.isEmpty()) {
+            uiState = uiState.copy(regimeSubstitutionPrompt = null)
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                accepted.forEach {
+                    workoutRepository.applyRegimeTemplateMoveSubstitution(
+                        templateId = prompt.templateId,
+                        fromMoveId = it.fromMoveId,
+                        toMoveId = it.toMoveId
+                    )
+                }
+            }
+            uiState = uiState.copy(regimeSubstitutionPrompt = null)
+            refreshTemplates()
+        }
+    }
+
     fun requestMoreWeightForCurrentMove() {
         val templateId = uiState.copiedFromTemplateId ?: return
         val moveId = uiState.remainingTemplateEntries.firstOrNull()?.moveId ?: return
@@ -1867,6 +2015,18 @@ class WorkoutViewModel(
                 inlineError = null
             )
         }
+    }
+
+    /** The saved workout's swaps, if it ran off a regime clone template and anything was swapped. */
+    private suspend fun buildRegimeSubstitutionPrompt(
+        templateId: Long?,
+        substitutions: List<PendingMoveSubstitution>
+    ): RegimeSubstitutionPrompt? {
+        if (templateId == null || substitutions.isEmpty()) return null
+        val isRegimeClone = withContext(Dispatchers.IO) {
+            workoutRepository.getTemplate(templateId)?.isRegimeClone == true
+        }
+        return if (isRegimeClone) RegimeSubstitutionPrompt(templateId, substitutions) else null
     }
 
     private suspend fun maybeOpenPendingRegimeWeightPrompt() {
