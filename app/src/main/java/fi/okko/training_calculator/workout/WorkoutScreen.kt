@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fi.okko.training_calculator.data.HiitPhaseType
+import fi.okko.training_calculator.data.PendingMoveSubstitution
 import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
@@ -93,6 +97,11 @@ fun WorkoutScreen(
     onAddSet: () -> Unit = {},
     onSkipSet: () -> Unit = {},
     onSkipMove: () -> Unit = {},
+    onOpenSubstituteMovePicker: () -> Unit = {},
+    onDismissSubstituteMovePicker: () -> Unit = {},
+    onSubstituteMove: (Long) -> Unit = {},
+    onConfirmRegimeSubstitutions: (List<PendingMoveSubstitution>) -> Unit = {},
+    onDismissRegimeSubstitutionPrompt: () -> Unit = {},
     onEndWorkout: () -> Unit = {},
     onDiscardWorkout: () -> Unit = {},
     onAddExtraSet: () -> Unit = {},
@@ -143,6 +152,11 @@ fun WorkoutScreen(
                 onAddSet = onAddSet,
                 onSkipSet = onSkipSet,
                 onSkipMove = onSkipMove,
+                onOpenSubstituteMovePicker = onOpenSubstituteMovePicker,
+                onDismissSubstituteMovePicker = onDismissSubstituteMovePicker,
+                onSubstituteMove = onSubstituteMove,
+                onConfirmRegimeSubstitutions = onConfirmRegimeSubstitutions,
+                onDismissRegimeSubstitutionPrompt = onDismissRegimeSubstitutionPrompt,
                 onEndWorkout = onEndWorkout,
                 onDiscardWorkout = onDiscardWorkout,
                 onAddExtraSet = onAddExtraSet,
@@ -229,6 +243,110 @@ private fun EmptyStateHeader(title: String, subtitle: String) {
     }
 }
 
+/** Picks a replacement for the move whose planned sets are currently up in copy mode. */
+@Composable
+private fun SubstituteMoveDialog(
+    uiState: WorkoutUiState,
+    onSubstituteMove: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!uiState.isSubstituteMovePickerOpen) return
+    val planned = uiState.remainingTemplateEntries.firstOrNull() ?: return
+    val candidates = uiState.activeMoves.filter { it.id != planned.moveId }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Substitute ${planned.moveName}") },
+        text = {
+            Column {
+                Text(
+                    "The remaining planned sets for this move switch to the move you pick. " +
+                        "Reps stay, weight starts empty.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (candidates.isEmpty()) {
+                    Text("No other moves available.")
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(candidates) { move ->
+                            Text(
+                                text = move.name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSubstituteMove(move.id) }
+                                    .padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Asks whether the swaps made during a regime workout should stay in the regime's template. */
+@Composable
+private fun RegimeSubstitutionDialog(
+    prompt: RegimeSubstitutionPrompt?,
+    onConfirm: (List<PendingMoveSubstitution>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (prompt == null) return
+    // Keyed on the prompt so a later workout's swaps start out selected again.
+    val selected = remember(prompt) {
+        mutableStateListOf<Long>().apply { addAll(prompt.substitutions.map { it.fromMoveId }) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Keep these changes in the regime?") },
+        text = {
+            Column {
+                Text(
+                    "Checked swaps are saved into this regime's plan, so the new move comes up " +
+                        "automatically next time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                prompt.substitutions.forEach { substitution ->
+                    val isChecked = selected.contains(substitution.fromMoveId)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (isChecked) {
+                                    selected.remove(substitution.fromMoveId)
+                                } else {
+                                    selected.add(substitution.fromMoveId)
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = isChecked, onCheckedChange = null)
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("${substitution.fromMoveName} → ${substitution.toMoveName}")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(prompt.substitutions.filter { selected.contains(it.fromMoveId) })
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Just this time") } }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StandardWorkoutContent(
@@ -243,6 +361,11 @@ private fun StandardWorkoutContent(
     onAddSet: () -> Unit,
     onSkipSet: () -> Unit,
     onSkipMove: () -> Unit,
+    onOpenSubstituteMovePicker: () -> Unit,
+    onDismissSubstituteMovePicker: () -> Unit,
+    onSubstituteMove: (Long) -> Unit,
+    onConfirmRegimeSubstitutions: (List<PendingMoveSubstitution>) -> Unit,
+    onDismissRegimeSubstitutionPrompt: () -> Unit,
     onEndWorkout: () -> Unit,
     onDiscardWorkout: () -> Unit,
     onAddExtraSet: () -> Unit,
@@ -254,6 +377,19 @@ private fun StandardWorkoutContent(
     var showSaveWorkoutDialog by remember { mutableStateOf(false) }
     var showSkipSetDialog by remember { mutableStateOf(false) }
     var showSkipMoveDialog by remember { mutableStateOf(false) }
+
+    // Declared ahead of the no-active-workout early return below: the regime question is asked
+    // once the workout has been saved, when the screen is already back in its idle state.
+    SubstituteMoveDialog(
+        uiState = uiState,
+        onSubstituteMove = onSubstituteMove,
+        onDismiss = onDismissSubstituteMovePicker
+    )
+    RegimeSubstitutionDialog(
+        prompt = uiState.regimeSubstitutionPrompt,
+        onConfirm = onConfirmRegimeSubstitutions,
+        onDismiss = onDismissRegimeSubstitutionPrompt
+    )
 
     if (uiState.activeWorkoutId == null) {
         EmptyStateHeader(
@@ -624,6 +760,10 @@ private fun StandardWorkoutContent(
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = { showSkipMoveDialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Skip move")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = onOpenSubstituteMovePicker, modifier = Modifier.fillMaxWidth()) {
+                Text("Substitute move")
             }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(onClick = onAddExtraSet, modifier = Modifier.fillMaxWidth()) {
