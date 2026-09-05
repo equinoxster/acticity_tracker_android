@@ -115,6 +115,14 @@ data class WorkoutTemplateItem(
     val entries: List<WorkoutTemplateEntry>
 )
 
+/** A move swapped out mid-workout, pending the "keep it in the regime?" question at save time. */
+data class PendingMoveSubstitution(
+    val fromMoveId: Long,
+    val fromMoveName: String,
+    val toMoveId: Long,
+    val toMoveName: String
+)
+
 data class RegimeTemplateWeightUpdatePrompt(
     val templateId: Long,
     val moveId: Long,

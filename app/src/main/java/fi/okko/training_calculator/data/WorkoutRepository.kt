@@ -1041,6 +1041,44 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
         }
     }
 
+    /**
+     * Swaps every planned entry of [fromMoveId] to [toMoveId] in a regime clone template, so a
+     * substitution made mid-workout carries into the next cycle. The weight is cleared because a
+     * different move rarely uses the same load; the user sets it on the first logged set.
+     */
+    fun applyRegimeTemplateMoveSubstitution(templateId: Long, fromMoveId: Long, toMoveId: Long): Boolean {
+        if (fromMoveId == toMoveId) return false
+        val db = dbHelper.writableDatabase
+        val template = getTemplate(templateId) ?: return false
+        if (!template.isRegimeClone) return false
+        return db.transaction {
+            val updatedRows = db.update(
+                "workout_template_entries",
+                ContentValues().apply {
+                    put("move_id", toMoveId)
+                    put("weight", 0.0)
+                },
+                "template_id = ? AND move_id = ?",
+                arrayOf(templateId.toString(), fromMoveId.toString())
+            )
+            if (updatedRows <= 0) return@transaction false
+            if (hasRegimeTemplateFlagsTable(db)) {
+                db.delete(
+                    "workout_template_move_flags",
+                    "template_id = ? AND move_id = ?",
+                    arrayOf(templateId.toString(), fromMoveId.toString())
+                )
+            }
+            db.update(
+                "workout_templates",
+                ContentValues().apply { put("updated_at", System.currentTimeMillis()) },
+                "id = ?",
+                arrayOf(templateId.toString())
+            )
+            true
+        }
+    }
+
     fun deleteRegimeTemplateClones(activeRegimeId: Long) {
         val db = dbHelper.writableDatabase
         db.transaction {
