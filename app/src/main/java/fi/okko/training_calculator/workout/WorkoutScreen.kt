@@ -986,7 +986,7 @@ private fun MoveTimerCard(
                     Button(
                         onClick = onStartMoveTimer,
                         modifier = Modifier.weight(1f),
-                        enabled = uiState.moveTimerDisplaySeconds > 0
+                        enabled = uiState.canStartMoveTimer
                     ) {
                         Text("Start")
                     }

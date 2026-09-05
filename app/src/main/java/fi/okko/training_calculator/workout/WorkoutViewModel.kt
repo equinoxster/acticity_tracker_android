@@ -163,6 +163,10 @@ data class WorkoutUiState(
             else -> durationInput.toIntOrNull()?.coerceAtLeast(0) ?: 0
         }
 
+    /** Startable whenever the field holds a duration, including while 00:00 is held after it rang. */
+    val canStartMoveTimer: Boolean
+        get() = !isMoveTimerRunning && (durationInput.toIntOrNull() ?: 0) > 0
+
     /**
      * Reset restores the target the current run started from. It stays off once something
      * else has taken over the seconds field — a new planned preset or a manual edit — so it
