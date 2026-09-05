@@ -127,6 +127,118 @@ class WorkoutCopyFlowInstrumentedTest {
         }
     }
 
+    @Test
+    fun substituting_a_move_switches_remaining_planned_sets_and_can_be_kept_in_the_regime() = runBlocking {
+        val squatId = createMove("Squat")
+        val legPressId = createMove("Leg Press")
+        val curlId = createMove("Bicep Curl")
+        val sourceTemplateId = (workoutRepository.upsertTemplate(
+            null,
+            "Legs",
+            listOf(
+                WorkoutTemplateEntry(1, 1, squatId, "Squat", 5, 60.0),
+                WorkoutTemplateEntry(1, 2, squatId, "Squat", 5, 60.0),
+                WorkoutTemplateEntry(2, 1, curlId, "Bicep Curl", 10, 12.5)
+            )
+        ) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            null,
+            "Leg Block",
+            2,
+            1,
+            listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, sourceTemplateId, 0))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+        regimeRepository.startRegime(regimeId, 1_000)
+
+        val active = requireNotNull(regimeRepository.getActiveRegime())
+        val clonedTemplateId = requireNotNull(active.slots.single().templateId)
+        val viewModel = WorkoutViewModel(moveRepository, workoutRepository)
+        viewModel.refreshMoves()
+        viewModel.startWorkoutFromTemplate(clonedTemplateId)
+        waitUntil { viewModel.uiState.activeWorkoutId != null }
+
+        // First planned set is logged as Squat, then the rest of the move is substituted.
+        viewModel.addSetEntry()
+        waitUntil { viewModel.uiState.entries.size == 1 }
+
+        viewModel.openSubstituteMovePicker()
+        assertTrue(viewModel.uiState.isSubstituteMovePickerOpen)
+        viewModel.substituteCurrentMove(legPressId)
+        waitUntil { !viewModel.uiState.isSubstituteMovePickerOpen }
+
+        assertEquals(legPressId, viewModel.uiState.selectedMoveId)
+        assertEquals("5", viewModel.uiState.repsInput)
+        assertEquals("", viewModel.uiState.weightInput)
+        assertEquals(
+            listOf(legPressId, curlId),
+            viewModel.uiState.remainingTemplateEntries.map { it.moveId }
+        )
+
+        viewModel.onWeightChanged("40")
+        viewModel.addSetEntry()
+        waitUntil { viewModel.uiState.entries.size == 2 }
+        viewModel.addSetEntry()
+        waitUntil { !viewModel.uiState.isCopyModeActive }
+
+        viewModel.endWorkout()
+        waitUntil { viewModel.uiState.regimeSubstitutionPrompt != null }
+        val prompt = requireNotNull(viewModel.uiState.regimeSubstitutionPrompt)
+        assertEquals(clonedTemplateId, prompt.templateId)
+        assertEquals(1, prompt.substitutions.size)
+        assertEquals("Squat", prompt.substitutions.single().fromMoveName)
+        assertEquals("Leg Press", prompt.substitutions.single().toMoveName)
+
+        viewModel.confirmRegimeSubstitutions(prompt.substitutions)
+        waitUntil { viewModel.uiState.regimeSubstitutionPrompt == null }
+
+        assertEquals(
+            listOf(legPressId, legPressId, curlId),
+            workoutRepository.getTemplateEntries(clonedTemplateId).map { it.moveId }
+        )
+    }
+
+    @Test
+    fun declining_the_regime_prompt_leaves_the_template_untouched() = runBlocking {
+        val squatId = createMove("Squat")
+        val legPressId = createMove("Leg Press")
+        val sourceTemplateId = (workoutRepository.upsertTemplate(
+            null,
+            "Legs",
+            listOf(WorkoutTemplateEntry(1, 1, squatId, "Squat", 5, 60.0))
+        ) as TemplateUpsertResult.Saved).templateId
+        val regimeId = (regimeRepository.upsertRegimeTemplate(
+            null,
+            "Leg Block",
+            2,
+            1,
+            listOf(RegimeSlot(0, RegimeSlotKind.STRENGTH, sourceTemplateId, 0))
+        ) as RegimeTemplateUpsertResult.Saved).regimeTemplateId
+        regimeRepository.startRegime(regimeId, 1_000)
+
+        val clonedTemplateId = requireNotNull(
+            requireNotNull(regimeRepository.getActiveRegime()).slots.single().templateId
+        )
+        val viewModel = WorkoutViewModel(moveRepository, workoutRepository)
+        viewModel.refreshMoves()
+        viewModel.startWorkoutFromTemplate(clonedTemplateId)
+        waitUntil { viewModel.uiState.activeWorkoutId != null }
+
+        viewModel.substituteCurrentMove(legPressId)
+        waitUntil { viewModel.uiState.selectedMoveId == legPressId }
+        viewModel.onWeightChanged("40")
+        viewModel.addSetEntry()
+        waitUntil { !viewModel.uiState.isCopyModeActive }
+
+        viewModel.endWorkout()
+        waitUntil { viewModel.uiState.regimeSubstitutionPrompt != null }
+        viewModel.dismissRegimeSubstitutionPrompt()
+
+        assertEquals(
+            listOf(squatId),
+            workoutRepository.getTemplateEntries(clonedTemplateId).map { it.moveId }
+        )
+    }
+
     private fun createMove(name: String): Long {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)

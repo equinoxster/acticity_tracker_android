@@ -440,6 +440,70 @@ class WorkoutRepositoryInstrumentedTest {
         assertEquals(LastLoopSet(5, 62.5), reference[LastLoopSetKey(squatId, 2, MoveSide.BOTH)])
     }
 
+    @Test
+    fun regime_template_move_substitution_swaps_planned_move_and_clears_weight() {
+        val curlId = createMove("Bicep Curl")
+        val squatId = createMove("Squat")
+        val legPressId = createMove("Leg Press")
+
+        val sourceResult = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Leg Day",
+            entries = listOf(
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0),
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 2, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0),
+                WorkoutTemplateEntry(moveIdx = 2, setNo = 1, moveId = curlId, moveName = "Bicep Curl", reps = 10, weight = 12.5)
+            )
+        )
+        assertTrue(sourceResult is TemplateUpsertResult.Saved)
+        val sourceTemplateId = (sourceResult as TemplateUpsertResult.Saved).templateId
+
+        val cloneId = workoutRepository.createRegimeTemplateClone(
+            activeRegimeId = 1L,
+            sourceTemplateId = sourceTemplateId,
+            cloneName = "Regime — Leg Day"
+        )
+
+        // A flag left over from an earlier "more weight" request must not outlive the swap.
+        workoutRepository.flagRegimeTemplateMoveForWeightUpdate(cloneId, squatId)
+
+        assertTrue(workoutRepository.applyRegimeTemplateMoveSubstitution(cloneId, squatId, legPressId))
+
+        val cloneEntries = workoutRepository.getTemplateEntries(cloneId)
+        assertEquals(listOf(legPressId, legPressId, curlId), cloneEntries.map { it.moveId })
+        assertEquals(listOf(8, 8, 10), cloneEntries.map { it.reps })
+        assertEquals(listOf(0.0, 0.0, 12.5), cloneEntries.map { it.weight })
+        assertNull(workoutRepository.getPendingRegimeTemplateWeightPrompt(cloneId, squatId))
+
+        // The regime's source template is untouched — only the active regime's clone changes.
+        assertEquals(
+            listOf(squatId, squatId, curlId),
+            workoutRepository.getTemplateEntries(sourceTemplateId).map { it.moveId }
+        )
+    }
+
+    @Test
+    fun regime_template_move_substitution_is_rejected_for_plain_templates() {
+        val squatId = createMove("Squat")
+        val legPressId = createMove("Leg Press")
+
+        val result = workoutRepository.upsertTemplate(
+            templateId = null,
+            templateName = "Leg Day",
+            entries = listOf(
+                WorkoutTemplateEntry(moveIdx = 1, setNo = 1, moveId = squatId, moveName = "Squat", reps = 8, weight = 60.0)
+            )
+        )
+        assertTrue(result is TemplateUpsertResult.Saved)
+        val templateId = (result as TemplateUpsertResult.Saved).templateId
+
+        assertFalse(workoutRepository.applyRegimeTemplateMoveSubstitution(templateId, squatId, legPressId))
+        assertEquals(
+            listOf(squatId),
+            workoutRepository.getTemplateEntries(templateId).map { it.moveId }
+        )
+    }
+
     private fun createMove(name: String): Long {
         val result = moveRepository.addMove(name)
         assertEquals(MoveSaveResult.Saved, result)
