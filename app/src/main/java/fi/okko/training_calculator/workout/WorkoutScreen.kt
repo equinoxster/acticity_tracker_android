@@ -90,6 +90,9 @@ fun WorkoutScreen(
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
     onDurationChanged: (String) -> Unit = {},
+    onStartMoveTimer: () -> Unit = {},
+    onStopMoveTimer: () -> Unit = {},
+    onResetMoveTimer: () -> Unit = {},
     onStartWorkout: () -> Unit = {},
     onStartWorkoutFromTemplate: (Long) -> Unit = {},
     onSelectHiitTemplate: (Long) -> Unit = {},
@@ -147,6 +150,9 @@ fun WorkoutScreen(
                 onRepsChanged = onRepsChanged,
                 onWeightChanged = onWeightChanged,
                 onDurationChanged = onDurationChanged,
+                onStartMoveTimer = onStartMoveTimer,
+                onStopMoveTimer = onStopMoveTimer,
+                onResetMoveTimer = onResetMoveTimer,
                 onStartWorkout = onStartWorkout,
                 onStartWorkoutFromTemplate = onStartWorkoutFromTemplate,
                 onAddSet = onAddSet,
@@ -356,6 +362,9 @@ private fun StandardWorkoutContent(
     onRepsChanged: (String) -> Unit,
     onWeightChanged: (String) -> Unit,
     onDurationChanged: (String) -> Unit,
+    onStartMoveTimer: () -> Unit,
+    onStopMoveTimer: () -> Unit,
+    onResetMoveTimer: () -> Unit,
     onStartWorkout: () -> Unit,
     onStartWorkoutFromTemplate: (Long) -> Unit,
     onAddSet: () -> Unit,
@@ -681,12 +690,27 @@ private fun StandardWorkoutContent(
     }
 
     if (uiState.isSelectedMoveTimeTracked) {
+        MoveTimerCard(
+            uiState = uiState,
+            onStartMoveTimer = onStartMoveTimer,
+            onStopMoveTimer = onStopMoveTimer,
+            onResetMoveTimer = onResetMoveTimer
+        )
+        Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(
             value = uiState.durationInput,
             onValueChange = onDurationChanged,
             label = { Text("Seconds") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            // The countdown owns the value while it runs, so the field is only editable when
+            // the timer is stopped.
+            readOnly = uiState.isMoveTimerRunning,
+            supportingText = if (uiState.isMoveTimerRunning) {
+                { Text("Stop the timer to change the time") }
+            } else {
+                null
+            },
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
         )
     } else {
@@ -896,6 +920,85 @@ private fun StandardWorkoutContent(
                 durationSeconds = entry.durationSeconds,
                 isSkipped = entry.isSkipped
             )
+        }
+    }
+}
+
+/**
+ * Countdown for a time-tracked move, sitting above the seconds field it counts down.
+ * The preset comes from that field, so a template or regime set arrives with its planned
+ * duration already loaded.
+ */
+@Composable
+private fun MoveTimerCard(
+    uiState: WorkoutUiState,
+    onStartMoveTimer: () -> Unit,
+    onStopMoveTimer: () -> Unit,
+    onResetMoveTimer: () -> Unit
+) {
+    val finished = uiState.moveTimerFinished
+    val container = when {
+        finished -> MaterialTheme.colorScheme.errorContainer
+        uiState.isMoveTimerRunning -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val content = when {
+        finished -> MaterialTheme.colorScheme.onErrorContainer
+        uiState.isMoveTimerRunning -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = container)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                when {
+                    finished -> "TIME IS UP"
+                    uiState.isMoveTimerRunning -> "COUNTING DOWN"
+                    else -> "TIMER"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = content
+            )
+            Text(
+                MoveTimer.formatCountdown(uiState.moveTimerDisplaySeconds),
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Bold,
+                color = content
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (uiState.isMoveTimerRunning) {
+                    Button(onClick = onStopMoveTimer, modifier = Modifier.weight(1f)) {
+                        Text("Stop")
+                    }
+                } else {
+                    Button(
+                        onClick = onStartMoveTimer,
+                        modifier = Modifier.weight(1f),
+                        enabled = uiState.canStartMoveTimer
+                    ) {
+                        Text("Start")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onResetMoveTimer,
+                    modifier = Modifier.weight(1f),
+                    enabled = uiState.canResetMoveTimer
+                ) {
+                    Text("Reset")
+                }
+            }
         }
     }
 }

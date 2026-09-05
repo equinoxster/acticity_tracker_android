@@ -1,6 +1,7 @@
 package fi.okko.training_calculator.workout
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +29,8 @@ import fi.okko.training_calculator.data.WorkoutTemplateEntry
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.data.RunRepository
 import fi.okko.training_calculator.data.RunSummary
+import fi.okko.training_calculator.hiit.HiitCueEvent
+import fi.okko.training_calculator.hiit.HiitCuePlayer
 import fi.okko.training_calculator.hiit.HiitSessionHolder
 import fi.okko.training_calculator.hiit.HiitSessionService
 import fi.okko.training_calculator.hiit.HiitSessionState
@@ -47,6 +50,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +73,15 @@ data class WorkoutUiState(
     val repsInput: String = "",
     val weightInput: String = "",
     val durationInput: String = "",
+    // Countdown timer for time-tracked moves. Running iff moveTimerStartMillis != null; the
+    // anchor is a monotonic clock reading, so the remaining time is recomputed rather than
+    // accumulated. moveTimerWrittenInput is the duration the timer itself last wrote into
+    // durationInput, which is how reset tells its own value from a newly prefilled preset.
+    val moveTimerStartMillis: Long? = null,
+    val moveTimerTargetSeconds: Int = 0,
+    val moveTimerRemainingSeconds: Int = 0,
+    val moveTimerFinished: Boolean = false,
+    val moveTimerWrittenInput: String? = null,
     val inlineError: String? = null,
     val nowMillis: Long = System.currentTimeMillis(),
     val moves: List<MoveItem> = emptyList(),
@@ -138,6 +151,30 @@ data class WorkoutUiState(
         get() = activeLoggingMove?.laterality == Laterality.UNILATERAL
     val isSelectedMoveTimeTracked: Boolean
         get() = activeLoggingMove?.trackingMode == TrackingMode.TIME
+
+    val isMoveTimerRunning: Boolean
+        get() = moveTimerStartMillis != null
+
+    /** What the countdown shows: the live remainder, a held 00:00 after it rang, else the field. */
+    val moveTimerDisplaySeconds: Int
+        get() = when {
+            isMoveTimerRunning -> moveTimerRemainingSeconds
+            moveTimerFinished -> 0
+            else -> durationInput.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        }
+
+    /** Startable whenever the field holds a duration, including while 00:00 is held after it rang. */
+    val canStartMoveTimer: Boolean
+        get() = !isMoveTimerRunning && (durationInput.toIntOrNull() ?: 0) > 0
+
+    /**
+     * Reset restores the target the current run started from. It stays off once something
+     * else has taken over the seconds field — a new planned preset or a manual edit — so it
+     * can never overwrite that with a stale target.
+     */
+    val canResetMoveTimer: Boolean
+        get() = moveTimerTargetSeconds > 0 &&
+            (isMoveTimerRunning || moveTimerFinished || durationInput == moveTimerWrittenInput)
 
     /** The move currently being logged: the planned move in copy mode, else the manually selected one. */
     private val activeLoggingMove: MoveItem?
@@ -209,6 +246,8 @@ class WorkoutViewModel(
         private set
 
     private var timerJob: Job? = null
+    private var moveTimerJob: Job? = null
+    private val moveCuePlayer: HiitCuePlayer? by lazy { appContext?.let { HiitCuePlayer(it) } }
     private var draftRowCounter: Long = 0L
     private val standardWorkoutHeartRateSamples = mutableListOf<HeartRateSample>()
 
@@ -365,7 +404,109 @@ class WorkoutViewModel(
     }
 
     fun onDurationChanged(value: String) {
-        uiState = uiState.copy(durationInput = value, inlineError = null)
+        if (uiState.isMoveTimerRunning) return
+        uiState = uiState.copy(durationInput = value, moveTimerFinished = false, inlineError = null)
+    }
+
+    /**
+     * Counts the seconds field down for a time-tracked move. The countdown is anchored to a
+     * monotonic clock reading instead of being accumulated, so a throttled tick or a screen
+     * that slept while the set ran still lands on zero at the right moment.
+     */
+    fun startMoveTimer() {
+        if (uiState.isMoveTimerRunning) return
+        val target = uiState.durationInput.toIntOrNull()
+        if (target == null || target <= 0) {
+            uiState = uiState.copy(inlineError = "Seconds must be a positive number.")
+            return
+        }
+        moveTimerJob?.cancel()
+        uiState = uiState.copy(
+            moveTimerStartMillis = SystemClock.elapsedRealtime(),
+            moveTimerTargetSeconds = target,
+            moveTimerRemainingSeconds = target,
+            moveTimerFinished = false,
+            moveTimerWrittenInput = null,
+            inlineError = null
+        )
+        moveTimerJob = viewModelScope.launch {
+            while (isActive) {
+                val start = uiState.moveTimerStartMillis ?: break
+                val remaining = MoveTimer.remainingSeconds(
+                    targetSeconds = uiState.moveTimerTargetSeconds,
+                    startMillis = start,
+                    nowMillis = SystemClock.elapsedRealtime()
+                )
+                uiState = uiState.copy(moveTimerRemainingSeconds = remaining)
+                if (remaining == 0) {
+                    finishMoveTimer()
+                    break
+                }
+                delay(MOVE_TIMER_TICK_MILLIS)
+            }
+        }
+    }
+
+    /** Stopping early logs what was actually done: the elapsed seconds replace the preset. */
+    fun stopMoveTimer() {
+        val start = uiState.moveTimerStartMillis ?: return
+        val elapsed = MoveTimer.elapsedSeconds(
+            targetSeconds = uiState.moveTimerTargetSeconds,
+            startMillis = start,
+            nowMillis = SystemClock.elapsedRealtime()
+        )
+        moveTimerJob?.cancel()
+        moveTimerJob = null
+        val written = if (elapsed > 0) elapsed.toString() else null
+        uiState = uiState.copy(
+            moveTimerStartMillis = null,
+            moveTimerRemainingSeconds = 0,
+            moveTimerFinished = false,
+            durationInput = written ?: uiState.durationInput,
+            moveTimerWrittenInput = written
+        )
+    }
+
+    /** Puts the countdown and the seconds field back to the target the run started from. */
+    fun resetMoveTimer() {
+        val restoreTarget = uiState.canResetMoveTimer
+        val target = uiState.moveTimerTargetSeconds
+        moveTimerJob?.cancel()
+        moveTimerJob = null
+        uiState = uiState.copy(
+            moveTimerStartMillis = null,
+            moveTimerRemainingSeconds = 0,
+            moveTimerFinished = false,
+            moveTimerWrittenInput = null,
+            durationInput = if (restoreTarget) target.toString() else uiState.durationInput,
+            inlineError = null
+        )
+    }
+
+    private fun finishMoveTimer() {
+        moveTimerJob = null
+        uiState = uiState.copy(
+            moveTimerStartMillis = null,
+            moveTimerRemainingSeconds = 0,
+            moveTimerFinished = true
+        )
+        moveCuePlayer?.play(HiitCueEvent.Finished, viewModelScope)
+    }
+
+    /**
+     * Drops the timer when the set being logged changes, so a countdown never carries over
+     * to the next move and reset can never restore a target that belonged to the last one.
+     */
+    private fun cancelMoveTimer() {
+        moveTimerJob?.cancel()
+        moveTimerJob = null
+        uiState = uiState.copy(
+            moveTimerStartMillis = null,
+            moveTimerTargetSeconds = 0,
+            moveTimerRemainingSeconds = 0,
+            moveTimerFinished = false,
+            moveTimerWrittenInput = null
+        )
     }
 
     fun onSelectSide(side: MoveSide) {
@@ -374,6 +515,7 @@ class WorkoutViewModel(
 
     fun onSelectMove(moveId: Long) {
         if (uiState.isCopyModeActive) return
+        cancelMoveTimer()
         uiState = uiState.copy(selectedMoveId = moveId, selectedSide = MoveSide.LEFT, inlineError = null)
         val workoutId = uiState.activeWorkoutId ?: return
         viewModelScope.launch {
@@ -1334,6 +1476,7 @@ class WorkoutViewModel(
     )
 
     fun startWorkout() {
+        cancelMoveTimer()
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the active workout before starting a new one.")
             return
@@ -1355,6 +1498,7 @@ class WorkoutViewModel(
     }
 
     fun startWorkoutFromHistory(workoutIdToCopy: Long) {
+        cancelMoveTimer()
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the current workout before starting a copied workout.")
             return
@@ -1373,6 +1517,7 @@ class WorkoutViewModel(
     }
 
     fun startWorkoutFromTemplate(templateId: Long, lastLoopReference: Map<LastLoopSetKey, LastLoopSet>? = null) {
+        cancelMoveTimer()
         if (uiState.isAnyWorkoutActive) {
             uiState = uiState.copy(inlineError = "Finish the current workout before starting from template.")
             return
@@ -1531,6 +1676,7 @@ class WorkoutViewModel(
 
         val unilateral = uiState.moves.firstOrNull { it.id == moveId }?.laterality == Laterality.UNILATERAL
         val side = if (unilateral) uiState.selectedSide else MoveSide.BOTH
+        cancelMoveTimer()
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -1608,6 +1754,7 @@ class WorkoutViewModel(
         if (!uiState.isCopyModeActive || workoutId == null || planned == null) {
             return
         }
+        cancelMoveTimer()
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -1659,6 +1806,7 @@ class WorkoutViewModel(
         if (!uiState.isCopyModeActive || workoutId == null || planned == null) {
             return
         }
+        cancelMoveTimer()
 
         val currentMoveId = planned.moveId
         val currentMoveName = planned.moveName
@@ -1711,6 +1859,7 @@ class WorkoutViewModel(
     }
 
     fun endWorkout() {
+        cancelMoveTimer()
         if (uiState.activeHiitWorkoutId != null) {
             appContext?.let { HiitSessionService.finishEarly(it) }
             return
@@ -1748,6 +1897,7 @@ class WorkoutViewModel(
      }
 
     fun discardWorkout() {
+        cancelMoveTimer()
         if (uiState.activeHiitWorkoutId != null) {
             appContext?.let { HiitSessionService.cancel(it) }
             return
@@ -1870,6 +2020,7 @@ class WorkoutViewModel(
             uiState = uiState.copy(isSubstituteMovePickerOpen = false)
             return
         }
+        cancelMoveTimer()
         val currentMoveId = planned.moveId
         if (newMoveId == currentMoveId) {
             uiState = uiState.copy(isSubstituteMovePickerOpen = false)
@@ -2067,6 +2218,8 @@ class WorkoutViewModel(
 
     override fun onCleared() {
         stopTimer()
+        moveTimerJob?.cancel()
+        moveCuePlayer?.release()
         super.onCleared()
     }
 
@@ -2116,5 +2269,10 @@ class WorkoutViewModel(
     private fun nextDraftRowId(): Long {
         draftRowCounter += 1
         return draftRowCounter
+    }
+
+    private companion object {
+        /** Sub-second so the countdown never looks stuck between whole seconds. */
+        const val MOVE_TIMER_TICK_MILLIS = 200L
     }
 }
