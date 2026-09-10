@@ -60,6 +60,7 @@ import fi.okko.training_calculator.ui.common.formatDuration
 import fi.okko.training_calculator.ui.common.formatSetDuration
 import fi.okko.training_calculator.ui.common.formatWeightKg
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
+import fi.okko.training_calculator.ui.common.SearchableMovePicker
 import androidx.compose.ui.text.input.KeyboardType
 import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
 import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
@@ -848,7 +849,7 @@ private fun StatsMovePicker(
     selectedId: Long?,
     onSelect: (Long) -> Unit
 ) {
-    ReadOnlyDropdownPicker(
+    SearchableMovePicker(
         label = label,
         options = names,
         selected = names.firstOrNull { it.first == selectedId },

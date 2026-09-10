@@ -42,6 +42,7 @@ import fi.okko.training_calculator.data.TrackingMode
 import fi.okko.training_calculator.data.WorkoutMode
 import fi.okko.training_calculator.data.WorkoutTemplate
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
+import fi.okko.training_calculator.ui.common.SearchableMovePicker
 
 @Composable
 fun TemplateManagementScreen(
@@ -374,7 +375,7 @@ private fun HiitTemplateEditor(
                             )
                         }
                     }
-                    ReadOnlyDropdownPicker(
+                    SearchableMovePicker(
                         label = "Move",
                         options = uiState.activeMoves,
                         selected = uiState.activeMoves.firstOrNull { it.id == round.moveId },
@@ -620,7 +621,7 @@ private fun TemplateDraftEntryCard(
                     }
                 }
             }
-            ReadOnlyDropdownPicker(
+            SearchableMovePicker(
                 label = "Move",
                 options = moves,
                 selected = moves.firstOrNull { it.id == entry.moveId },

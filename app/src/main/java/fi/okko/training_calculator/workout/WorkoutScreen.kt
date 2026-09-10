@@ -68,6 +68,7 @@ import fi.okko.training_calculator.run.RunSessionStatus
 import fi.okko.training_calculator.run.RunMapView
 import fi.okko.training_calculator.ui.common.HeartRateSummaryCard
 import fi.okko.training_calculator.ui.common.ReadOnlyDropdownPicker
+import fi.okko.training_calculator.ui.common.SearchableMovePicker
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -628,7 +629,7 @@ private fun StandardWorkoutContent(
     if (!uiState.isCopyModeActive) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        ReadOnlyDropdownPicker(
+        SearchableMovePicker(
             label = "Move",
             options = uiState.activeMoves,
             selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
