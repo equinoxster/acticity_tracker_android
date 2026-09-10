@@ -1926,13 +1926,12 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
     }
 
     /**
-     * A RIGHT effort joins the current set when the latest entry in the group is a lone
-     * LEFT (its set_no has no RIGHT yet); otherwise (BOTH/LEFT, or no open LEFT) it
-     * starts a new set. This pairs the auto-alternating L,R flow into single sets while
-     * letting single-side / out-of-order logging degrade into separate sets.
+     * Either side joins the current set when its latest entry is the opposite side and
+     * this side has not been logged yet. Repeating a side or logging BOTH starts a new set.
      */
     private fun nextSetNoForSide(db: SQLiteDatabase, workoutSetId: Long, side: MoveSide): Int {
-        if (side == MoveSide.RIGHT) {
+        if (side != MoveSide.BOTH) {
+            val oppositeSide = if (side == MoveSide.LEFT) MoveSide.RIGHT else MoveSide.LEFT
             db.rawQuery(
                 """
                 SELECT set_no, side
@@ -1943,9 +1942,9 @@ class WorkoutRepository(private val dbHelper: TrainingDbHelper) {
                 """.trimIndent(),
                 arrayOf(workoutSetId.toString())
             ).use { cursor ->
-                if (cursor.moveToFirst() && cursor.getString(1) == MoveSide.LEFT.name) {
+                if (cursor.moveToFirst() && cursor.getString(1) == oppositeSide.name) {
                     val latestSetNo = cursor.getInt(0)
-                    if (!hasSideInSet(db, workoutSetId, latestSetNo, MoveSide.RIGHT)) {
+                    if (!hasSideInSet(db, workoutSetId, latestSetNo, side)) {
                         return latestSetNo
                     }
                 }

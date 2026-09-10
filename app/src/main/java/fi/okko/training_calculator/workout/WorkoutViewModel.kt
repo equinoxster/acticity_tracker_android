@@ -1679,7 +1679,7 @@ class WorkoutViewModel(
         cancelMoveTimer()
 
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
+            val loggedEntries = withContext(Dispatchers.IO) {
                 workoutRepository.addWorkoutEntry(
                     workoutId = workoutId,
                     moveId = moveId,
@@ -1688,6 +1688,7 @@ class WorkoutViewModel(
                     side = side,
                     durationSeconds = durationSeconds
                 )
+                workoutRepository.getWorkoutEntries(workoutId)
             }
             val nextSide = when {
                 !unilateral -> MoveSide.LEFT
@@ -1703,8 +1704,7 @@ class WorkoutViewModel(
                     .carryLoggedWeightToPlannedSets(moveId, weight)
             )
             if (uiState.isCopyModeActive) {
-                // A unilateral planned set is consumed only after its RIGHT side is logged.
-                val advance = !unilateral || side == MoveSide.RIGHT
+                val advance = !unilateral || WorkoutSetPlanner.isLatestSetComplete(loggedEntries)
                 if (!advance) {
                     val planned = uiState.remainingTemplateEntries.first()
                     val (reps, weight) = seededPrefill(planned, uiState.selectedSide, uiState.lastLoopReference)
@@ -1744,7 +1744,7 @@ class WorkoutViewModel(
                     }
                 }
             }
-            refreshEntries()
+            uiState = uiState.copy(entries = loggedEntries)
         }
     }
 

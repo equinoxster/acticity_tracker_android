@@ -3,6 +3,8 @@ package fi.okko.training_calculator.workout
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fi.okko.training_calculator.data.MoveRepository
+import fi.okko.training_calculator.data.Laterality
+import fi.okko.training_calculator.data.MoveSide
 import fi.okko.training_calculator.data.MoveSaveResult
 import fi.okko.training_calculator.data.RegimeRepository
 import fi.okko.training_calculator.data.RegimeSlot
@@ -38,6 +40,42 @@ class WorkoutCopyFlowInstrumentedTest {
         moveRepository = MoveRepository(helper)
         workoutRepository = WorkoutRepository(helper)
         regimeRepository = RegimeRepository(helper, workoutRepository)
+    }
+
+    @Test
+    fun unilateral_sets_allow_either_side_first_and_advance_only_after_both() = runBlocking {
+        assertEquals(MoveSaveResult.Saved, moveRepository.addMove("Single arm curl", laterality = Laterality.UNILATERAL))
+        val curlId = moveRepository.getMoves(includeDisabled = true).first { it.name == "Single arm curl" }.id
+        val squatId = createMove("Squat")
+        val templateId = (workoutRepository.upsertTemplate(null, "Either side", listOf(
+            WorkoutTemplateEntry(1, 1, curlId, "Single arm curl", 8, 12.5),
+            WorkoutTemplateEntry(1, 2, curlId, "Single arm curl", 8, 12.5),
+            WorkoutTemplateEntry(2, 1, squatId, "Squat", 5, 60.0)
+        )) as TemplateUpsertResult.Saved).templateId
+        val viewModel = WorkoutViewModel(moveRepository, workoutRepository)
+        viewModel.refreshMoves()
+        waitUntil { viewModel.uiState.moves.any { it.id == curlId } }
+        viewModel.startWorkoutFromTemplate(templateId)
+        waitUntil { viewModel.uiState.activeWorkoutId != null }
+
+        for ((index, firstSide) in listOf(MoveSide.RIGHT, MoveSide.LEFT).withIndex()) {
+            val otherSide = if (firstSide == MoveSide.RIGHT) MoveSide.LEFT else MoveSide.RIGHT
+            viewModel.onSelectSide(firstSide)
+            viewModel.addSetEntry()
+            waitUntil { viewModel.uiState.entries.size == index * 2 + 1 }
+            assertEquals(curlId, viewModel.uiState.selectedMoveId)
+            assertEquals(3 - index, viewModel.uiState.remainingTemplateEntries.size)
+            assertEquals(otherSide, viewModel.uiState.selectedSide)
+            viewModel.addSetEntry()
+            waitUntil { viewModel.uiState.entries.size == index * 2 + 2 }
+            assertEquals(2 - index, viewModel.uiState.remainingTemplateEntries.size)
+            val pair = viewModel.uiState.entries.takeLast(2)
+            assertEquals(listOf(firstSide, otherSide), pair.map { it.side })
+            assertEquals(listOf(index + 1, index + 1), pair.map { it.setNo })
+        }
+        assertEquals(squatId, viewModel.uiState.selectedMoveId)
+        viewModel.addSetEntry()
+        waitUntil { !viewModel.uiState.isCopyModeActive }
     }
 
     @Test

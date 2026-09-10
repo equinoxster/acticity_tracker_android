@@ -9,13 +9,14 @@ Active workout logging plus workout templates and HIIT (template authoring and l
 - `WorkoutViewModel.kt` — the app's largest ViewModel (~1.4k lines); owns three concerns: standard logging, workout templates, and HIIT (templates + live workout).
 - `WorkoutScreen.kt` — the Workout tab UI.
 - `TemplateManagementScreen.kt` — the Templates tab UI (both standard and HIIT template editors).
-- `WorkoutSetPlanner.kt` — tiny pure helper (`shouldReusePreviousSet`).
+- `WorkoutSetPlanner.kt` — pure helpers for set completion, weight reuse, and previous-loop references.
 
 ## Local Contracts
 
 - One `WorkoutViewModel` instance is shared by the Workout and Templates tabs; all its callbacks are wired in `MainActivity`. Screens are stateless.
 - `WorkoutMode.STANDARD` vs `HIIT` toggles in-screen. HIIT workouts start only from a saved HIIT template; standard workouts start empty, from a template, or as a copy of a history workout.
 - Copy-from-history mode prefills and locks moves while reps/weight stay editable; `addExtraSetInCopyMode()` inserts extra sets mid-workout. Weight auto-fills from the previous entry for the same move (`WorkoutSetPlanner.shouldReusePreviousSet`).
+- Unilateral sets allow either side first. Select the opposite side after logging; advance a planned set only when both sides of the saved set are logged.
 - Completing a workout bumps `completedWorkoutVersion` / `completedHiitWorkoutVersion` (consumed by `MainActivity` to refresh History/Moves/Stats) and triggers REST auto-upload via `RestApiSyncService` (injected here).
 - Run starts are delegated to `RunSessionService`; a fresh run enters a 5-second countdown state before active tracking and this mirrored state must be treated as an active session in `WorkoutUiState`. **Run finish loading:** `finishRun()` immediately switches the Workout tab to `isLoadingRunSummary = true` with `runLoadingStep = "Saving run data…"` before delegating to the service; when `onRunSessionStateChanged()` receives `FINISHED`, it advances the UI through `"Loading run summary…"`, `"Loading GPS points…"`, `"Processing records…"`, and map/finalization loading, then fills `lastCompletedRun`. Any load failure is caught into `runLoadingError`; `dismissRunLoadingError()` clears the loader and leaves a fallback message that the saved run can still be reviewed from History.
 - Template save/HIIT-template save handle name conflicts via `TemplateUpsertResult` / `HiitTemplateUpsertResult`, surfacing an overwrite prompt (`PendingTemplateOverwrite` / `PendingHiitTemplateOverwrite`).

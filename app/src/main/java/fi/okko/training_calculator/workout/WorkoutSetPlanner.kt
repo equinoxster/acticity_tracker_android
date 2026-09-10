@@ -3,8 +3,18 @@ package fi.okko.training_calculator.workout
 import fi.okko.training_calculator.data.LastLoopSet
 import fi.okko.training_calculator.data.LastLoopSetKey
 import fi.okko.training_calculator.data.MoveSide
+import fi.okko.training_calculator.data.WorkoutEntryItem
 
 object WorkoutSetPlanner {
+    fun isLatestSetComplete(entries: List<WorkoutEntryItem>): Boolean {
+        val latest = entries.maxByOrNull { it.entryId } ?: return false
+        val sides = entries.filter {
+            it.moveIdx == latest.moveIdx && it.setNo == latest.setNo && !it.isSkipped
+        }.map { it.side }.toSet()
+        return MoveSide.BOTH in sides ||
+            (MoveSide.LEFT in sides && MoveSide.RIGHT in sides)
+    }
+
     fun shouldReusePreviousSet(previousMoveId: Long?, selectedMoveId: Long): Boolean {
         return previousMoveId != null && previousMoveId == selectedMoveId
     }
