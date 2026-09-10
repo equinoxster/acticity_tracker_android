@@ -1152,7 +1152,12 @@ private fun HiitSessionCard(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                phaseLabel.uppercase(),
+                buildString {
+                    append(phaseLabel.uppercase())
+                    if (phase == HiitPhaseType.WORK || phase == HiitPhaseType.REST) {
+                        uiState.hiitCurrentRoundIndex?.let { append(" · Loop $it") }
+                    }
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = phaseContent
             )
