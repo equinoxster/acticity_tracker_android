@@ -17,7 +17,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.saveable.rememberSaveable
+import fi.okko.training_calculator.ui.common.TrainingBanner
+import fi.okko.training_calculator.ui.common.WorkoutModes
+import fi.okko.training_calculator.data.WorkoutMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +57,9 @@ import fi.okko.training_calculator.ui.common.formatDate
 
 @Composable
 fun RegimeScreen(
+    onOpenTemplates: () -> Unit,
+    workoutActive: Boolean,
+    onOpenWorkout: (WorkoutMode) -> Unit,
     uiState: RegimeUiState,
     onOpenStartPicker: () -> Unit,
     onStartPickerTemplateChanged: (Long) -> Unit,
@@ -92,11 +100,25 @@ fun RegimeScreen(
         }
 
         val timeline = uiState.timeline
+        if (workoutActive) {
+            Button(onClick = { onOpenWorkout(WorkoutMode.STANDARD) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.PlayArrow, null)
+                Text("Resume workout", Modifier.padding(8.dp))
+            }
+        }
         when {
-            timeline == null -> EmptyRegimeState(uiState, onOpenStartPicker, onOpenEditorCreate, onEditRegime, onDeleteRegime)
+            timeline == null -> {
+                if (!workoutActive) {
+                    TrainingBanner("TRAINING", "Train today", "Choose a workout or follow a saved schedule.")
+                    WorkoutModes(onChoose = onOpenWorkout)
+                }
+                EmptyRegimeState(onOpenTemplates, uiState, onOpenStartPicker, onStartPickerTemplateChanged,
+                    onOpenEditorCreate, onEditRegime, onDeleteRegime)
+            }
             timeline.activeRegime.status == RegimeStatus.COMPLETED ->
                 CompletedRegimeState(timeline, onOpenStartPicker, onRequestEndRegime)
-            else -> ActiveRegimeState(timeline, onStartScheduled, onOpenSubstitutePicker, onStartUnguided, onRequestEndRegime)
+            else -> ActiveRegimeState(timeline, workoutActive, onStartScheduled, onOpenSubstitutePicker,
+                onStartUnguided, onRequestEndRegime)
         }
 
         Spacer(Modifier.height(24.dp))
@@ -121,64 +143,74 @@ fun RegimeScreen(
 
 @Composable
 private fun EmptyRegimeState(
+    onOpenTemplates: () -> Unit,
     uiState: RegimeUiState,
     onOpenStartPicker: () -> Unit,
+    onSelectTemplate: (Long) -> Unit,
     onOpenEditorCreate: () -> Unit,
     onEditRegime: (Long) -> Unit,
     onDeleteRegime: (Long) -> Unit
 ) {
-    Text("No active regime", style = MaterialTheme.typography.titleLarge)
-    Text(
-        "Start a saved regime to follow a planned schedule, or create one.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(
-            onClick = onOpenStartPicker,
-            enabled = uiState.regimeTemplates.isNotEmpty(),
-            modifier = Modifier.weight(1f)
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Start a regime")
-        }
-        OutlinedButton(onClick = onOpenEditorCreate, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Create regime")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Saved regimes", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (uiState.regimeTemplates.isNotEmpty()) {
+            TextButton(onClick = onOpenEditorCreate) {
+                Icon(Icons.Filled.Add, null)
+                Text("New")
+            }
         }
     }
     if (uiState.regimeTemplates.isEmpty()) {
-        Text(
-            "You have no saved regimes yet.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    } else {
-        Text("Saved regimes", fontWeight = FontWeight.SemiBold)
-        uiState.regimeTemplates.forEach { regime ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(regime.name, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${regime.totalLoops} loop(s)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { onEditRegime(regime.id) }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit")
-                    }
-                    IconButton(onClick = { onDeleteRegime(regime.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
-                    }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Plan your week", style = MaterialTheme.typography.titleMedium)
+                Text("Combine strength and HIIT templates into a repeating schedule with rest days.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val needsTemplate = uiState.strengthTemplates.isEmpty() && uiState.hiitTemplates.isEmpty()
+                Button(onClick = if (needsTemplate) onOpenTemplates else onOpenEditorCreate) {
+                    Icon(Icons.Filled.Add, null)
+                    Text(if (needsTemplate) "Set up a template" else "Create regime", Modifier.padding(start = 6.dp))
                 }
             }
+        }
+    }
+    var pendingDelete by rememberSaveable { mutableStateOf<Long?>(null) }
+    uiState.regimeTemplates.forEach { regime ->
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(regime.name, style = MaterialTheme.typography.titleMedium)
+                    Text(if (regime.totalLoops == 1) "1 loop" else "${regime.totalLoops} loops",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { onEditRegime(regime.id) }) {
+                    Icon(Icons.Filled.Edit, "Edit ${regime.name}")
+                }
+                IconButton(onClick = { pendingDelete = regime.id }) {
+                    Icon(Icons.Filled.Delete, "Delete ${regime.name}", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            TextButton(onClick = {
+                onOpenStartPicker()
+                onSelectTemplate(regime.id)
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.PlayArrow, null)
+                Text("Start regime")
+            }
+        }
+        if (pendingDelete == regime.id) {
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text("Delete ${regime.name}?") },
+                text = { Text("This removes the saved schedule. You can’t undo this.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingDelete = null
+                        onDeleteRegime(regime.id)
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+            )
         }
     }
 }
@@ -186,35 +218,32 @@ private fun EmptyRegimeState(
 @Composable
 private fun ActiveRegimeState(
     timeline: RegimeTimeline,
+    workoutActive: Boolean,
     onStartScheduled: () -> Unit,
     onOpenSubstitutePicker: () -> Unit,
     onStartUnguided: () -> Unit,
     onRequestEndRegime: () -> Unit
 ) {
     val regime = timeline.activeRegime
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(regime.name, style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Loop ${regime.currentLoop} of ${regime.totalLoops}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    TrainingBanner("LOOP ${regime.currentLoop} OF ${regime.totalLoops}", regime.name,
+        "${timeline.completed.size} completed")
+    timeline.current?.let { current ->
+        if (!workoutActive) {
+            TodayCard(current, onStartScheduled, onOpenSubstitutePicker, onStartUnguided)
         }
-        TextButton(onClick = onRequestEndRegime) { Text("End") }
     }
 
     if (timeline.completed.isNotEmpty()) {
-        Text("Done", fontWeight = FontWeight.SemiBold)
-        timeline.completed.forEach { entry -> CompletedRow(entry) }
-    }
-
-    timeline.current?.let { current ->
-        TodayCard(current, onStartScheduled, onOpenSubstitutePicker, onStartUnguided)
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { expanded = !expanded }) {
+            Text("Completed (${timeline.completed.size})")
+            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
+        }
+        if (expanded) timeline.completed.forEach { entry -> CompletedRow(entry) }
     }
 
     if (timeline.upcoming.isNotEmpty()) {
-        Text("Upcoming (projected)", fontWeight = FontWeight.SemiBold)
+        Text("Projected schedule", style = MaterialTheme.typography.titleMedium)
         var lastLoop = timeline.current?.loopNo ?: regime.currentLoop
         timeline.upcoming.forEach { slot ->
             if (slot.loopNo != lastLoop) {
@@ -229,6 +258,9 @@ private fun ActiveRegimeState(
             UpcomingRow(slot)
         }
     }
+    TextButton(onClick = onRequestEndRegime) {
+        Text("End regime", color = MaterialTheme.colorScheme.error)
+    }
 }
 
 @Composable
@@ -238,32 +270,23 @@ private fun TodayCard(
     onOpenSubstitutePicker: () -> Unit,
     onStartUnguided: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
+    Card(Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Today", style = MaterialTheme.typography.labelLarge)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(current.templateName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                AssistChip(onClick = {}, label = { Text(kindLabel(current.kind)) })
-            }
-            Text(
-                "Due ${formatDate(current.projectedDueAtMillis)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(
-                onClick = onStartScheduled,
-                enabled = current.templateId != null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (current.templateId != null) "Start" else "Template deleted — substitute")
+            Text("Next up  ·  ${kindLabel(current.kind)}", color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge)
+            Text(current.templateName, style = MaterialTheme.typography.titleLarge)
+            Text("Due ${formatDate(current.projectedDueAtMillis)}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (current.templateId != null) {
+                Button(onClick = onStartScheduled, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.PlayArrow, null)
+                    Text("Start workout", Modifier.padding(6.dp))
+                }
+            } else {
+                Text("Template deleted. Choose a substitute or train unguided.")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onOpenSubstitutePicker, modifier = Modifier.weight(1f)) { Text("Substitute") }

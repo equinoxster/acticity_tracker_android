@@ -25,7 +25,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import fi.okko.training_calculator.ui.common.TrainingBanner
+import fi.okko.training_calculator.ui.common.WorkoutModes
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
@@ -125,7 +128,8 @@ fun WorkoutScreen(
     onDismissRunSummary: () -> Unit = {},
     onDismissRunLoadingError: () -> Unit = {},
     onUpdateRunTag: (String) -> Unit = {},
-    onSaveTreadmillDistance: (String) -> Unit = {}
+    onSaveTreadmillDistance: (String) -> Unit = {},
+    onOpenTemplates: () -> Unit = {}
 ) {
     val isWorkoutActive = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null ||
         uiState.isRunActive
@@ -137,15 +141,19 @@ fun WorkoutScreen(
         else -> uiState.selectedWorkoutMode
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    val setupModifier = if (!isWorkoutActive && activeMode != WorkoutMode.RUN) {
+        Modifier.verticalScroll(rememberScrollState())
+    } else Modifier
+    Column(modifier = modifier.fillMaxSize().then(setupModifier)) {
         // Only show the toggle if NO workout is active
         if (!isWorkoutActive) {
-            WorkoutModeToggle(selectedMode = activeMode, onWorkoutModeChanged = onWorkoutModeChanged)
+            WorkoutModes(onChoose = onWorkoutModeChanged, selected = activeMode)
             Spacer(modifier = Modifier.height(16.dp))
         }
 
         if (activeMode == WorkoutMode.STANDARD) {
             StandardWorkoutContent(
+                onOpenTemplates = onOpenTemplates,
                 uiState = uiState,
                 onSelectMove = onSelectMove,
                 onCreateMove = onCreateMove,
@@ -192,6 +200,7 @@ fun WorkoutScreen(
             )
         } else {
             HiitWorkoutContent(
+                onOpenTemplates = onOpenTemplates,
                 uiState = uiState,
                 onSelectHiitTemplate = onSelectHiitTemplate,
                 onStartHiitWorkoutFromTemplate = onStartHiitWorkoutFromTemplate,
@@ -199,56 +208,6 @@ fun WorkoutScreen(
                 onDiscardWorkout = onDiscardWorkout
             )
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WorkoutModeToggle(
-    selectedMode: WorkoutMode,
-    onWorkoutModeChanged: (WorkoutMode) -> Unit
-) {
-    val modes = listOf(
-        WorkoutMode.STANDARD to "Workout",
-        WorkoutMode.HIIT to "HIIT",
-        WorkoutMode.RUN to "Run"
-    )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        modes.forEachIndexed { index, (mode, label) ->
-            SegmentedButton(
-                selected = selectedMode == mode,
-                onClick = { onWorkoutModeChanged(mode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
-            ) {
-                Text(label)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyStateHeader(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = Icons.Filled.FitnessCenter,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-            modifier = Modifier.size(56.dp)
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -374,6 +333,7 @@ private fun CreateMoveButton(onCreateMove: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StandardWorkoutContent(
+    onOpenTemplates: () -> Unit,
     uiState: WorkoutUiState,
     onSelectMove: (Long) -> Unit,
     onCreateMove: () -> Unit,
@@ -421,10 +381,8 @@ private fun StandardWorkoutContent(
     )
 
     if (uiState.activeWorkoutId == null) {
-        EmptyStateHeader(
-            title = "No active workout",
-            subtitle = "Start an empty workout or begin from a saved template."
-        )
+        TrainingBanner("STRENGTH", "Free workout", "Choose moves and record sets as you go.")
+        Spacer(Modifier.height(12.dp))
         Button(
             onClick = onStartWorkout,
             modifier = Modifier
@@ -437,29 +395,33 @@ private fun StandardWorkoutContent(
         }
         Spacer(modifier = Modifier.height(8.dp))
 
-        var templateMenuExpanded by remember { mutableStateOf(false) }
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { templateMenuExpanded = true },
-                enabled = uiState.templates.isNotEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Text("Start from template")
+        if (uiState.templates.isEmpty()) {
+            OutlinedButton(onClick = onOpenTemplates, modifier = Modifier.fillMaxWidth()) {
+                Text("Set up a template")
             }
-            androidx.compose.material3.DropdownMenu(
-                expanded = templateMenuExpanded,
-                onDismissRequest = { templateMenuExpanded = false }
-            ) {
-                uiState.templates.forEach { template ->
-                    DropdownMenuItem(
-                        text = { Text(template.name) },
-                        onClick = {
-                            templateMenuExpanded = false
-                            onStartWorkoutFromTemplate(template.id)
-                        }
-                    )
+        } else {
+            var templateMenuExpanded by remember { mutableStateOf(false) }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { templateMenuExpanded = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Text("Start from template")
+                    Icon(Icons.Filled.ExpandMore, null)
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = templateMenuExpanded,
+                    onDismissRequest = { templateMenuExpanded = false }
+                ) {
+                    uiState.templates.forEach { template ->
+                        DropdownMenuItem(
+                            text = { Text(template.name) },
+                            onClick = {
+                                templateMenuExpanded = false
+                                onStartWorkoutFromTemplate(template.id)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1097,6 +1059,7 @@ private fun LoggedSetCard(
 
 @Composable
 private fun HiitWorkoutContent(
+    onOpenTemplates: () -> Unit,
     uiState: WorkoutUiState,
     onSelectHiitTemplate: (Long) -> Unit,
     onStartHiitWorkoutFromTemplate: (Long) -> Unit,
@@ -1104,10 +1067,14 @@ private fun HiitWorkoutContent(
     onDiscardWorkout: () -> Unit
 ) {
     if (uiState.activeHiitWorkoutId == null) {
-        EmptyStateHeader(
-            title = "No active HIIT workout",
-            subtitle = "Pick a HIIT template to get started."
-        )
+        TrainingBanner("HIIT", "Intervals", "Follow a timed sequence of work and rest rounds.")
+        Spacer(Modifier.height(16.dp))
+        if (uiState.hiitTemplates.isEmpty()) {
+            Button(onClick = onOpenTemplates, modifier = Modifier.fillMaxWidth()) {
+                Text("Set up a HIIT template")
+            }
+            return
+        }
         ReadOnlyDropdownPicker(
             label = "HIIT template",
             options = uiState.hiitTemplates,
@@ -1459,9 +1426,11 @@ private fun RunSetupCard(
     ) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true) onStartRun() else onRunPermissionDenied()
     }
+    TrainingBanner("RUN & WALK", "Track distance", "Use GPS outdoors or enter treadmill distance after training.")
+    Spacer(Modifier.height(12.dp))
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Run / Walk", style = MaterialTheme.typography.titleSmall)
+            Text("Activity", style = MaterialTheme.typography.titleMedium)
             val runTypes = listOf("running" to "Running", "walking" to "Walking", "treadmill" to "Treadmill")
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 runTypes.forEachIndexed { index, (value, label) ->

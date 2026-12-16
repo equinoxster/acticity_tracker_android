@@ -1,6 +1,10 @@
 package fi.okko.training_calculator.ui.theme
 
 import android.os.Build
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -33,6 +37,12 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = DarkOnSurface,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkOnSurfaceVariant,
+    surfaceContainerLowest = Color(0xFF0D0E19),
+    surfaceContainerLow = Color(0xFF161829),
+    surfaceContainer = Color(0xFF1E2034),
+    surfaceContainerHigh = Color(0xFF282B41),
+    surfaceContainerHighest = Color(0xFF33364D),
+    outlineVariant = Color(0xFF42455E),
     outline = DarkOutline
 )
 
@@ -59,6 +69,12 @@ private val LightColorScheme = lightColorScheme(
     onSurface = LightOnSurface,
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFEEF0FA),
+    surfaceContainerHighest = Color(0xFFE6E9F6),
+    outlineVariant = Color(0xFFD5D8E9),
     outline = LightOutline
 )
 
@@ -83,6 +99,12 @@ fun Training_calculatorTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = Shapes(
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp)
+        ),
         content = content
     )
 }

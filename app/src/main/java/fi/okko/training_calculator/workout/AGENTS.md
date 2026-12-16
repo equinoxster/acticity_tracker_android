@@ -2,19 +2,20 @@
 
 ## Purpose
 
-Active workout logging plus workout templates and HIIT (template authoring and live timed sessions). Backs both the **Workout** and **Templates** tabs.
+Active workout logging plus workout templates and HIIT (template authoring and live timed sessions). Backs both the **Workout** and **Templates** screens.
 
 ## Ownership
 
 - `WorkoutViewModel.kt` — the app's largest ViewModel (~1.4k lines); owns three concerns: standard logging, workout templates, and HIIT (templates + live workout).
 - `WorkoutScreen.kt` — the Workout tab UI.
-- `TemplateManagementScreen.kt` — the Templates tab UI (both standard and HIIT template editors).
+- `TemplateManagementScreen.kt` — the Templates screen under More (both standard and HIIT template editors).
 - `WorkoutSetPlanner.kt` — pure helpers for set completion, weight reuse, and previous-loop references.
 
 ## Local Contracts
 
-- One `WorkoutViewModel` instance is shared by the Workout and Templates tabs; all its callbacks are wired in `MainActivity`. Screens are stateless.
+- One `WorkoutViewModel` instance is shared by the Workout and Templates screens; all its callbacks are wired in `MainActivity`. Screens are stateless.
 - `WorkoutMode.STANDARD` vs `HIIT` toggles in-screen. HIIT workouts start only from a saved HIIT template; standard workouts start empty, from a template, or as a copy of a history workout.
+- Idle strength and HIIT link to Templates when none are saved. Templates defaults to strength when opened from Run, without changing the workout mode. Confirm deletion of the selected template before calling the ViewModel.
 - Copy-from-history mode prefills and locks moves while reps/weight stay editable; `addExtraSetInCopyMode()` inserts extra sets mid-workout. Weight auto-fills from the previous entry for the same move (`WorkoutSetPlanner.shouldReusePreviousSet`).
 - Unilateral sets allow either side first. Select the opposite side after logging; advance a planned set only when both sides of the saved set are logged.
 - Active HIIT shows the current loop number on the same line as Work/Rest, using the session's one-based round index; warm-up and cool-down omit it.
@@ -27,4 +28,4 @@ Active workout logging plus workout templates and HIIT (template authoring and l
 
 ## Verification
 
-`WorkoutCopyFlowInstrumentedTest`, `WorkoutScreenCopyModeUiTest` in `app/src/androidTest` (`./gradlew connectedAndroidTest`).
+`TrainingSetupUiTest`, `WorkoutCopyFlowInstrumentedTest`, `WorkoutScreenCopyModeUiTest` in `app/src/androidTest` (`./gradlew connectedAndroidTest`).

@@ -18,12 +18,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +47,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -257,7 +264,9 @@ private fun TrainingTrackerApp() {
             if (!focusMode) {
                 AppTopBar(
                     currentRoute = currentRoute,
-                    onSettingsClick = { navController.navigateTopLevel(Route.SETTINGS) }
+                    onSettingsClick = {
+                        if (currentRoute != Route.SETTINGS) navController.navigateTopLevel(Route.SETTINGS)
+                    }
                 )
             }
         },
@@ -300,7 +309,15 @@ private fun TrainingTrackerApp() {
                     )
                 } else {
                     RegimeScreen(
+                        onOpenTemplates = { navController.navigateTopLevel(Route.TEMPLATES) },
                         uiState = regimeViewModel.uiState,
+                        workoutActive = workoutViewModel.uiState.isAnyWorkoutActive,
+                        onOpenWorkout = { mode ->
+                            if (!workoutViewModel.uiState.isAnyWorkoutActive) {
+                                workoutViewModel.onWorkoutModeChanged(mode)
+                            }
+                            navController.navigateTopLevel(Route.WORKOUT)
+                        },
                         onOpenStartPicker = regimeViewModel::openStartPicker,
                         onStartPickerTemplateChanged = regimeViewModel::onStartPickerTemplateChanged,
                         onStartPickerDateChanged = regimeViewModel::onStartPickerDateChanged,
@@ -374,6 +391,7 @@ private fun TrainingTrackerApp() {
                     }
                 }
                 WorkoutScreen(
+                    onOpenTemplates = { navController.navigateTopLevel(Route.TEMPLATES) },
                     onCreateMove = editor::showCreateEditor,
                     uiState = workoutViewModel.uiState,
                     onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
@@ -656,23 +674,18 @@ private data class TopLevelDestination(
 private val bottomBarDestinations = listOf(
     TopLevelDestination(Route.REGIME, "Regime", Icons.Filled.CalendarMonth),
     TopLevelDestination(Route.WORKOUT, "Workout", Icons.Filled.FitnessCenter),
-    TopLevelDestination(Route.TEMPLATES, "Templates", Icons.AutoMirrored.Filled.ListAlt),
-    TopLevelDestination(Route.MOVES, "Moves", Icons.Filled.DirectionsRun),
     TopLevelDestination(Route.HISTORY, "History", Icons.Filled.History),
-    TopLevelDestination(Route.STATS, "Stats", Icons.Filled.BarChart),
+    TopLevelDestination(Route.STATS, "Stats", Icons.Filled.BarChart)
+)
+
+private val moreDestinations = listOf(
+    TopLevelDestination(Route.TEMPLATES, "Templates", Icons.AutoMirrored.Filled.ListAlt),
+    TopLevelDestination(Route.MOVES, "Moves", Icons.AutoMirrored.Filled.DirectionsRun),
     TopLevelDestination(Route.BODY, "Body", Icons.Filled.MonitorHeart)
 )
 
-private val routeTitles = mapOf(
-    Route.REGIME to "Regime",
-    Route.WORKOUT to "Workout",
-    Route.TEMPLATES to "Templates",
-    Route.MOVES to "Moves",
-    Route.HISTORY to "History",
-    Route.STATS to "Stats",
-    Route.SETTINGS to "Settings",
-    Route.BODY to "Body"
-)
+private val routeTitles = (bottomBarDestinations + moreDestinations)
+    .associate { it.route to it.label } + (Route.SETTINGS to "Settings")
 
 internal fun NavHostController.navigateTopLevel(route: String) {
     val startDestination = graph.findStartDestination()
@@ -715,11 +728,11 @@ private fun AppTopBar(
     currentRoute: String?,
     onSettingsClick: () -> Unit
 ) {
-    CenterAlignedTopAppBar(
+    TopAppBar(
         title = {
             Text(
                 text = routeTitles[currentRoute] ?: "Training Tracker",
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.headlineMedium
             )
         },
         actions = {
@@ -735,40 +748,58 @@ private fun AppTopBar(
                 )
             }
         },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background
         )
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppBottomBar(
     navController: NavHostController,
     currentRoute: String?
 ) {
-    // All six tabs must stay visible at once — a scrolling bar hides the trailing tabs
-    // with no affordance that they exist. Let NavigationBar distribute the width and keep
-    // labels to a single ellipsized line so they can't wrap on narrow screens.
-    NavigationBar {
+    val showMore = rememberSaveable { mutableStateOf(false) }
+    val colors = NavigationBarItemDefaults.colors(
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.primary
+    )
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         bottomBarDestinations.forEach { destination ->
             NavigationBarItem(
                 selected = currentRoute == destination.route,
-                onClick = { navController.navigateTopLevel(destination.route) },
-                icon = {
-                    Icon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.label
-                    )
+                onClick = {
+                    if (currentRoute != destination.route) navController.navigateTopLevel(destination.route)
                 },
-                label = {
-                    Text(
-                        destination.label,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                colors = colors,
+                icon = { Icon(destination.icon, contentDescription = null) },
+                label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
+        }
+        NavigationBarItem(
+            selected = moreDestinations.any { it.route == currentRoute },
+            onClick = { showMore.value = true },
+            colors = colors,
+            icon = { Icon(Icons.Filled.MoreHoriz, contentDescription = null) },
+            label = { Text("More") }
+        )
+    }
+    if (showMore.value) {
+        ModalBottomSheet(onDismissRequest = { showMore.value = false }) {
+            Text("More", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
+            moreDestinations.forEach { destination ->
+                ListItem(
+                    modifier = Modifier.clickable {
+                        showMore.value = false
+                        if (currentRoute != destination.route) navController.navigateTopLevel(destination.route)
+                    },
+                    leadingContent = { Icon(destination.icon, null, tint = MaterialTheme.colorScheme.primary) },
+                    headlineContent = { Text(destination.label) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+                )
+            }
         }
     }
 }

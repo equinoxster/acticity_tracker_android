@@ -32,6 +32,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import fi.okko.training_calculator.ui.common.TrainingBanner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -132,76 +135,82 @@ fun TemplateManagementScreen(
         return
     }
 
-    val editingBlocked = uiState.activeWorkoutId != null || uiState.activeHiitWorkoutId != null
+    val hiit = uiState.selectedWorkoutMode == WorkoutMode.HIIT
+    val editingBlocked = uiState.isAnyWorkoutActive
+    val selectedId = if (hiit) uiState.selectedHiitTemplateId else uiState.selectedTemplateId
+    val templates = if (hiit) uiState.hiitTemplates.map { it.id to it.name }
+        else uiState.templates.map { it.id to it.name }
+    val selected = templates.firstOrNull { it.first == selectedId }
+    val confirmDelete = remember(hiit, selectedId) { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TemplateModeToggle(
-            selectedMode = uiState.selectedWorkoutMode,
+            selectedMode = if (hiit) WorkoutMode.HIIT else WorkoutMode.STANDARD,
             onWorkoutModeChanged = onWorkoutModeChanged
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (uiState.selectedWorkoutMode == WorkoutMode.STANDARD) {
-            ReadOnlyDropdownPicker(
-                label = "Template",
-                options = uiState.templates,
-                selected = uiState.templates.firstOrNull { it.id == uiState.selectedTemplateId },
-                optionLabel = { it.name },
-                onSelect = { onSelectTemplate(it.id) },
-                placeholder = "Select template"
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-            TemplateActions(
-                createLabel = "Create template",
-                canEdit = uiState.selectedTemplateId != null && !editingBlocked,
-                canCreate = !editingBlocked,
-                canCopy = uiState.selectedTemplateId != null && !editingBlocked,
-                onCreate = onOpenTemplateEditorCreate,
-                onEdit = onOpenTemplateEditorEdit,
-                onCopy = onCopySelectedTemplate,
-                onDelete = onDeleteSelectedTemplate
+        Spacer(Modifier.height(16.dp))
+        if (templates.isEmpty()) {
+            TrainingBanner(
+                if (hiit) "HIIT" else "STRENGTH",
+                "Build a routine",
+                if (hiit) "Save moves, timers and rest periods for your next session."
+                else "Save moves, sets and weights to reuse in future workouts."
             )
         } else {
             ReadOnlyDropdownPicker(
-                label = "HIIT template",
-                options = uiState.hiitTemplates,
-                selected = uiState.hiitTemplates.firstOrNull { it.id == uiState.selectedHiitTemplateId },
-                optionLabel = { it.name },
-                onSelect = { onSelectHiitTemplate(it.id) },
-                placeholder = "Select HIIT template"
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-            TemplateActions(
-                createLabel = "Create HIIT template",
-                canEdit = uiState.selectedHiitTemplateId != null && !editingBlocked,
-                canCreate = !editingBlocked,
-                canCopy = uiState.selectedHiitTemplateId != null && !editingBlocked,
-                onCreate = onOpenHiitTemplateEditorCreate,
-                onEdit = onOpenHiitTemplateEditorEdit,
-                onCopy = onCopySelectedHiitTemplate,
-                onDelete = onDeleteSelectedHiitTemplate
+                label = if (hiit) "HIIT template" else "Strength template",
+                options = templates,
+                selected = selected,
+                optionLabel = { it.second },
+                onSelect = { if (hiit) onSelectHiitTemplate(it.first) else onSelectTemplate(it.first) },
+                placeholder = "Select template"
             )
         }
-
-        if (uiState.activeWorkoutId != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Finish the active workout before editing templates.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else if (uiState.activeHiitWorkoutId != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Finish the active HIIT workout before editing templates.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Spacer(Modifier.height(12.dp))
+        if (editingBlocked) {
+            Text("Finish your workout to edit templates.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Button(
+                onClick = if (hiit) onOpenHiitTemplateEditorCreate else onOpenTemplateEditorCreate,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, null)
+                Text(if (hiit) "Create HIIT template" else "Create template", Modifier.padding(start = 6.dp))
+            }
+            if (selected != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = if (hiit) onOpenHiitTemplateEditorEdit else onOpenTemplateEditorEdit,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Edit") }
+                    OutlinedButton(
+                        onClick = if (hiit) onCopySelectedHiitTemplate else onCopySelectedTemplate,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, null)
+                        Text("Copy", Modifier.padding(start = 6.dp))
+                    }
+                }
+                TextButton(onClick = { confirmDelete.value = true }) {
+                    Text("Delete template", color = MaterialTheme.colorScheme.error)
+                }
+                if (confirmDelete.value) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete.value = false },
+                        title = { Text("Delete ${selected.second}?") },
+                        text = { Text("You can’t undo this action.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmDelete.value = false
+                                if (hiit) onDeleteSelectedHiitTemplate() else onDeleteSelectedTemplate()
+                            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete.value = false }) { Text("Cancel") } }
+                    )
+                }
+            }
         }
-
+        if (hiit) uiState.hiitSessionMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
@@ -215,7 +224,7 @@ private fun TemplateModeToggle(
     selectedMode: WorkoutMode,
     onWorkoutModeChanged: (WorkoutMode) -> Unit
 ) {
-    val modes = listOf(WorkoutMode.STANDARD to "Workout templates", WorkoutMode.HIIT to "HIIT templates")
+    val modes = listOf(WorkoutMode.STANDARD to "Strength", WorkoutMode.HIIT to "HIIT")
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         modes.forEachIndexed { index, (mode, label) ->
             SegmentedButton(
@@ -225,53 +234,6 @@ private fun TemplateModeToggle(
             ) {
                 Text(label)
             }
-        }
-    }
-}
-
-@Composable
-private fun TemplateActions(
-    createLabel: String,
-    canCreate: Boolean,
-    canEdit: Boolean,
-    canCopy: Boolean,
-    onCreate: () -> Unit,
-    onEdit: () -> Unit,
-    onCopy: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Button(
-        onClick = onCreate,
-        enabled = canCreate,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(Icons.Filled.Add, contentDescription = null)
-        Spacer(modifier = Modifier.padding(start = 4.dp))
-        Text(createLabel)
-    }
-    Spacer(modifier = Modifier.height(8.dp))
-    Button(
-        onClick = onCopy,
-        enabled = canCopy,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(Icons.Filled.ContentCopy, contentDescription = null)
-        Spacer(modifier = Modifier.padding(start = 4.dp))
-        Text("Copy template")
-    }
-    Spacer(modifier = Modifier.height(8.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedButton(onClick = onEdit, enabled = canEdit, modifier = Modifier.weight(1f)) {
-            Text("Edit")
-        }
-        OutlinedButton(onClick = onDelete, enabled = canEdit, modifier = Modifier.weight(1f)) {
-            Text(
-                "Delete",
-                color = if (canEdit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
