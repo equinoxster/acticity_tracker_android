@@ -52,6 +52,7 @@ data class SettingsUiState(
     val useCm: Boolean = true,
     val usernameInput: String = "",
     val passwordInput: String = "",
+    val isReloggingIn: Boolean = false,
     val showLogoutConfirm: Boolean = false,
     val lastSuccessfulRestSyncAt: Long? = null,
 )
@@ -447,8 +448,12 @@ class SettingsViewModel(
         uiState = uiState.copy(passwordInput = value)
     }
 
+    fun setReloginVisible(visible: Boolean) {
+        uiState = uiState.copy(isReloggingIn = visible, passwordInput = "")
+    }
+
     fun login() {
-        val username = uiState.usernameInput.trim()
+        val username = uiState.loggedInUsername ?: uiState.usernameInput.trim()
         val password = uiState.passwordInput
         if (username.isEmpty() || password.isEmpty()) {
             uiState = uiState.copy(statusMessage = "Enter username and password.")
@@ -461,6 +466,7 @@ class SettingsViewModel(
                 is RestLoginResult.Success -> {
                     uiState = uiState.copy(
                         loggedInUsername = result.username,
+                        isReloggingIn = false,
                         passwordInput = "",
                         statusMessage = "Logged in as ${result.username}."
                     )

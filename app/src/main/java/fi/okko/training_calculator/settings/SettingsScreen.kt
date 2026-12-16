@@ -78,6 +78,7 @@ fun SettingsScreen(
     onUsernameInput: (String) -> Unit,
     onPasswordInput: (String) -> Unit,
     onLogin: () -> Unit,
+    onReloginVisibleChanged: (Boolean) -> Unit,
     onRequestLogout: () -> Unit,
     onConfirmLogout: () -> Unit,
     onDismissLogout: () -> Unit,
@@ -293,6 +294,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = uiState.restApiUrl,
                     onValueChange = onRestApiUrlChanged,
+                    enabled = !uiState.isBusy,
                     label = { Text("Server URL (e.g. https://192.168.3.5:8443)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -306,7 +308,13 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                } else {
+                    Text("Logged in as ${uiState.loggedInUsername}")
+                }
+
+                if (uiState.loggedInUsername == null || uiState.isReloggingIn) {
                     OutlinedTextField(
+                        enabled = !uiState.isBusy,
                         value = uiState.passwordInput,
                         onValueChange = onPasswordInput,
                         label = { Text("Password") },
@@ -314,12 +322,18 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Button(onClick = onLogin, enabled = !uiState.isBusy) {
-                        Text("Log in")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onLogin, enabled = !uiState.isBusy) {
+                            Text(if (uiState.isReloggingIn) "Log in again" else "Log in")
+                        }
+                        if (uiState.isReloggingIn) {
+                            TextButton(
+                                onClick = { onReloginVisibleChanged(false) },
+                                enabled = !uiState.isBusy
+                            ) { Text("Cancel") }
+                        }
                     }
                 } else {
-                    Text("Logged in as ${uiState.loggedInUsername}")
-
                     val restSyncAt = uiState.lastSuccessfulRestSyncAt
                     Text(
                         if (restSyncAt != null) {
@@ -332,6 +346,11 @@ fun SettingsScreen(
                     Button(onClick = onSyncNow, enabled = !uiState.isBusy) {
                         Text("Sync now")
                     }
+
+                    OutlinedButton(
+                        onClick = { onReloginVisibleChanged(true) },
+                        enabled = !uiState.isBusy
+                    ) { Text("Log in again") }
 
                     Button(
                         onClick = onRequestLogout,

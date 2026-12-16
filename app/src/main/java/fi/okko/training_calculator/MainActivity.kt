@@ -575,6 +575,7 @@ private fun TrainingTrackerApp() {
                     onUsernameInput = settingsViewModel::onUsernameInput,
                     onPasswordInput = settingsViewModel::onPasswordInput,
                     onLogin = settingsViewModel::login,
+                    onReloginVisibleChanged = settingsViewModel::setReloginVisible,
                     onRequestLogout = settingsViewModel::requestLogout,
                     onConfirmLogout = settingsViewModel::confirmLogout,
                     onDismissLogout = settingsViewModel::dismissLogout,
