@@ -291,7 +291,8 @@ class WorkoutViewModel(
         }
     }
 
-    fun refreshMoves() {
+    fun refreshMoves(createdMoveName: String? = null) {
+        val workoutId = uiState.activeWorkoutId
         viewModelScope.launch {
             val moves = withContext(Dispatchers.IO) {
                 moveRepository.getMoves(includeDisabled = true)
@@ -301,6 +302,10 @@ class WorkoutViewModel(
                 moves = moves,
                 selectedMoveId = if (selectedMoveStillAvailable) uiState.selectedMoveId else null
             )
+            if (createdMoveName != null && workoutId != null && workoutId == uiState.activeWorkoutId) {
+                val created = moves.firstOrNull { it.isEnabled && it.name == createdMoveName } ?: return@launch
+                if (uiState.isCopyModeActive) substituteCurrentMove(created.id) else onSelectMove(created.id)
+            }
         }
     }
 

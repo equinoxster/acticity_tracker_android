@@ -8,7 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
@@ -27,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -37,6 +42,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -48,6 +55,7 @@ import fi.okko.training_calculator.data.RegimeSlotKind
 import fi.okko.training_calculator.hiit.HiitSessionHolder
 import fi.okko.training_calculator.history.HistoryScreen
 import fi.okko.training_calculator.history.HistoryViewModel
+import fi.okko.training_calculator.moves.MoveEditor
 import fi.okko.training_calculator.moves.MoveManagementScreen
 import fi.okko.training_calculator.moves.MovesViewModel
 import fi.okko.training_calculator.navigation.Route
@@ -322,7 +330,42 @@ private fun TrainingTrackerApp() {
                     workoutViewModel.refreshEntries()
                     workoutViewModel.refreshRunTags()
                 }
+                // Keep the workout draft independent of edits in the Moves tab.
+                val editor: MovesViewModel = viewModel(key = "workoutMove", factory = factory)
+                LaunchedEffect(editor.uiState.moveCreatedVersion) {
+                    val name = editor.uiState.createdMoveName ?: return@LaunchedEffect
+                    workoutViewModel.refreshMoves(createdMoveName = name)
+                    movesViewModel.refreshMoves()
+                    editor.consumeCreatedMove()
+                }
+                if (editor.uiState.isEditorVisible) {
+                    Dialog(
+                        onDismissRequest = editor::cancelEditing,
+                        properties = DialogProperties(usePlatformDefaultWidth = false)
+                    ) {
+                        Surface(
+                            modifier = Modifier.widthIn(max = 520.dp).padding(12.dp),
+                            shape = MaterialTheme.shapes.extraLarge
+                        ) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                Text("Create new move", style = MaterialTheme.typography.titleLarge)
+                                MoveEditor(
+                                    uiState = editor.uiState,
+                                    onInputNameChange = editor::onInputNameChange,
+                                    onInputWeightNoteChange = editor::onInputWeightNoteChange,
+                                    onHeightChange = editor::onHeightChange,
+                                    onGroupChange = editor::onGroupChange,
+                                    onLateralityChange = editor::onLateralityChange,
+                                    onTrackingModeChange = editor::onTrackingModeChange,
+                                    onSave = editor::saveMove,
+                                    onCancelEdit = editor::cancelEditing
+                                )
+                            }
+                        }
+                    }
+                }
                 WorkoutScreen(
+                    onCreateMove = editor::showCreateEditor,
                     uiState = workoutViewModel.uiState,
                     onWorkoutModeChanged = workoutViewModel::onWorkoutModeChanged,
                     onSelectMove = workoutViewModel::onSelectMove,

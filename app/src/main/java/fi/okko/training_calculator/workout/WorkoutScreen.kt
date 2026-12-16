@@ -87,6 +87,7 @@ fun WorkoutScreen(
     modifier: Modifier = Modifier,
     onWorkoutModeChanged: (WorkoutMode) -> Unit = {},
     onSelectMove: (Long) -> Unit = {},
+    onCreateMove: () -> Unit = {},
     onSelectSide: (MoveSide) -> Unit = {},
     onRepsChanged: (String) -> Unit = {},
     onWeightChanged: (String) -> Unit = {},
@@ -147,6 +148,7 @@ fun WorkoutScreen(
             StandardWorkoutContent(
                 uiState = uiState,
                 onSelectMove = onSelectMove,
+                onCreateMove = onCreateMove,
                 onSelectSide = onSelectSide,
                 onRepsChanged = onRepsChanged,
                 onWeightChanged = onWeightChanged,
@@ -255,6 +257,7 @@ private fun EmptyStateHeader(title: String, subtitle: String) {
 private fun SubstituteMoveDialog(
     uiState: WorkoutUiState,
     onSubstituteMove: (Long) -> Unit,
+    onCreateMove: () -> Unit,
     onDismiss: () -> Unit
 ) {
     if (!uiState.isSubstituteMovePickerOpen) return
@@ -290,7 +293,12 @@ private fun SubstituteMoveDialog(
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onCreateMove()
+            }) { Text("Create new move") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
@@ -359,6 +367,7 @@ private fun RegimeSubstitutionDialog(
 private fun StandardWorkoutContent(
     uiState: WorkoutUiState,
     onSelectMove: (Long) -> Unit,
+    onCreateMove: () -> Unit,
     onSelectSide: (MoveSide) -> Unit,
     onRepsChanged: (String) -> Unit,
     onWeightChanged: (String) -> Unit,
@@ -393,6 +402,7 @@ private fun StandardWorkoutContent(
     SubstituteMoveDialog(
         uiState = uiState,
         onSubstituteMove = onSubstituteMove,
+        onCreateMove = onCreateMove,
         onDismiss = onDismissSubstituteMovePicker
     )
     RegimeSubstitutionDialog(
@@ -629,15 +639,22 @@ private fun StandardWorkoutContent(
     if (!uiState.isCopyModeActive) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        SearchableMovePicker(
-            label = "Move",
-            options = uiState.activeMoves,
-            selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
-            optionLabel = { it.name },
-            onSelect = { onSelectMove(it.id) },
-            placeholder = "Select move",
-            enabled = true
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchableMovePicker(
+                label = "Move",
+                options = uiState.activeMoves,
+                selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
+                optionLabel = { it.name },
+                onSelect = { onSelectMove(it.id) },
+                placeholder = "Select move",
+                modifier = Modifier.weight(1f),
+                enabled = true
+            )
+            TextButton(onClick = onCreateMove) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text("New move")
+            }
+        }
     }
 
     // Progressive overload hint

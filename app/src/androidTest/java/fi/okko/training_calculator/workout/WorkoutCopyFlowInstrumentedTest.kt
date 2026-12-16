@@ -14,6 +14,7 @@ import fi.okko.training_calculator.data.TrainingDbHelper
 import fi.okko.training_calculator.data.TemplateUpsertResult
 import fi.okko.training_calculator.data.WorkoutRepository
 import fi.okko.training_calculator.data.WorkoutTemplateEntry
+import fi.okko.training_calculator.moves.MovesViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,37 @@ class WorkoutCopyFlowInstrumentedTest {
         moveRepository = MoveRepository(helper)
         workoutRepository = WorkoutRepository(helper)
         regimeRepository = RegimeRepository(helper, workoutRepository)
+    }
+
+    @Test
+    fun createdMoveIsSavedAndSelectedWithoutRestartingWorkout() {
+        val workout = WorkoutViewModel(moveRepository, workoutRepository)
+        val editor = MovesViewModel(moveRepository)
+        workout.startWorkout()
+        waitUntil { workout.uiState.activeWorkoutId != null }
+        val workoutId = workout.uiState.activeWorkoutId
+
+        editor.showCreateEditor()
+        editor.onInputNameChange("  Split squat  ")
+        editor.onLateralityChange(Laterality.UNILATERAL)
+        editor.saveMove()
+        waitUntil { editor.uiState.moveCreatedVersion == 1 }
+        workout.refreshMoves(createdMoveName = editor.uiState.createdMoveName)
+        editor.consumeCreatedMove()
+
+        val saved = moveRepository.getMoves(includeDisabled = false).single { it.name == "Split squat" }
+        assertEquals(Laterality.UNILATERAL, saved.laterality)
+        waitUntil { workout.uiState.selectedMoveId == saved.id }
+        assertTrue(workout.uiState.activeMoves.contains(saved))
+
+        editor.showCreateEditor()
+        editor.onInputNameChange("SPLIT SQUAT")
+        editor.saveMove()
+        waitUntil { editor.uiState.inlineError != null }
+        assertTrue(editor.uiState.isEditorVisible)
+        assertEquals(1, editor.uiState.moveCreatedVersion)
+        assertEquals(workoutId, workout.uiState.activeWorkoutId)
+        assertEquals(saved.id, workout.uiState.selectedMoveId)
     }
 
     @Test
