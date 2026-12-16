@@ -24,9 +24,11 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         createHeartRateSampleTables(db)
         db.execSQL("CREATE UNIQUE INDEX moves_uuid_idx ON moves(uuid)")
         createRunRecordTable(db)
+        createCloneIndexes(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Tables created during this upgrade already include the latest columns.
         if (oldVersion < 5) {
             createHiitTables(db)
         }
@@ -44,16 +46,15 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         }
         if (oldVersion < 9) {
             createRegimeTables(db)
-        }
-        if (oldVersion < 10) {
+        } else if (oldVersion < 10) {
             db.execSQL("ALTER TABLE active_regime ADD COLUMN in_progress_template_id INTEGER")
             db.execSQL("ALTER TABLE regime_log ADD COLUMN fulfilled_template_id INTEGER")
         }
         if (oldVersion < 11) {
-            for (table in listOf(
-                "moves", "workout_templates", "hiit_templates",
-                "workouts", "hiit_workouts", "regime_templates", "active_regime"
-            )) {
+            val tables = mutableListOf("moves", "workout_templates", "workouts")
+            if (oldVersion >= 5) tables.addAll(listOf("hiit_templates", "hiit_workouts"))
+            if (oldVersion >= 9) tables.addAll(listOf("regime_templates", "active_regime"))
+            for (table in tables) {
                 db.execSQL("ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
             }
             createSyncTables(db)
@@ -84,10 +85,14 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         if (oldVersion < 19) {
             db.execSQL("ALTER TABLE workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
             db.execSQL("ALTER TABLE workouts ADD COLUMN max_heart_rate_bpm INTEGER")
-            db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
-            db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
-            db.execSQL("ALTER TABLE run_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
-            db.execSQL("ALTER TABLE run_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+            if (oldVersion >= 5) {
+                db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
+                db.execSQL("ALTER TABLE hiit_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+            }
+            if (oldVersion >= 13) {
+                db.execSQL("ALTER TABLE run_workouts ADD COLUMN avg_heart_rate_bpm INTEGER")
+                db.execSQL("ALTER TABLE run_workouts ADD COLUMN max_heart_rate_bpm INTEGER")
+            }
         }
         if (oldVersion < 20) {
             createHeartRateSampleTables(db)
@@ -99,11 +104,15 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             db.execSQL("ALTER TABLE workout_templates ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE workout_templates ADD COLUMN clone_owner_active_regime_id INTEGER")
             db.execSQL("ALTER TABLE workout_templates ADD COLUMN source_template_id INTEGER")
-            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN clone_owner_active_regime_id INTEGER")
-            db.execSQL("ALTER TABLE hiit_templates ADD COLUMN source_template_id INTEGER")
-            db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_id INTEGER")
-            db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_name TEXT")
+            if (oldVersion >= 5) {
+                db.execSQL("ALTER TABLE hiit_templates ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE hiit_templates ADD COLUMN clone_owner_active_regime_id INTEGER")
+                db.execSQL("ALTER TABLE hiit_templates ADD COLUMN source_template_id INTEGER")
+            }
+            if (oldVersion >= 9) {
+                db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_id INTEGER")
+                db.execSQL("ALTER TABLE active_regime_slots ADD COLUMN source_template_name TEXT")
+            }
             db.execSQL(
                 """
                 CREATE TABLE workout_template_move_flags (
@@ -116,8 +125,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 )
                 """.trimIndent()
             )
-            db.execSQL("CREATE INDEX idx_workout_templates_clone_owner ON workout_templates(clone_owner_active_regime_id)")
-            db.execSQL("CREATE INDEX idx_hiit_templates_clone_owner ON hiit_templates(clone_owner_active_regime_id)")
+            createCloneIndexes(db)
         }
     }
 
@@ -561,6 +569,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         db.execSQL("CREATE INDEX idx_regime_template_slots_template_id ON regime_template_slots(regime_template_id)")
         db.execSQL("CREATE INDEX idx_active_regime_slots_regime_id ON active_regime_slots(active_regime_id)")
         db.execSQL("CREATE INDEX idx_regime_log_regime_id ON regime_log(active_regime_id)")
+    }
+
+    private fun createCloneIndexes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX idx_workout_templates_clone_owner ON workout_templates(clone_owner_active_regime_id)")
         db.execSQL("CREATE INDEX idx_hiit_templates_clone_owner ON hiit_templates(clone_owner_active_regime_id)")
     }
