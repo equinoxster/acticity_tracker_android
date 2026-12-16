@@ -349,6 +349,15 @@ private fun TrainingTrackerApp() {
                         ) {
                             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                                 Text("Create new move", style = MaterialTheme.typography.titleLarge)
+                                val workout = workoutViewModel.uiState
+                                if (workout.isCopyModeActive) {
+                                    val planned = workout.remainingTemplateEntries.first()
+                                    Text(
+                                        "This saves the move to Moves and replaces ${planned.moveName} " +
+                                            "for its remaining sets. Logged sets stay unchanged.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
                                 MoveEditor(
                                     uiState = editor.uiState,
                                     onInputNameChange = editor::onInputNameChange,

@@ -362,6 +362,15 @@ private fun RegimeSubstitutionDialog(
     )
 }
 
+@Composable
+private fun CreateMoveButton(onCreateMove: () -> Unit) {
+    OutlinedButton(onClick = onCreateMove, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.Add, contentDescription = null)
+        Spacer(modifier = Modifier.size(8.dp))
+        Text("Create new move")
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StandardWorkoutContent(
@@ -454,6 +463,9 @@ private fun StandardWorkoutContent(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        CreateMoveButton(onCreateMove)
 
         if (uiState.inlineError != null) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -565,6 +577,9 @@ private fun StandardWorkoutContent(
         }
     }
 
+    Spacer(modifier = Modifier.height(4.dp))
+    CreateMoveButton(onCreateMove)
+
     if (uiState.isCopyModeActive) {
         var copyModeExpanded by remember { mutableStateOf(false) }
         Spacer(modifier = Modifier.height(8.dp))
@@ -637,24 +652,15 @@ private fun StandardWorkoutContent(
     }
 
     if (!uiState.isCopyModeActive) {
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchableMovePicker(
-                label = "Move",
-                options = uiState.activeMoves,
-                selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
-                optionLabel = { it.name },
-                onSelect = { onSelectMove(it.id) },
-                placeholder = "Select move",
-                modifier = Modifier.weight(1f),
-                enabled = true
-            )
-            TextButton(onClick = onCreateMove) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Text("New move")
-            }
-        }
+        SearchableMovePicker(
+            label = "Move",
+            options = uiState.activeMoves,
+            selected = uiState.activeMoves.firstOrNull { it.id == uiState.selectedMoveId },
+            optionLabel = { it.name },
+            onSelect = { onSelectMove(it.id) },
+            placeholder = "Select move",
+            enabled = true
+        )
     }
 
     // Progressive overload hint
