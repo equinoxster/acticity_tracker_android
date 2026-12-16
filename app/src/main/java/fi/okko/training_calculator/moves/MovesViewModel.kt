@@ -26,6 +26,9 @@ data class MovesUiState(
     val showDisabled: Boolean = false,
     val usedMoveDialog: MoveItem? = null,
     val moves: List<MoveItem> = emptyList(),
+    val isSaving: Boolean = false,
+    val createdMoveName: String? = null,
+    val moveCreatedVersion: Int = 0,
     val isEditorVisible: Boolean = false,
     val selectedHeight: MovementHeight = MovementHeight.LOWER,
     val selectedGroup: MovementGroup = MovementGroup.LEGS,
@@ -138,7 +141,12 @@ class MovesViewModel(
         uiState = clearedEditorState(isEditorVisible = true)
     }
 
+    fun consumeCreatedMove() {
+        uiState = uiState.copy(createdMoveName = null)
+    }
+
     fun cancelEditing() {
+        if (uiState.isSaving) return
         uiState = clearedEditorState(isEditorVisible = false)
     }
 
@@ -164,6 +172,7 @@ class MovesViewModel(
     }
 
     private fun doSaveMove() {
+        if (uiState.isSaving) return
         val editingId = uiState.editingMoveId
         val inputName = uiState.inputName
         val inputWeightNote = uiState.inputWeightNote.trim()
@@ -175,6 +184,7 @@ class MovesViewModel(
             uiState = uiState.copy(inlineError = "Weight note must be 200 characters or fewer.")
             return
         }
+        uiState = uiState.copy(isSaving = true)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
@@ -184,8 +194,12 @@ class MovesViewModel(
                 }
             }
 
+            uiState = uiState.copy(isSaving = false)
             uiState = when (result) {
-                MoveSaveResult.Saved -> clearedEditorState(isEditorVisible = false)
+                MoveSaveResult.Saved -> clearedEditorState(isEditorVisible = false).copy(
+                    createdMoveName = if (editingId == null) inputName.trim() else null,
+                    moveCreatedVersion = uiState.moveCreatedVersion + if (editingId == null) 1 else 0
+                )
 
                 MoveSaveResult.EmptyName -> uiState.copy(
                     inlineError = "Move name cannot be empty."

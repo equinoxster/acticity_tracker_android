@@ -90,155 +90,10 @@ fun MoveManagementScreen(
             }
             Spacer(modifier = Modifier.height(6.dp))
         } else {
-            OutlinedTextField(
-                value = uiState.inputName,
-                onValueChange = onInputNameChange,
-                label = {
-                    Text(if (uiState.isEditing) "Edit move name" else "New move name")
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                isError = uiState.inlineError != null
+            MoveEditor(
+                uiState, onInputNameChange, onInputWeightNoteChange, onHeightChange,
+                onGroupChange, onLateralityChange, onTrackingModeChange, onSave, onCancelEdit
             )
-
-            if (uiState.selectedTrackingMode == TrackingMode.WEIGHT) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = uiState.inputWeightNote,
-                    onValueChange = onInputWeightNoteChange,
-                    label = { Text("Weight note (optional)") },
-                    supportingText = {
-                        Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
-                    minLines = 2,
-                    maxLines = 3
-                )
-            }
-
-            if (uiState.inlineError != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text("Upper, Lower, or Core?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedHeight == MovementHeight.UPPER,
-                        onClick = { onHeightChange(MovementHeight.UPPER) }
-                    )
-                    Text("Upper")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedHeight == MovementHeight.LOWER,
-                        onClick = { onHeightChange(MovementHeight.LOWER) }
-                    )
-                    Text("Lower")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedHeight == MovementHeight.CORE,
-                        onClick = { onHeightChange(MovementHeight.CORE) }
-                    )
-                    Text("Core")
-                }
-            }
-
-            if (uiState.selectedHeight != MovementHeight.CORE) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = uiState.selectedGroup == MovementGroup.LEGS,
-                            onClick = { onGroupChange(MovementGroup.LEGS) }
-                        )
-                        Text("Legs")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = uiState.selectedGroup == MovementGroup.PUSH,
-                            onClick = { onGroupChange(MovementGroup.PUSH) }
-                        )
-                        Text("Push")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = uiState.selectedGroup == MovementGroup.PULL,
-                            onClick = { onGroupChange(MovementGroup.PULL) }
-                        )
-                        Text("Pull")
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text("Sides?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedLaterality == Laterality.BILATERAL,
-                        onClick = { onLateralityChange(Laterality.BILATERAL) }
-                    )
-                    Text("Both at once")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedLaterality == Laterality.UNILATERAL,
-                        onClick = { onLateralityChange(Laterality.UNILATERAL) }
-                    )
-                    Text("One side at a time")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text("Track by:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedTrackingMode == TrackingMode.WEIGHT,
-                        enabled = !uiState.isTrackingModeLocked,
-                        onClick = { onTrackingModeChange(TrackingMode.WEIGHT) }
-                    )
-                    Text("Weight")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = uiState.selectedTrackingMode == TrackingMode.TIME,
-                        enabled = !uiState.isTrackingModeLocked,
-                        onClick = { onTrackingModeChange(TrackingMode.TIME) }
-                    )
-                    Text("Time (seconds)")
-                }
-            }
-            if (uiState.isTrackingModeLocked) {
-                Text(
-                    "Locked — move already used in a workout",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSave) {
-                    Text(if (uiState.isEditing) "Save" else "Create")
-                }
-                TextButton(onClick = onCancelEdit) {
-                    Text("Cancel")
-                }
-            }
-
             Spacer(modifier = Modifier.height(12.dp))
         }
 
@@ -350,3 +205,166 @@ private fun MoveRow(
 }
 
 
+
+
+@Composable
+internal fun MoveEditor(
+    uiState: MovesUiState,
+    onInputNameChange: (String) -> Unit,
+    onInputWeightNoteChange: (String) -> Unit,
+    onHeightChange: (MovementHeight) -> Unit,
+    onGroupChange: (MovementGroup) -> Unit,
+    onLateralityChange: (Laterality) -> Unit,
+    onTrackingModeChange: (TrackingMode) -> Unit,
+    onSave: () -> Unit,
+    onCancelEdit: () -> Unit,
+) {
+    OutlinedTextField(
+        value = uiState.inputName,
+        onValueChange = onInputNameChange,
+        label = {
+            Text(if (uiState.isEditing) "Edit move name" else "New move name")
+        },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        isError = uiState.inlineError != null
+    )
+
+    if (uiState.selectedTrackingMode == TrackingMode.WEIGHT) {
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = uiState.inputWeightNote,
+            onValueChange = onInputWeightNoteChange,
+            label = { Text("Weight note (optional)") },
+            supportingText = {
+                Text("${uiState.inputWeightNote.length}/${MovesViewModel.MAX_WEIGHT_NOTE_LENGTH}")
+            },
+            modifier = Modifier.fillMaxWidth(),
+            isError = uiState.inlineError == "Weight note must be 200 characters or fewer.",
+            minLines = 2,
+            maxLines = 3
+        )
+    }
+
+    if (uiState.inlineError != null) {
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(uiState.inlineError, color = MaterialTheme.colorScheme.error)
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text("Upper, Lower, or Core?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedHeight == MovementHeight.UPPER,
+                onClick = { onHeightChange(MovementHeight.UPPER) }
+            )
+            Text("Upper")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedHeight == MovementHeight.LOWER,
+                onClick = { onHeightChange(MovementHeight.LOWER) }
+            )
+            Text("Lower")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedHeight == MovementHeight.CORE,
+                onClick = { onHeightChange(MovementHeight.CORE) }
+            )
+            Text("Core")
+        }
+    }
+
+    if (uiState.selectedHeight != MovementHeight.CORE) {
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text("Legs, Push, or Pull?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.LEGS,
+                    onClick = { onGroupChange(MovementGroup.LEGS) }
+                )
+                Text("Legs")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.PUSH,
+                    onClick = { onGroupChange(MovementGroup.PUSH) }
+                )
+                Text("Push")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = uiState.selectedGroup == MovementGroup.PULL,
+                    onClick = { onGroupChange(MovementGroup.PULL) }
+                )
+                Text("Pull")
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text("Sides?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedLaterality == Laterality.BILATERAL,
+                onClick = { onLateralityChange(Laterality.BILATERAL) }
+            )
+            Text("Both at once")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedLaterality == Laterality.UNILATERAL,
+                onClick = { onLateralityChange(Laterality.UNILATERAL) }
+            )
+            Text("One side at a time")
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text("Track by:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedTrackingMode == TrackingMode.WEIGHT,
+                enabled = !uiState.isTrackingModeLocked,
+                onClick = { onTrackingModeChange(TrackingMode.WEIGHT) }
+            )
+            Text("Weight")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = uiState.selectedTrackingMode == TrackingMode.TIME,
+                enabled = !uiState.isTrackingModeLocked,
+                onClick = { onTrackingModeChange(TrackingMode.TIME) }
+            )
+            Text("Time (seconds)")
+        }
+    }
+    if (uiState.isTrackingModeLocked) {
+        Text(
+            "Locked — move already used in a workout",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onSave, enabled = !uiState.isSaving) {
+            Text(if (uiState.isEditing) "Save" else "Create")
+        }
+        TextButton(onClick = onCancelEdit, enabled = !uiState.isSaving) {
+            Text("Cancel")
+        }
+    }
+}

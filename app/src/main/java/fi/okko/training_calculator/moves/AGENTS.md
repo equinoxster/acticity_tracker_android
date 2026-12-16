@@ -12,6 +12,7 @@ Manage the catalog of exercises ("moves") used across workouts and templates.
 
 - A move has a name (unique, `COLLATE NOCASE`), `movementHeight` (UPPER/LOWER), `movementGroup` (LEGS/PUSH/PULL), a `weightNote`, and an enabled flag.
 - A move may be **deleted only if never used** (`MoveItem.isUsed`); used moves can only be disabled. When delete is blocked, the screen offers a dialog that disables instead.
+- The Moves tab and workout dialog reuse `MoveEditor` with independent drafts. Successful creations publish the trimmed unique name and increment `moveCreatedVersion`.
 - The `showDisabled` filter is session-only and not persisted.
 - Save/delete outcomes come back as `MoveSaveResult` / `MoveDeleteResult` from `data/MoveRepository`; validation and duplicate handling are driven by those, not exceptions.
 - `MAX_WEIGHT_NOTE_LENGTH` caps the weight note.
