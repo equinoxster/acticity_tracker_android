@@ -115,12 +115,12 @@ class HeartRateMonitor(private val context: Context) {
             _state.value = _state.value.copy(statusMessage = "Device not found.")
             return
         }
-        if (device.bondState == BluetoothDevice.BOND_BONDED) {
-            refreshPairedDevices()
-            _state.value = _state.value.copy(statusMessage = "Device already paired.")
-            return
-        }
         val started = try {
+            if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                refreshPairedDevices()
+                _state.value = _state.value.copy(statusMessage = "Device already paired.")
+                return
+            }
             device.createBond()
         } catch (_: SecurityException) {
             _state.value = _state.value.copy(statusMessage = "Bluetooth permission denied.")
@@ -136,19 +136,7 @@ class HeartRateMonitor(private val context: Context) {
 
     fun disconnect() {
         stopScan()
-        val current = gatt
-        gatt = null
-        current?.close()
-        _state.value = _state.value.copy(
-            isScanning = false,
-            isConnecting = false,
-            isConnected = false,
-            currentHeartRateBpm = null,
-            deviceAddress = null,
-            deviceName = null,
-            statusMessage = "Heart-rate monitor disconnected."
-        )
-        refreshPairedDevices()
+        finishDisconnect("Heart-rate monitor disconnected.")
     }
 
     private fun startScan() {
@@ -208,23 +196,25 @@ class HeartRateMonitor(private val context: Context) {
 
     private fun connectToDevice(device: BluetoothDevice) {
         stopScan()
-        _state.value = _state.value.copy(
-            isScanning = false,
-            isConnecting = true,
-            isConnected = false,
-            currentHeartRateBpm = null,
-            deviceAddress = device.address,
-            deviceName = device.name ?: device.address,
-            statusMessage = "Connecting to ${device.name ?: "monitor"}…"
-        )
         if (!hasBluetoothPermissions()) {
             _state.value = _state.value.copy(
+                isScanning = false,
                 isConnecting = false,
                 statusMessage = "Bluetooth permission denied."
             )
             return
         }
         try {
+            val name = device.name
+            _state.value = _state.value.copy(
+                isScanning = false,
+                isConnecting = true,
+                isConnected = false,
+                currentHeartRateBpm = null,
+                deviceAddress = device.address,
+                deviceName = name ?: device.address,
+                statusMessage = "Connecting to ${name ?: "monitor"}…"
+            )
             gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             } else {
@@ -232,6 +222,7 @@ class HeartRateMonitor(private val context: Context) {
             }
         } catch (_: SecurityException) {
             _state.value = _state.value.copy(
+                isScanning = false,
                 isConnecting = false,
                 statusMessage = "Bluetooth permission denied."
             )
@@ -249,18 +240,18 @@ class HeartRateMonitor(private val context: Context) {
                 try {
                     gatt.discoverServices()
                 } catch (_: SecurityException) {
-                    disconnectWithError("Bluetooth permission denied.")
+                    finishDisconnect("Bluetooth permission denied.")
                 }
                 return
             }
-            disconnectWithError("Heart-rate monitor disconnected.")
+            finishDisconnect("Heart-rate monitor disconnected.")
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             val service: BluetoothGattService? = gatt.getService(serviceUuid)
             val characteristic: BluetoothGattCharacteristic? = service?.getCharacteristic(measurementUuid)
             if (characteristic == null) {
-                disconnectWithError("Heart-rate service not found.")
+                finishDisconnect("Heart-rate service not found.")
                 return
             }
             try {
@@ -276,7 +267,7 @@ class HeartRateMonitor(private val context: Context) {
                     statusMessage = "Heart-rate monitor connected."
                 )
             } catch (_: SecurityException) {
-                disconnectWithError("Bluetooth permission denied.")
+                finishDisconnect("Bluetooth permission denied.")
             }
         }
 
@@ -297,16 +288,23 @@ class HeartRateMonitor(private val context: Context) {
         }
     }
 
-    private fun disconnectWithError(message: String) {
+    private fun finishDisconnect(message: String) {
         val current = gatt
         gatt = null
-        current?.close()
+        val status = try {
+            current?.close()
+            message
+        } catch (_: SecurityException) {
+            "Bluetooth permission denied."
+        }
         _state.value = _state.value.copy(
             isScanning = false,
             isConnecting = false,
             isConnected = false,
             currentHeartRateBpm = null,
-            statusMessage = message
+            deviceAddress = null,
+            deviceName = null,
+            statusMessage = status
         )
         refreshPairedDevices()
     }
@@ -338,12 +336,24 @@ class HeartRateMonitor(private val context: Context) {
     }
 
     private fun upsertDiscoveredDevice(device: BluetoothDevice) {
-        val name = device.name
+        val name: String?
+        val paired: Boolean
+        try {
+            name = device.name
+            paired = device.bondState == BluetoothDevice.BOND_BONDED
+        } catch (_: SecurityException) {
+            stopScan()
+            _state.value = _state.value.copy(
+                isScanning = false,
+                statusMessage = "Bluetooth permission denied."
+            )
+            return
+        }
         val previous = discoveredDevicesByAddress[device.address]
         discoveredDevicesByAddress[device.address] = HeartRateDevice(
             address = device.address,
             name = if (!name.isNullOrBlank()) name else previous?.name,
-            isPaired = device.bondState == BluetoothDevice.BOND_BONDED
+            isPaired = paired
         )
         publishDiscoveredDevices()
     }
