@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Exercise Tracker</string>
+    <string name="video_loading">Loading video…</string>
+    <string name="video_timeout">YouTube did not load in time. Check your connection or try again.</string>
+    <string name="video_error">YouTube could not play this video (%1$s).</string>
+    <string name="video_restricted">This video can only be played on YouTube.</string>
+    <string name="video_retry">Retry</string>
+    <string name="video_external">Open in YouTube</string>
+    <string name="video_close">Close</string>
 </resources>

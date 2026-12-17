@@ -19,6 +19,7 @@ fragment = "1.8.5"
 exifinterface = "1.3.7"
 
 [libraries]
+youtube-player = { module = "com.pierfrancescosoffritti.androidyoutubeplayer:core", version = "13.1.0" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
