@@ -1,49 +1,50 @@
-# Training Calculator
+# Training Calculator for Android
 
-Training Calculator is an Android workout tracker for strength and HIIT training.
-It stores data locally on your device (SQLite) and can optionally sync backups.
+Track strength workouts, HIIT sessions, runs, and walks on your phone. The app saves your training history locally in SQLite, so you can start a workout without an account or a network connection.
 
-## What you can do
+## Training and progress
 
-- Log strength workouts with sets, reps, and weight.
-- Build reusable workout templates and start sessions from them.
-- Run HIIT workouts from HIIT templates (with warmup, rounds, and cooldown).
-- Manage your move library (create, edit, enable/disable).
-- Review workout history and reuse old workouts.
-- View stats for training progress and move-level trends.
-- Export/import data and use optional SMB or REST sync from Settings.
+- Build reusable templates, manage exercises, or repeat a previous workout.
+- Log sets, reps, and weights. Skipped sets stay in workout history and are excluded from training statistics.
+- Run timed HIIT intervals with a warmup, rounds, and cooldown.
+- Record outdoor routes with GPS or log a treadmill session. Review personal records and heart rate when available.
+- Track weight, body measurements, blood pressure, and progress photos over time.
 
-Skipped planned sets in template copy mode are saved in workout history, but excluded from workout and move statistics.
+## Run the app
 
-## Install and run with Android Studio
+Clone the project and open the directory containing `settings.gradle.kts` in Android Studio.
 
-### Requirements
+```bash
+git clone https://github.com/equinoxster/acticity_tracker_android.git
+cd acticity_tracker_android
+```
 
-- Android Studio (latest stable recommended)
-- Android SDK installed (via Android Studio SDK Manager)
-- A device or emulator (Android 7.0+ / API 24+)
+1. Install Android SDK Platform 36.1 through SDK Manager and let Gradle sync.
+2. Select the `app` configuration and a device or emulator running Android 7.0 (API 24) or later.
+3. Click **Run**. Start with a workout template or create an exercise of your own.
 
-### Steps
+## Backups and sync
 
-1. Open Android Studio.
-2. Select **Open** and choose this folder:
-   - `/home/okko/AndroidStudioProjects/Training_calculator`
-3. Wait for Gradle sync to finish.
-4. Select a connected device or start an emulator.
-5. Click **Run** (green play button).
+Use **Settings** to export or import data, configure an SMB share, or connect to the [self-hosted sync server](https://github.com/equinoxster/activity_tracker_backend).
 
-## Optional command-line build check
+To share your history with the [web dashboard](https://github.com/equinoxster/activity_tracker_web), open **Settings → Account**, enter the server address (for example, `https://192.168.1.20:8443`), and log in. Use the same account in the browser. The address must be reachable from the phone and match the server certificate.
 
-From the project root:
+Before changing devices, check the last successful sync and back up any unsynced data. Uninstalling the app removes its local storage.
+
+## Build and check
+
+Run these commands from the repository root with the Android SDK configured.
 
 ```bash
 ./gradlew assembleDebug
+./gradlew test
+./gradlew lint
 ```
 
-This builds a debug APK and confirms the project compiles.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. On Windows, use `gradlew.bat` in place of `./gradlew`.
 
-## Notes
+The app uses Kotlin, Jetpack Compose, and Material 3. Start with [MainActivity.kt](app/src/main/java/fi/okko/training_calculator/MainActivity.kt) for navigation and ViewModel setup.
 
-- This repo contains only the Android app (no backend server).
-- If README details ever conflict with the app behavior, code is the source of truth.
+## License
 
+[MIT](LICENSE)
