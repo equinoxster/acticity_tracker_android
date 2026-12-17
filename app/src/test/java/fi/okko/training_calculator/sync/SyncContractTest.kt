@@ -15,7 +15,7 @@ class SyncContractTest {
                 uuid = "9d59e1dc-1e4a-3090-8a56-42ef279b760d",
                 name = "Squat", movementHeight = "LOWER", movementGroup = "LEGS",
                 weightNote = "barbell", isEnabled = true, laterality = "BILATERAL",
-                trackingMode = "WEIGHT", updatedAt = 101
+                trackingMode = "WEIGHT", updatedAt = 101, youtubeUrl = "https://youtu.be/CayG6UYqL8g"
             )
         ),
         workoutTemplates = listOf(

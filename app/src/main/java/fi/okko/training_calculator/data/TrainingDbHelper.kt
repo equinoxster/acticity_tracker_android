@@ -127,6 +127,9 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             )
             createCloneIndexes(db)
         }
+        if (oldVersion < 23) {
+            db.execSQL("ALTER TABLE moves ADD COLUMN youtube_url TEXT")
+        }
     }
 
     private fun createHeartRateSampleTables(db: SQLiteDatabase) {
@@ -315,6 +318,7 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 is_enabled INTEGER NOT NULL DEFAULT 1,
                 movement_height TEXT NOT NULL DEFAULT 'LOWER',
                 movement_group TEXT NOT NULL DEFAULT 'LEGS',
+                youtube_url TEXT,
                 weight_note TEXT NOT NULL DEFAULT '',
                 laterality TEXT NOT NULL DEFAULT 'BILATERAL',
                 tracking_mode TEXT NOT NULL DEFAULT 'WEIGHT',
@@ -578,6 +582,6 @@ class TrainingDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     companion object {
         private const val DB_NAME = "training_tracker.db"
-        const val SCHEMA_VERSION = 22
+        const val SCHEMA_VERSION = 23
     }
 }

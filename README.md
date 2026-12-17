@@ -31,6 +31,10 @@ To share your history with the [web dashboard](https://github.com/equinoxster/ac
 
 Before changing devices, check the last successful sync and back up any unsynced data. Uninstalling the app removes its local storage.
 
+### REST API Sync Contract
+
+Moves accept an optional `youtube_url` string. A missing field preserves a saved override during sync. When no override exists, Android and web look up the built-in video by move name. An empty string clears the video. Apply server migration `0016_move_videos.sql` before syncing edits.
+
 ## Build and check
 
 Run these commands from the repository root with the Android SDK configured.

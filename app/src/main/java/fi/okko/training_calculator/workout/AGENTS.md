@@ -13,6 +13,7 @@ Active workout logging plus workout templates and HIIT (template authoring and l
 
 ## Local Contracts
 
+- Offer MoveVideoButton for the current free, planned or HIIT move when a link resolves. Playback leaves workout state and timers alone.
 - One `WorkoutViewModel` instance is shared by the Workout and Templates screens; all its callbacks are wired in `MainActivity`. Screens are stateless.
 - `WorkoutMode.STANDARD` vs `HIIT` toggles in-screen. HIIT workouts start only from a saved HIIT template; standard workouts start empty, from a template, or as a copy of a history workout.
 - Idle strength and HIIT link to Templates when none are saved. Templates defaults to strength when opened from Run, without changing the workout mode. Confirm deletion of the selected template before calling the ViewModel.

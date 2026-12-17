@@ -10,6 +10,7 @@ Manage the catalog of exercises ("moves") used across workouts and templates.
 
 ## Local Contracts
 
+- MoveEditor accepts optional HTTPS YouTube links. MoveVideoButton creates the embedded player only on request and releases it on dismissal.
 - A move has a name (unique, `COLLATE NOCASE`), `movementHeight` (UPPER/LOWER), `movementGroup` (LEGS/PUSH/PULL), a `weightNote`, and an enabled flag.
 - A move may be **deleted only if never used** (`MoveItem.isUsed`); used moves can only be disabled. When delete is blocked, the screen offers a dialog that disables instead.
 - The Moves tab and workout dialog reuse `MoveEditor` with independent drafts. Successful creations publish the trimmed unique name and increment `moveCreatedVersion`.
@@ -19,4 +20,4 @@ Manage the catalog of exercises ("moves") used across workouts and templates.
 
 ## Verification
 
-No package-specific tests; `./gradlew assembleDebug` / `lint`.
+Video link and catalog tests live in MoveVideosTest. Run `./gradlew assembleDebug` / `lint`.

@@ -19,7 +19,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     COALESCE(m.laterality, 'BILATERAL') as laterality,
                     COALESCE(m.weight_note, '') as weight_note,
                     COALESCE(m.tracking_mode, 'WEIGHT') as tracking_mode,
-                    COALESCE(m.updated_at, 0) as updated_at
+                    COALESCE(m.updated_at, 0) as updated_at, m.youtube_url
                 FROM moves m
                 """.trimIndent()
             )
@@ -47,7 +47,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                     movementGroup = try { MovementGroup.valueOf(groupStr) } catch (_: Exception) { MovementGroup.LEGS },
                     laterality = try { Laterality.valueOf(lateralityStr) } catch (_: Exception) { Laterality.BILATERAL },
                     trackingMode = try { TrackingMode.valueOf(trackingModeStr) } catch (_: Exception) { TrackingMode.WEIGHT },
-                    updatedAtMillis = cursor.getLong(9)
+                    updatedAtMillis = cursor.getLong(9),
+                    youtubeUrl = cursor.getString(10)
                 )
             }
             return items
@@ -60,7 +61,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementGroup: MovementGroup = MovementGroup.LEGS,
         weightNote: String = "",
         laterality: Laterality = Laterality.BILATERAL,
-        trackingMode: TrackingMode = TrackingMode.WEIGHT
+        trackingMode: TrackingMode = TrackingMode.WEIGHT,
+        youtubeUrl: String? = null
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
@@ -73,6 +75,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("is_enabled", 1)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
+                youtubeUrl?.let { put("youtube_url", it) }
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
                 put("tracking_mode", trackingMode.name)
@@ -95,7 +98,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         movementGroup: MovementGroup = MovementGroup.LEGS,
         weightNote: String = "",
         laterality: Laterality = Laterality.BILATERAL,
-        trackingMode: TrackingMode = TrackingMode.WEIGHT
+        trackingMode: TrackingMode = TrackingMode.WEIGHT,
+        youtubeUrl: String? = null
     ): MoveSaveResult {
         val normalized = name.trim()
         if (normalized.isEmpty()) return MoveSaveResult.EmptyName
@@ -114,6 +118,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("name", normalized)
                 put("movement_height", movementHeight.name)
                 put("movement_group", movementGroup.name)
+                youtubeUrl?.let { put("youtube_url", it) }
                 put("weight_note", normalizedWeightNote)
                 put("laterality", laterality.name)
                 put("tracking_mode", trackingMode.name)
@@ -313,7 +318,8 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         laterality: String = "BILATERAL",
         trackingMode: String = "WEIGHT",
         updatedAtMillis: Long = System.currentTimeMillis(),
-        uuid: String? = null
+        uuid: String? = null,
+        youtubeUrl: String? = null
     ): Long? {
         val normalized = name.trim()
         if (normalized.isEmpty()) return null
@@ -327,6 +333,7 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
                 put("is_enabled", if (isEnabled) 1 else 0)
                 put("movement_height", movementHeight)
                 put("movement_group", movementGroup)
+                youtubeUrl?.let { put("youtube_url", it) }
                 put("weight_note", weightNote.trim())
                 put("laterality", laterality)
                 put("tracking_mode", trackingMode)
@@ -351,12 +358,14 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         isEnabled: Boolean,
         laterality: String,
         trackingMode: String,
-        updatedAtMillis: Long
+        updatedAtMillis: Long,
+        youtubeUrl: String? = null
     ): Boolean {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("movement_height", movementHeight)
             put("movement_group", movementGroup)
+            youtubeUrl?.let { put("youtube_url", it) }
             put("weight_note", weightNote.trim())
             put("is_enabled", if (isEnabled) 1 else 0)
             put("laterality", laterality)
@@ -386,13 +395,15 @@ class MoveRepository(private val dbHelper: TrainingDbHelper) {
         isEnabled: Boolean,
         laterality: String,
         trackingMode: String,
-        updatedAtMillis: Long
+        updatedAtMillis: Long,
+        youtubeUrl: String? = null
     ): Boolean {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
             put("name", name.trim())
             put("movement_height", movementHeight)
             put("movement_group", movementGroup)
+            youtubeUrl?.let { put("youtube_url", it) }
             put("weight_note", weightNote.trim())
             put("is_enabled", if (isEnabled) 1 else 0)
             put("laterality", laterality)

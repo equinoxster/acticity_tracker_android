@@ -378,6 +378,7 @@ private fun TrainingTrackerApp() {
                                 MoveEditor(
                                     uiState = editor.uiState,
                                     onInputNameChange = editor::onInputNameChange,
+                                    onInputVideoChange = editor::onInputVideoChange,
                                     onInputWeightNoteChange = editor::onInputWeightNoteChange,
                                     onHeightChange = editor::onHeightChange,
                                     onGroupChange = editor::onGroupChange,
@@ -499,6 +500,7 @@ private fun TrainingTrackerApp() {
                 MoveManagementScreen(
                     uiState = movesViewModel.uiState,
                     onInputNameChange = movesViewModel::onInputNameChange,
+                    onInputVideoChange = movesViewModel::onInputVideoChange,
                     onInputWeightNoteChange = movesViewModel::onInputWeightNoteChange,
                     onFilterTextChange = movesViewModel::onFilterTextChange,
                     onHeightChange = movesViewModel::onHeightChange,

@@ -19,7 +19,8 @@ data class SyncMoveDto(
     val isEnabled: Boolean,
     val laterality: String,
     val trackingMode: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val youtubeUrl: String? = null
 )
 
 data class SyncTemplateEntryDto(
@@ -240,6 +241,7 @@ fun SyncDataset.toJson(): JSONObject = JSONObject().apply {
                 put("movement_height", m.movementHeight)
                 put("movement_group", m.movementGroup)
                 put("weight_note", m.weightNote)
+                put("youtube_url", m.youtubeUrl)
                 put("is_enabled", m.isEnabled)
                 put("laterality", m.laterality)
                 put("tracking_mode", m.trackingMode)
@@ -498,6 +500,7 @@ fun parseSyncDataset(json: JSONObject): SyncDataset {
             movementHeight = m.optString("movement_height", "LOWER"),
             movementGroup = m.optString("movement_group", "LEGS"),
             weightNote = m.optString("weight_note", ""),
+            youtubeUrl = m.opt("youtube_url") as? String,
             isEnabled = m.optBoolean("is_enabled", true),
             laterality = m.optString("laterality", "BILATERAL"),
             trackingMode = m.optString("tracking_mode", ""),

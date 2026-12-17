@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fi.okko.training_calculator.data.videoLink
+import fi.okko.training_calculator.data.youtubeId
+import fi.okko.training_calculator.data.watchUrl
 import fi.okko.training_calculator.data.MoveDeleteResult
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.MoveSaveResult
@@ -19,6 +22,7 @@ import kotlinx.coroutines.withContext
 
 data class MovesUiState(
     val inputName: String = "",
+    val inputVideo: String = "",
     val inputWeightNote: String = "",
     val editingMoveId: Long? = null,
     val inlineError: String? = null,
@@ -82,6 +86,10 @@ class MovesViewModel(
         uiState = uiState.copy(inputName = value, inlineError = null)
     }
 
+    fun onInputVideoChange(value: String) {
+        uiState = uiState.copy(inputVideo = value, inlineError = null)
+    }
+
     fun onInputWeightNoteChange(value: String) {
         uiState = uiState.copy(inputWeightNote = value, inlineError = null)
     }
@@ -114,6 +122,7 @@ class MovesViewModel(
         uiState = uiState.copy(
             editingMoveId = move.id,
             inputName = move.name,
+            inputVideo = move.videoLink,
             inputWeightNote = move.weightNote,
             isEditorVisible = true,
             selectedHeight = move.movementHeight,
@@ -128,6 +137,7 @@ class MovesViewModel(
     private fun clearedEditorState(isEditorVisible: Boolean): MovesUiState = uiState.copy(
         editingMoveId = null,
         inputName = "",
+        inputVideo = "",
         inputWeightNote = "",
         isEditorVisible = isEditorVisible,
         selectedHeight = MovementHeight.LOWER,
@@ -176,6 +186,14 @@ class MovesViewModel(
         val editingId = uiState.editingMoveId
         val inputName = uiState.inputName
         val inputWeightNote = uiState.inputWeightNote.trim()
+        val link = uiState.inputVideo.trim()
+        val videoId = youtubeId(link)
+        if (link.isNotEmpty() && videoId == null) {
+            uiState = uiState.copy(inlineError = "Enter a valid HTTPS YouTube video link.")
+            return
+        }
+        val youtubeUrl = videoId?.let(::watchUrl)
+            ?: if (editingId != null) "" else null
         val height = uiState.selectedHeight
         val group = uiState.selectedGroup
         val laterality = uiState.selectedLaterality
@@ -188,9 +206,9 @@ class MovesViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (editingId == null) {
-                    repository.addMove(inputName, height, group, inputWeightNote, laterality, trackingMode)
+                    repository.addMove(inputName, height, group, inputWeightNote, laterality, trackingMode, youtubeUrl)
                 } else {
-                    repository.updateMove(editingId, inputName, height, group, inputWeightNote, laterality, trackingMode)
+                    repository.updateMove(editingId, inputName, height, group, inputWeightNote, laterality, trackingMode, youtubeUrl)
                 }
             }
 

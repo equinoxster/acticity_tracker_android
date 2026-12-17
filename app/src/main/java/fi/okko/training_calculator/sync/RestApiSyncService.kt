@@ -119,6 +119,7 @@ class RestApiSyncService(
             put("movement_height", m.movementHeight.name)
             put("movement_group", m.movementGroup.name)
             put("weight_note", m.weightNote)
+            put("youtube_url", m.youtubeUrl)
             put("is_enabled", m.isEnabled)
             put("laterality", m.laterality.name)
             put("tracking_mode", m.trackingMode.name)
@@ -305,6 +306,7 @@ class RestApiSyncService(
                 movementHeight = m.movementHeight.name,
                 movementGroup = m.movementGroup.name,
                 weightNote = m.weightNote,
+                youtubeUrl = m.youtubeUrl,
                 isEnabled = m.isEnabled,
                 laterality = m.laterality.name,
                 trackingMode = m.trackingMode.name,
@@ -589,7 +591,7 @@ class RestApiSyncService(
             if (byUuidId != null) {
                 if (moveRepository.applyRemoteMoveByUuid(
                         remoteUuid, name, m.movementHeight, m.movementGroup, m.weightNote,
-                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt
+                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt, m.youtubeUrl
                     )
                 ) {
                     importedMoves++
@@ -597,7 +599,7 @@ class RestApiSyncService(
             } else if (moveRepository.getMoveIdByName(name) != null) {
                 if (moveRepository.applyRemoteMove(
                         name, m.movementHeight, m.movementGroup, m.weightNote,
-                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt
+                        m.isEnabled, m.laterality, m.trackingMode.ifEmpty { "WEIGHT" }, m.updatedAt, m.youtubeUrl
                     )
                 ) {
                     importedMoves++
@@ -612,7 +614,8 @@ class RestApiSyncService(
                     laterality = m.laterality,
                     trackingMode = m.trackingMode.ifEmpty { "WEIGHT" },
                     updatedAtMillis = m.updatedAt,
-                    uuid = remoteUuid
+                    uuid = remoteUuid,
+                    youtubeUrl = m.youtubeUrl
                 ) != null
             ) {
                 importedMoves++

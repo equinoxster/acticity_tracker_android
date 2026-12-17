@@ -80,6 +80,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
             while (cursor.moveToNext()) {
                 serializer.startTag(null, "row")
                 for (index in columnNames.indices) {
+                    if (columnNames[index] == "youtube_url" && cursor.isNull(index)) continue
                     serializer.startTag(null, "col")
                     serializer.attribute(null, "name", columnNames[index])
                     val value = cursor.getString(index) ?: ""
@@ -111,7 +112,10 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                     }
 
                     "row" -> currentRow = ContentValues()
-                    "col" -> currentColumnName = parser.getAttributeValue(null, "name")
+                    "col" -> {
+                        currentColumnName = parser.getAttributeValue(null, "name")
+                        if (currentColumnName == "youtube_url") currentRow?.put("youtube_url", "")
+                    }
                 }
 
                 XmlPullParser.TEXT -> {
@@ -241,6 +245,7 @@ class XmlBackupService(context: Context, private val dbHelper: TrainingDbHelper)
                 converted.put("is_enabled", values.getAsString("is_enabled")?.toIntOrNull() ?: 1)
                 converted.put("movement_height", values.getAsString("movement_height") ?: "LOWER")
                 converted.put("movement_group", values.getAsString("movement_group") ?: "LEGS")
+                converted.put("youtube_url", values.getAsString("youtube_url"))
                 converted.put("weight_note", values.getAsString("weight_note") ?: "")
                 converted.put("laterality", values.getAsString("laterality") ?: "BILATERAL")
                 converted.put("tracking_mode", values.getAsString("tracking_mode") ?: "WEIGHT")

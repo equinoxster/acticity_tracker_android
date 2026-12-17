@@ -1,5 +1,7 @@
 package fi.okko.training_calculator.workout
 
+import fi.okko.training_calculator.moves.MoveVideoButton
+
 import kotlin.math.floor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -625,6 +627,11 @@ private fun StandardWorkoutContent(
         )
     }
 
+    val currentMoveId = if (uiState.isCopyModeActive) {
+        uiState.remainingTemplateEntries.firstOrNull()?.moveId
+    } else uiState.selectedMoveId
+    uiState.moves.firstOrNull { it.id == currentMoveId }?.let { MoveVideoButton(it) }
+
     // Progressive overload hint
     val hint = uiState.moveOverloadHint
     if (hint != null) {
@@ -1159,6 +1166,7 @@ private fun HiitSessionCard(
                 color = phaseContent
             )
             Spacer(modifier = Modifier.height(4.dp))
+            uiState.moves.firstOrNull { it.name == uiState.hiitCurrentMoveName }?.let { MoveVideoButton(it) }
             Text(
                 uiState.hiitCurrentMoveName ?: "—",
                 style = MaterialTheme.typography.titleLarge,

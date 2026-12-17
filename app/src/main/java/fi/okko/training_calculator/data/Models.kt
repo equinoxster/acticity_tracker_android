@@ -57,7 +57,8 @@ data class MoveItem(
     val movementGroup: MovementGroup = MovementGroup.LEGS,
     val laterality: Laterality = Laterality.BILATERAL,
     val trackingMode: TrackingMode = TrackingMode.WEIGHT,
-    val updatedAtMillis: Long = 0
+    val updatedAtMillis: Long = 0,
+    val youtubeUrl: String? = null
 )
 
 data class WorkoutSummary(

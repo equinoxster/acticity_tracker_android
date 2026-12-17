@@ -36,6 +36,7 @@ import fi.okko.training_calculator.data.TrackingMode
 fun MoveManagementScreen(
     uiState: MovesUiState,
     onInputNameChange: (String) -> Unit,
+    onInputVideoChange: (String) -> Unit,
     onInputWeightNoteChange: (String) -> Unit,
     onFilterTextChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
@@ -91,7 +92,7 @@ fun MoveManagementScreen(
             Spacer(modifier = Modifier.height(6.dp))
         } else {
             MoveEditor(
-                uiState, onInputNameChange, onInputWeightNoteChange, onHeightChange,
+                uiState, onInputNameChange, onInputVideoChange, onInputWeightNoteChange, onHeightChange,
                 onGroupChange, onLateralityChange, onTrackingModeChange, onSave, onCancelEdit
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -171,6 +172,7 @@ private fun MoveRow(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(move.name, fontWeight = FontWeight.SemiBold)
+            MoveVideoButton(move)
             if (move.weightNote.isNotBlank()) {
                 Text(move.weightNote, style = MaterialTheme.typography.bodySmall)
             }
@@ -211,6 +213,7 @@ private fun MoveRow(
 internal fun MoveEditor(
     uiState: MovesUiState,
     onInputNameChange: (String) -> Unit,
+    onInputVideoChange: (String) -> Unit,
     onInputWeightNoteChange: (String) -> Unit,
     onHeightChange: (MovementHeight) -> Unit,
     onGroupChange: (MovementGroup) -> Unit,
@@ -228,6 +231,15 @@ internal fun MoveEditor(
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         isError = uiState.inlineError != null
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedTextField(
+        value = uiState.inputVideo,
+        onValueChange = onInputVideoChange,
+        label = { Text("YouTube link (optional)") },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true
     )
 
     if (uiState.selectedTrackingMode == TrackingMode.WEIGHT) {

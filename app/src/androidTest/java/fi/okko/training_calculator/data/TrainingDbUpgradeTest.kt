@@ -28,7 +28,7 @@ class TrainingDbUpgradeTest {
             helper.onUpgrade(db, 4, TrainingDbHelper.SCHEMA_VERSION)
 
             fun value(sql: String) = db.compileStatement(sql).use { it.simpleQueryForString() }
-            assertEquals("Squat", value("SELECT name FROM moves WHERE id = 1 AND uuid IS NOT NULL"))
+            assertEquals("Squat", value("SELECT name FROM moves WHERE id = 1 AND uuid IS NOT NULL AND youtube_url IS NULL"))
             assertEquals("123456", value("SELECT started_at FROM workouts WHERE id = 2"))
             assertEquals("12", value("SELECT reps FROM workout_entries WHERE id = 3"))
             assertEquals("Legs", value("SELECT name FROM workout_templates WHERE id = 4"))
