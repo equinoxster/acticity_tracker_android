@@ -1,38 +1,37 @@
 package fi.okko.training_calculator.moves
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.Context
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ProgressBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import fi.okko.training_calculator.data.MoveItem
 import fi.okko.training_calculator.data.videoLink
 import fi.okko.training_calculator.data.watchUrl
 import fi.okko.training_calculator.data.youtubeId
-import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MoveVideoButton(move: MoveItem) {
@@ -41,80 +40,97 @@ internal fun MoveVideoButton(move: MoveItem) {
     TextButton(onClick = { open = true }) { Text("Show video") }
     if (!open) return
 
+    val context = LocalContext.current
     val handler = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text(move.name) },
-        text = { key(id) { YouTubePlayer(id) } },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
-        dismissButton = {
-            TextButton(onClick = {
-                open = false
-                handler.openUri(watchUrl(id))
-            }) { Text("Open in YouTube") }
+    DisposableEffect(context, id, move.name) {
+        val player = VideoFrame(context, id)
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(move.name)
+            .setView(player)
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Open in YouTube") { _, _ -> handler.openUri(watchUrl(id)) }
+            .setOnDismissListener { open = false }
+            .create()
+
+        // Keep the video surface in the native window hierarchy, outside Compose's draw layers.
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        dialog.show()
+        player.load()
+        onDispose {
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
+            player.release()
         }
-    )
+    }
 }
 
-private enum class PlayerState { Loading, Visible, Failed }
+private class VideoFrame(context: Context, private val id: String) : FrameLayout(context) {
+    private val loading = ProgressBar(context)
+    private val retry = Button(context).apply {
+        text = "Couldn’t load video. Retry"
+        setOnClickListener { load() }
+    }
+    private var browser: WebView? = null
+    private val timeout = Runnable { failed() }
 
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun YouTubePlayer(id: String) {
-    var attempt by remember { mutableIntStateOf(0) }
-    key(attempt) {
-        var state by remember { mutableStateOf(PlayerState.Loading) }
-        LaunchedEffect(state) {
-            if (state == PlayerState.Loading) {
-                delay(15_000)
-                state = PlayerState.Failed
+    init {
+        minimumHeight = (220 * resources.displayMetrics.density).roundToInt()
+        addView(loading, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        addView(retry, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun load() {
+        release()
+        retry.visibility = View.GONE
+        loading.visibility = View.VISIBLE
+        val web = WebView(context)
+        browser = web
+        web.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptEnabled = true
+            domStorageEnabled = true
+        }
+        web.webChromeClient = WebChromeClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (view !== browser) return
+                removeCallbacks(timeout)
+                loading.visibility = View.GONE
+            }
+
+            override fun onReceivedError(
+                view: WebView, request: WebResourceRequest, error: WebResourceError
+            ) {
+                if (view === browser && request.isForMainFrame) failed()
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView, request: WebResourceRequest, response: WebResourceResponse
+            ) {
+                if (view === browser && request.isForMainFrame) failed()
             }
         }
+        addView(web, 0, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        postDelayed(timeout, 15_000)
+        web.loadUrl(
+            "https://www.youtube.com/embed/$id?playsinline=1",
+            mapOf("Referer" to "https://${context.packageName}/")
+        )
+    }
 
-        Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-            if (state == PlayerState.Failed) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn’t load the video. Check your connection or open it in YouTube.")
-                    TextButton(onClick = { attempt++ }) { Text("Retry") }
-                }
-            } else {
-                AndroidView(
-                    modifier = Modifier.matchParentSize(),
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            webChromeClient = WebChromeClient()
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageCommitVisible(view: WebView, url: String) {
-                                    if (state == PlayerState.Loading) state = PlayerState.Visible
-                                }
+    private fun failed() {
+        release()
+        loading.visibility = View.GONE
+        retry.visibility = View.VISIBLE
+    }
 
-                                override fun onReceivedError(
-                                    view: WebView, request: WebResourceRequest, error: WebResourceError
-                                ) {
-                                    if (request.isForMainFrame) state = PlayerState.Failed
-                                }
-
-                                override fun onReceivedHttpError(
-                                    view: WebView, request: WebResourceRequest, response: WebResourceResponse
-                                ) {
-                                    if (request.isForMainFrame) state = PlayerState.Failed
-                                }
-                            }
-                            // YouTube requires an app referrer when loading the embed directly.
-                            loadUrl(
-                                "https://www.youtube.com/embed/$id?playsinline=1",
-                                mapOf("Referer" to "https://${context.packageName}/")
-                            )
-                        }
-                    },
-                    onRelease = { it.destroy() }
-                )
-                if (state == PlayerState.Loading) CircularProgressIndicator()
-            }
-        }
+    fun release() {
+        removeCallbacks(timeout)
+        val web = browser ?: return
+        browser = null
+        removeView(web)
+        web.destroy()
     }
 }
